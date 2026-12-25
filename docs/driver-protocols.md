@@ -5,6 +5,28 @@ behind the ArduPilot and PX4 UDP/TCP factories. It implements discovery, acknowl
 message-rate requests, named parameter reads/writes, bounded waypoint transfers and resume requests.
 Physical telemetry remains receive-only. No HTTP arm, mode or actuator endpoint is introduced.
 
+## Contents
+
+- [Disarmed ArduCopter firmware qualification](#disarmed-arducopter-firmware-qualification)
+- [Isolated Guided survey pass](#isolated-guided-survey-pass)
+- [Guided crosshatch campaign](#guided-crosshatch-campaign)
+- [Disarmed PX4 survey transfer](#disarmed-px4-survey-transfer)
+- [Driver services on real firmware](#driver-services-on-real-firmware)
+- [Native Stacks tooling](#native-stacks-tooling)
+- [Public driver contract](#public-driver-contract)
+- [TCP framing, loss and reconnection](#tcp-framing-loss-and-reconnection)
+- [Discovery, commands and timing](#discovery-commands-and-timing)
+- [Parameters](#parameters)
+- [Missions](#missions)
+- [Fences and rally points](#fences-and-rally-points)
+- [Resume](#resume)
+- [What the vehicle says](#what-the-vehicle-says)
+- [Logs and clock offset](#logs-and-clock-offset)
+- [Files on the vehicle](#files-on-the-vehicle)
+- [Correction data for the GNSS receiver](#correction-data-for-the-gnss-receiver)
+- [Signing and replay boundaries](#signing-and-replay-boundaries)
+- [Remaining issue #7 gates](#remaining-issue-7-gates)
+
 ## Disarmed ArduCopter firmware qualification
 
 The [retained result](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-evidence.json)

@@ -5,6 +5,24 @@ and a **US$900-1,400 budget**. Research date: October 17, 2026, America/Los_Ange
 Country is not confirmed; radio variants and regulatory purchases must match the country of use.
 Do not buy a second Pi. These are off-the-shelf hardware parts assembled at home with your own application software.
 
+## Contents
+
+- [Start with the owned-runtime bench](#start-with-the-owned-runtime-bench)
+- [Recommended base: Holybro X500 v2 development kit](#recommended-base-holybro-x500-v2-development-kit)
+- [Price one development aircraft](#price-one-development-aircraft)
+- [Camera choice](#camera-choice)
+- [Power is the critical Pi 5 detail](#power-is-the-critical-pi-5-detail)
+- [Regional items](#regional-items)
+- [Buying order](#buying-order)
+- [Farm trial equipment prices](#farm-trial-equipment-prices)
+- [Confirm both Pixhawk 6C motion sensors](#confirm-both-pixhawk-6c-motion-sensors)
+- [Check the external M10 compass](#check-the-external-m10-compass)
+- [Check the propeller revision](#check-the-propeller-revision)
+- [Review the PM02 V3 battery readings](#review-the-pm02-v3-battery-readings)
+- [Verify the X500 power path](#verify-the-x500-power-path)
+- [Assemble one X500 from available parts](#assemble-one-x500-from-available-parts)
+- [Price and battery cross-check](#price-and-battery-cross-check)
+
 ## Start with the owned-runtime bench
 
 For your own runtime, start with the Pi accessories and AI Camera below, then this separate

@@ -31,6 +31,11 @@ async function inspect(elf: string, bytes: Buffer, expectedProperties: readonly 
     '-display', 'none', '-monitor', 'none', '-serial', 'none', '-kernel', elf,
   ], { stdio: ['ignore', 'ignore', 'inherit'], detached: true })
   const closed = once(child, 'close')
+  let timedOut = false
+  const watchdog = setTimeout(() => {
+    timedOut = true
+    reapProcessGroup(child, 'SIGKILL')
+  }, 15_000)
   let fd: number | undefined
   try {
     const report = Buffer.alloc(96), until = performance.now() + 5000
@@ -39,6 +44,7 @@ async function inspect(elf: string, bytes: Buffer, expectedProperties: readonly 
       if (fd !== undefined && readSync(fd, report, 0, report.length, 0x1000000) === report.length && report.readBigUInt64LE(24) === 1n) break
       await Bun.sleep(5)
     }
+    assert(!timedOut, 'QEMU guest watchdog expired')
     assert.equal(report.readBigUInt64LE(24), 1n, 'Guest did not finish')
     assert.equal(report.readBigUInt64LE(0), BigInt(capacity))
     assert.equal(report.readBigUInt64LE(32), expectedProperties === pi ? 1n : 0n)
@@ -58,6 +64,7 @@ async function inspect(elf: string, bytes: Buffer, expectedProperties: readonly 
     return pointers
   }
   finally {
+    clearTimeout(watchdog)
     if (fd !== undefined) closeSync(fd)
     reapProcessGroup(child, 'SIGKILL')
     await closed

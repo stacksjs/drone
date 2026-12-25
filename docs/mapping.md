@@ -17,6 +17,28 @@ The standalone CLI exposes the same commands outside the checkout. `--seconds` b
 and fails if the expected terminal outcome was not reached. The default mission completes in about
 55 virtual seconds; crosshatch takes about 95. These are simulator results, not measured endurance.
 
+## Contents
+
+- [Plan from a field boundary](#plan-from-a-field-boundary)
+- [Budget several flights for one field](#budget-several-flights-for-one-field)
+- [Replay the uploaded PX4 survey](#replay-the-uploaded-px4-survey)
+- [Verify a farm survey transfer in PX4 SITL](#verify-a-farm-survey-transfer-in-px4-sitl)
+- [Verify a farm survey transfer in ArduCopter SITL](#verify-a-farm-survey-transfer-in-arducopter-sitl)
+- [Replay a synthetic camera on a recorded simulator lane](#replay-a-synthetic-camera-on-a-recorded-simulator-lane)
+- [Replay all 24 simulated lanes](#replay-all-24-simulated-lanes)
+- [Prepare a Pi camera series for registration](#prepare-a-pi-camera-series-for-registration)
+- [Register photographs of a flat field](#register-photographs-of-a-flat-field)
+- [Plan and geometric contract](#plan-and-geometric-contract)
+- [Runtime and exposure provenance](#runtime-and-exposure-provenance)
+- [Dataset and quality report](#dataset-and-quality-report)
+- [Check an elevation map against held-out points](#check-an-elevation-map-against-held-out-points)
+- [Check a survey against real terrain](#check-a-survey-against-real-terrain)
+- [Locate low spots for a field walk](#locate-low-spots-for-a-field-walk)
+- [Check external reconstruction with COLMAP](#check-external-reconstruction-with-colmap)
+- [Check one photo alignment with reserved targets](#check-one-photo-alignment-with-reserved-targets)
+- [Check real photos against five surveyed targets](#check-real-photos-against-five-surveyed-targets)
+- [Remaining acceptance](#remaining-acceptance)
+
 ### Single-flight energy and reserve
 
 Single-flight plans report `routeModel: "vertical"`. Follow the compiled

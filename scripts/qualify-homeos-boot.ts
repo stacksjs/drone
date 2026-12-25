@@ -29,6 +29,11 @@ async function inspect(kernel: string, ram: 96 | 128 | 192, virtualization: bool
     ...(raw ? ['-append', args] : []), ...(tree ? ['-dtb', join(directory, tree)] : []),
   ], { stdio: ['ignore', 'ignore', 'inherit'], detached: true })
   const closed = once(child, 'close')
+  let timedOut = false
+  const watchdog = setTimeout(() => {
+    timedOut = true
+    reapProcessGroup(child, 'SIGKILL')
+  }, 15_000)
   let fd: number | undefined
   try {
     const report = Buffer.alloc(72), until = performance.now() + 5000
@@ -37,6 +42,7 @@ async function inspect(kernel: string, ram: 96 | 128 | 192, virtualization: bool
       if (fd !== undefined && readSync(fd, report, 0, report.length, 16 * mib) === report.length && report.readBigUInt64LE(64) === 1n) break
       await Bun.sleep(5)
     }
+    assert(!timedOut, 'QEMU guest watchdog expired')
     assert(fd !== undefined && report.readBigUInt64LE(64) === 1n, 'Guest did not finish')
     const pointer = Number(report.readBigUInt64LE(0))
     assert.equal(pointer, raw ? virtBase + ram * mib / 2 : 0)
@@ -77,6 +83,7 @@ async function inspect(kernel: string, ram: 96 | 128 | 192, virtualization: bool
     assert.equal(report.readBigUInt64LE(56), tree ? 0x107d001000n : 0n)
   }
   finally {
+    clearTimeout(watchdog)
     if (fd !== undefined) closeSync(fd)
     reapProcessGroup(child, 'SIGKILL')
     await closed

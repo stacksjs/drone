@@ -11,11 +11,12 @@ import { examplePublicSafetyConfig } from '../resources/functions/drone/public-s
 import { planPublicSafetyMission } from '../resources/functions/drone/public-safety/planner'
 import { simulatePublicSafety } from '../resources/functions/drone/public-safety/runtime'
 import { renderPublicSafetyDataset } from '../resources/functions/drone/public-safety/export'
+import { EXPECTED_BUN_VERSION } from './lib/bun-version'
 // Explicit qualification for the documented pinned profile, not a flight or power-loss test.
 // A version/source change requires reviewing the derivation before updating these assertions.
 const project = resolve(import.meta.dir, '..')
 const hash = (path: string) => createHash('sha256').update(readFileSync(resolve(project, path))).digest('hex')
-assert.equal(Bun.version, '1.4.4', 'Requalify the Bun compression implementation')
+assert.equal(Bun.version, EXPECTED_BUN_VERSION, 'Requalify the Bun compression implementation')
 assert.equal(Bun.revision, '38afee6c84fcf48c0edb2466aa4b27d287a59c30', 'Requalify the Bun source revision')
 assert(['arm64', 'x64'].includes(process.arch), 'Requalify the compression architecture')
 assert.equal(process.versions.zlib, '12731092979c6d07f42da27da673a9f6c7b13586', 'Requalify the zlib implementation')
@@ -33,7 +34,7 @@ const qualifiedSources = {
   'resources/functions/drone/public-safety/planner.ts': '1abefe65c82dc875539fea39d0365d8cc1a33c38e96a8ee20cfd70621337d04f',
   'resources/functions/drone/public-safety/runtime.ts': 'e843ad8f5706d8aa2da6da45d6866ec7b9e1d30da4ee9175712c6cc6353b0c7c',
   'resources/functions/drone/estimation/simulation-math.ts': 'd435d3af07746458dca1dbde8335a7141695178a28e7bd349e6883e2ce9d45f3',
-  'resources/functions/drone/missions/plan.ts': '12c2ed693f002bf5c98516ef7cecf227d37e8cabfd90e4f291aa9af16395f98d',
+  'resources/functions/drone/missions/plan.ts': '43e96a23bd1dbf2f28863bc43b42a1b5b1409495c15c34f2c0e152a3b1931be7',
   'resources/functions/drone/mapping/planner.ts': '76f0f49d2adebc2f9f9900d0d236efb3caf7d39d128f75322008503357da8ded',
   'resources/functions/drone/mapping/runtime.ts': 'e2b4ba7104ae157bcd7a2524290705194333c060a69272d6f46997d8699766f8',
   'resources/functions/drone/mapping/capture-limits.ts': '4c2145b1a00f4e570ab911b35cabf493d18c1ebbe6d280c0d9769a42c221a860',

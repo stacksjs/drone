@@ -81,36 +81,36 @@ const envSchema = defineEnv({
 
   PORT_BACKEND: {
     validation: schema.number(),
-    default: 3000,
+    default: 3001,
   },
 
   PORT_ADMIN: {
     validation: schema.number(),
-    default: 3000,
+    default: 3002,
   },
 
   PORT_LIBRARY: {
     validation: schema.number(),
-    default: 3000,
+    default: 3003,
   },
 
   PORT_DESKTOP: {
     validation: schema.number(),
-    default: 3000,
+    default: 3004,
   },
 
   PORT_EMAIL: {
     validation: schema.number(),
-    default: 3000,
+    default: 3005,
   },
   PORT_DOCS: {
     validation: schema.number(),
-    default: 3000,
+    default: 3006,
   },
 
   PORT_INSPECT: {
     validation: schema.number(),
-    default: 3000,
+    default: 3007,
   },
 
   PORT_API: {
@@ -120,7 +120,7 @@ const envSchema = defineEnv({
 
   PORT_SYSTEM_TRAY: {
     validation: schema.number(),
-    default: 3000,
+    default: 3009,
   },
 
   APP_MAINTENANCE: {
@@ -415,6 +415,71 @@ const envSchema = defineEnv({
   },
 
   FRONTEND_APP_URL: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  CACHE_DRIVER: {
+    validation: schema.enum(['memory', 'redis']),
+    default: 'memory',
+  },
+
+  REDIS_HOST: {
+    validation: schema.string(),
+    default: '127.0.0.1',
+  },
+
+  REDIS_PORT: {
+    validation: schema.number(),
+    default: 6379,
+  },
+
+  REDIS_USERNAME: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  REDIS_PASSWORD: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  REDIS_DATABASE: {
+    validation: schema.number(),
+    default: 0,
+  },
+
+  SINGLESTORE_HOST: {
+    validation: schema.string(),
+    default: '127.0.0.1',
+  },
+
+  SINGLESTORE_PORT: {
+    validation: schema.number(),
+    default: 3306,
+  },
+
+  SINGLESTORE_USERNAME: {
+    validation: schema.string(),
+    default: 'root',
+  },
+
+  SINGLESTORE_PASSWORD: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  SINGLESTORE_DATABASE: {
+    validation: schema.string(),
+    default: 'stacks',
+  },
+
+  SAAS_WEBHOOK_ENDPOINT: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  SAAS_WEBHOOK_SECRET: {
     validation: schema.string(),
     default: '',
   },

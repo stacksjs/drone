@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { EXPECTED_BUN_VERSION } from '../lib/bun-version'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -479,7 +480,7 @@ switch (command) {
   }
 
   case 'arm64-runtime': {
-    const expectedVersion = args[0] ?? '1.4.4'
+    const expectedVersion = args[0] ?? EXPECTED_BUN_VERSION
     assert.equal(process.platform, 'linux')
     assert.equal(process.arch, 'arm64')
     assert.equal(Bun.version, expectedVersion)

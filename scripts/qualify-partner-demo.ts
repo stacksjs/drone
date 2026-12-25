@@ -6,7 +6,7 @@ import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { calculateFarmCosts } from '../resources/functions/drone/agriculture/cost-ledger'
 import { chapters, farmForecasts } from '../resources/functions/drone/agriculture/demo'
 import { summarizePartnerFolder } from '../resources/functions/drone/agriculture/partner-summary'
-import { setDownloadDirectory, setOffline } from './lib/cdp-browser'
+import { checkViewportFit, setDownloadDirectory, setOffline, visibleText } from './lib/cdp-browser'
 import { partnerBrowserBudget } from './partner-browser-budget'
 
 const budget = partnerBrowserBudget()
@@ -25,7 +25,8 @@ function stage(name: string) {
 const site = new URL(process.argv[2]!)
 assert((site.protocol === 'file:' && site.pathname.endsWith('.html')) || (['localhost', '127.0.0.1'].includes(site.hostname) && site.pathname === '/demo'))
 const { cdp, close } = await launch({ shared: false, viewport: { width: 1280, height: 800 } })
-const label = (selector: string) => cdp.evaluate<string>(`document.querySelector('${selector}')?.textContent.trim()`)
+const label = (selector: string) => visibleText(cdp, selector).then(text => (text ?? undefined) as string)
+const checkFit = () => checkViewportFit(cdp)
 async function press(selector: string, text?: string) {
   const start = performance.now()
   await click(cdp, { selector, text }, { timeoutMs: budget.remaining(12000) })
@@ -105,7 +106,7 @@ async function checkSharing() {
   assert((await label('#split-result')).includes('All layouts still fail simulator checks'))
   const sites = mkdtempSync(join(tmpdir(), 'partner-sites-'))
   try {
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: sites })
+    await setDownloadDirectory(cdp, sites)
     async function download(minutes: number, packs: number, layouts: number[], seconds = 777) {
       const name = (layouts.includes(6) ? 'forecast-x500-shared' : 'forecast-x500') + (layouts.includes(7) ? '-seven' : '')
         + (layouts.includes(12) ? '-twelve' : '') + '-3-40-15-45-' + minutes + 'min-' + packs + 'packs-' + seconds + 's.csv'
@@ -196,7 +197,7 @@ async function checkSharing() {
     await press('#outside-markers')
     await waitFor(async () => await cdp.evaluate('!document.querySelector("#markers-extended") && !decodeURIComponent(document.querySelector("#save-markers").href).includes("extended")'),
       budget.remaining(5000), { label: 'remove outside marker access' })
-    assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+    await checkFit()
     await enterPrice('pack-seconds', '712')
     await noOffer()
     assert.equal(await label('#save-markers'), undefined)
@@ -227,7 +228,7 @@ async function checkSharing() {
     await enterPrice('review-seconds', '0')
     await waitFor(async () => !!await label('#recovery-invalid'), budget.remaining(5000), { label: 'invalid review time' })
     assert.equal(await label('#lost-reading'), undefined)
-    assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+    await checkFit()
     await press('#recovery-review')
     await press('#marker-twelve')
     await see('#marker-layout', '12 sites · 480 photos')
@@ -264,7 +265,10 @@ async function checkSharing() {
     await see('#trip-comparison', '30 sites cost less.')
     await see('#trip-service', 'Service costs $1459.10 less per season than the cheapest included layout.')
   }
-  finally { rmSync(sites, { recursive: true, force: true }) }
+  finally {
+    await setDownloadDirectory(cdp, null)
+    rmSync(sites, { recursive: true, force: true })
+  }
   await enterPrice('drive-time', '1441')
   await see('#invalid-visit', 'Enter 0 to 1440 whole minutes in each field.')
   await noOffer()
@@ -326,7 +330,7 @@ async function checkSharing() {
   await see('#metric', '50 mm · At least $2080.10 per season for the shared X500')
   const scratch = mkdtempSync(join(tmpdir(), 'partner-bid-'))
   try {
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch })
+    await setDownloadDirectory(cdp, scratch)
     for (const [button, stage, minutes, accepted, cents] of [
       ['planned', 'planned', 2585, 400000, 208010],
       ['missed', 'missed', 2585, 300000, 208010],
@@ -371,7 +375,7 @@ async function checkSharing() {
   await see('#metric', '25 mm · At least $3241.70 per season for the shared X500')
   assert((await label('#farm-check')).includes('$1963.60 versus $832.00'))
   assert((await label('#farm-check')).includes('Even free equipment'))
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   await press('#planned-costs')
   await see('#metric', '25 mm · At least $3199.70 per season for the shared X500')
   await press('#custom-costs')
@@ -383,7 +387,7 @@ async function checkDiscussion() {
   await see('#topic', 'Mapping · 1 of 8')
   for (const [i, id] of ['option-b', 'option-a', 'option-b', 'option-b', 'option-b', 'option-a', 'unsure', 'option-a'].entries()) {
     await see('#topic', chapters[i]!.tab + ' · ' + (i + 1) + ' of 8')
-    assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+    await checkFit()
     if (i === 3) {
       await press('#back-discussion')
       await press('#debrief')
@@ -398,7 +402,7 @@ async function checkDiscussion() {
   await see('#topics-left', '3 topics to revisit')
   assert((await label('main')).includes('Dry run · Unsure'))
   assert((await label('main')).includes('Pests · Discuss'))
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   const firstAnswers = await cdp.evaluate('document.querySelector("#save-discussion").href')
   await press('#revisit')
   await see('#revisit-topic', 'Revisit 1 of 3 · Pests')
@@ -421,7 +425,7 @@ async function checkDiscussion() {
   assert.equal(await cdp.evaluate('document.querySelector("#save-discussion").href'), firstAnswers)
   const scratch = mkdtempSync(join(tmpdir(), 'partner-demo-'))
   try {
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch })
+    await setDownloadDirectory(cdp, scratch)
     await press('#save-discussion')
     const href = await cdp.evaluate<string>('document.querySelector("#save-discussion").href')
     const expected = decodeURIComponent(href.split(',')[1]!)
@@ -458,7 +462,7 @@ async function checkMapReplay() {
       return img.complete && img.naturalWidth === 64 && img.naturalHeight === 64
         && Math.abs(img.width / img.height - 1 / 3) < 0.01
     })`), budget.remaining(3000))
-    assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+    await checkFit()
     return cdp.evaluate<string[]>(`['map-image', 'map-overlap'].map(id => document.getElementById(id).src)`)
   }
   const before = await images()
@@ -502,7 +506,7 @@ async function checkHarvest() {
   assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("[data-tile] + text"), t => t.textContent)'),
     ['01 · 72 / 71', '02 · 67 / 68', '03 · 66.5 / 67.5', '04 · No data'])
   assert(await cdp.evaluate('Array.from(document.querySelectorAll("[data-tile] + text")).every(t => t.getComputedTextLength() <= 252)'))
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   await press('#harvest-check')
   await see('#metric', 'Plot 01 meets criteria')
   await press('#single')
@@ -523,7 +527,7 @@ async function checkDepths() {
   await see('#metric', 'Deficit unknown')
   await see('#clock', '6 / 12 s')
   assert.deepEqual(await labels(), ['75 mm · Recorded', '300 mm · Recorded', '600 mm · Recorded', '900 mm · Missing'])
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   await press('#soil-reading')
   await see('#metric', '24.9 mm deficit')
   await press('#single')
@@ -548,7 +552,7 @@ async function checkFenceWalk() {
   await press('[data-gap]', 'Gap 4')
   await see('#metric', 'Gap 4 of 4')
   assert((await label('#farm-check')).includes('unseen stretch'))
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   await press('#fence-walk')
   await see('#metric', '2 m of possible loss')
   await press('#fence-walk')
@@ -567,7 +571,7 @@ async function checkPests() {
   await see('#toggle', 'Resume')
   assert.deepEqual(await cells(), [26, 27, 28, 38, 39, 40, 50, 51, 68, 69])
   assert((await label('#farm-check')).includes('Inspect A first'))
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   await press('#maize')
   await see('#maize-count', '73 of 2600 blocks looked mostly green')
   const values = () => cdp.evaluate<string[]>('Array.from(document.querySelectorAll("[data-maize-value]"), n => n.textContent.trim())')
@@ -581,7 +585,7 @@ async function checkPests() {
   await press('#maize-reveal')
   await see('#maize-absent', 'Of those 54 blocks, 28 had no maize labels.')
   assert.deepEqual(await values(), ['8', '37', '9'])
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   await press('#back-maize')
   await see('#clock', '6 / 12 s')
   await press('#pest-first')
@@ -604,7 +608,7 @@ async function checkPests() {
   assert.deepEqual(await cells(), [])
   assert.equal(await cdp.evaluate('Array.from(document.querySelectorAll("[data-tile]")).filter(t => t.getAttribute("fill") === "#aec0bf").length'), 30)
   assert((await label('#farm-check')).includes('Check the grey cells'))
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   await press('#single')
   await see('#metric', '29 m² flagged, 1 alert')
   await press('#pest-example')
@@ -635,7 +639,7 @@ async function checkPests() {
   await see('#clock', '9 / 12 s')
   await see('#farm-check', 'False alarms remain unassessed. Inspect flagged sites too before judging the screen.')
   assert.deepEqual(await cells(), [26, 27, 28, 38, 39, 40, 50, 51, 68, 69])
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   await press('#single')
   await see('#metric', '0 of 2 checked')
   assert.deepEqual(await cells(), [])
@@ -669,7 +673,7 @@ async function checkWater(mobile: boolean) {
     const { x, y, width, height } = cross.getBBox()
     return [x, y, width, height, cross.getBoundingClientRect().width > 0]
   })()`), [69, 109, 29, 29, true])
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   await press('#water-play')
   await see('#water-play', 'Pause')
   await press('#water-play')
@@ -705,7 +709,7 @@ async function checkAlignment() {
   await see('#elevation-error', '11.06 cm')
   await see('[data-error-row] strong', '10.11 cm · Above limit')
   await see('[data-error-row]:last-of-type strong', '14.35 cm · Above limit')
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   await press('#back-alignment')
   await see('#toggle', before)
 }
@@ -763,7 +767,7 @@ try {
     await see('#metric', chapter.metric)
     await see('#toggle', 'Play scene')
     assert.equal(await cdp.evaluate('document.querySelectorAll("[data-tile]").length'), chapter.tiles.length)
-    assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+    await checkFit()
   }
   const choose = (text: string) => press('article button', text)
   await choose('20 ha')
@@ -830,7 +834,7 @@ try {
   stage('flight playback')
   await press('#flights')
   await see('#battery', '48%')
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   await press('#play')
   await see('#play', 'Pause')
   await press('#back-tour')
@@ -840,7 +844,7 @@ try {
   for (const chapter of chapters) {
     await see('#chapter', chapter.tab, 9000)
     await see('#metric', chapter.metric)
-    assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+    await checkFit()
   }
   await see('#toggle', 'Replay')
   await choose('40 ha')
@@ -858,7 +862,7 @@ try {
   await choose('10 ha')
   await see('#metric', '$30.80 per accepted ha')
   assert(await cdp.evaluate('document.querySelector("article").innerText.includes("tie")'))
-  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await checkFit()
   stage('finished')
   assert.deepEqual(cdp.errors, [])
   console.log('Eight offline farm scenes, partner answers and download, survey checks, PX4, pest and water playback, pause, loop and full mobile tour verified.')

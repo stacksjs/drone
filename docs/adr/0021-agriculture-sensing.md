@@ -32,3 +32,7 @@ is [contributed to native `@stacksjs/cli/output`](https://github.com/stacksjs/st
 `resources/functions/cli/output.ts` until a normal dependency release makes it available. This
 keeps compiled commands independent of the sibling Stacks checkout. Existing synchronous native
 printing remains suitable for small immediate-exit diagnostics.
+
+Status update: once `@stacksjs/cli/output` shipped in a published `@stacksjs/cli` release, all
+callers switched directly to `@stacksjs/cli/output` and the temporary `resources/functions/cli/output.ts`
+mirror was removed.

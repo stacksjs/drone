@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { createSocket } from 'node:dgram'
 import { createConnection } from 'node:net'
 import { join } from 'node:path'
-import type { Subprocess } from 'bun'
 import type { AutopilotDriverOptions, DriverConnection } from '../resources/functions/drone/drivers'
+import type { DetachedProcess } from './lib/bounded-spawn'
 import type { AutopilotDriverId } from '../resources/functions/drone/drivers/profiles'
 import type { MavlinkFrame } from '../resources/functions/drone/mavlink'
 import type { SigningStore } from '../resources/functions/drone/drivers/signing-store'
@@ -21,7 +21,7 @@ export interface RecoveryReference {
   root: string
   options: { transport: 'tcp', port: number } | { transport: 'udp', listenPort: number, sitlPort: number }
   /** Starts the same installation again, with whatever the last process saved. */
-  start: () => Subprocess
+  start: () => Pick<DetachedProcess, 'pid' | 'exitCode' | 'exited' | 'kill'>
   /** A float parameter that is safe to change while disarmed. */
   parameter: string
 }

@@ -10,6 +10,19 @@ existing owned agriculture planner. It validates an explicit metric declaration 
 complete planned route, calibration declarations, parcels and estimates. It performs no camera
 collection, mission execution or aircraft dispatch. ArduPilot and PX4 remain optional drivers.
 
+## Contents
+
+- [Run an explicit preview](#run-an-explicit-preview)
+- [Library contract](#library-contract)
+- [Identity, bounds and failures](#identity-bounds-and-failures)
+- [Retain a synthetic collection](#retain-a-synthetic-collection)
+- [Remaining integration work](#remaining-integration-work)
+- [First grower trials](#first-grower-trials)
+- [Inspect a fence between patrols](#inspect-a-fence-between-patrols)
+- [Review harvest moisture by zone](#review-harvest-moisture-by-zone)
+- [Compare scouting samples with ground checks](#compare-scouting-samples-with-ground-checks)
+- [Verify a retained synthetic collection](#verify-a-retained-synthetic-collection)
+
 ## Run an explicit preview
 
 From this application:

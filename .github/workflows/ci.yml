@@ -130,9 +130,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           path: ${{ runner.temp }}/runtime-maintenance-full-evidence
-  cli-qualification:
+  cli-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -140,6 +140,27 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-drone
       - run: bun run runtime:cli
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: drone-cli-linux-x64
+          retention-days: 1
+          path: storage/runtime-build/cli/drone
+
+  cli-qualification-updates:
+    needs: [cli-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-drone
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: drone-cli-linux-x64
+          path: storage/runtime-build/cli
+      - run: chmod +x storage/runtime-build/cli/drone
       - name: Verify signed test-image staging through the portable CLI outside the checkout
         run: bun tests/fixtures/updates/qualify.ts "$RUNNER_TEMP/runtime-update-qualification" "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone"
       - name: Verify protected initial trust through a copied standalone CLI
@@ -173,6 +194,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           path: ${{ runner.temp }}/runtime-host-slots-qualification
+
+  cli-qualification-vehicles:
+    needs: [cli-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-drone
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: drone-cli-linux-x64
+          path: storage/runtime-build/cli
+      - run: chmod +x storage/runtime-build/cli/drone
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: storage/runtime-build/host
+          key: host-runtime-${{ runner.os }}-${{ hashFiles('firmware/runtime/**') }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone runtime:bench --project "$GITHUB_WORKSPACE" --ticks 100 --fault deadline
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone sensors:replay "$GITHUB_WORKSPACE/tests/fixtures/sensors/bench-v1.json" --at-ms 500
@@ -267,7 +308,9 @@ jobs:
         working-directory: ${{ runner.temp }}
       - name: Exercise portable mission-process recovery outside the checkout
         working-directory: ${{ runner.temp }}
+        shell: bash
         run: |
+          set -euo pipefail
           verify="$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts"
           "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" missions:checkpoint "$RUNNER_TEMP/mission-recording/mission.json" --at-ms 4980 --output "$RUNNER_TEMP/mission-checkpoint"
           bun "$verify" mission-extract "$RUNNER_TEMP/mission-recording/mission.json" 6000 "$RUNNER_TEMP/mission-observation.json"
@@ -278,7 +321,9 @@ jobs:
           "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" missions:replay "$RUNNER_TEMP/mission-resumed/mission.json"
       - name: Exercise portable v2 missions outside the checkout
         working-directory: ${{ runner.temp }}
+        shell: bash
         run: |
+          set -euo pipefail
           verify="$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts"
           for profile in fixed-wing ground surface subsea; do
             root="$RUNNER_TEMP/mission-$profile"
@@ -305,6 +350,22 @@ jobs:
           "$binary" patrol:replay "$RUNNER_TEMP/patrol-neutral" | bun "$verify" patrol-replay neutral-preview
           "$binary" patrol:simulate --decisions "$GITHUB_WORKSPACE/examples/patrol-decisions.json" --unsigned-local-review --enable-charge --output "$RUNNER_TEMP/patrol-approved" | bun "$verify" patrol-simulate "$RUNNER_TEMP/patrol-approved/summary.json" completed 2
           "$binary" patrol:replay "$RUNNER_TEMP/patrol-approved" --unsigned-local-review --enable-charge | bun "$verify" patrol-replay completed 2
+
+  cli-qualification-cargo-cinema:
+    needs: [cli-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-drone
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: drone-cli-linux-x64
+          path: storage/runtime-build/cli
+      - run: chmod +x storage/runtime-build/cli/drone
       - name: Qualify compiled cargo characterization outside the checkout
         working-directory: ${{ runner.temp }}
         shell: bash
@@ -408,6 +469,22 @@ jobs:
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone vision:simulate --scenario identity-drift
         working-directory: ${{ runner.temp }}
+
+  cli-qualification-domains:
+    needs: [cli-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-drone
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: drone-cli-linux-x64
+          path: storage/runtime-build/cli
+      - run: chmod +x storage/runtime-build/cli/drone
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone mapping:plan --config "$GITHUB_WORKSPACE/examples/survey.json"
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone mapping:simulate --scenario nominal --output "$RUNNER_TEMP/mapping-dataset"
@@ -439,6 +516,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         shell: bash
         run: |
+          set -euo pipefail
           site="$GITHUB_WORKSPACE/examples/survey-terrain" code=0
           "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" mapping:check-terrain "$site/surface.asc" "$site/metadata.json" "$site/request.json" --format asc --config "$GITHUB_WORKSPACE/examples/survey-farm.json" --sorties > terrain-check.json || code=$?
           test "$code" = 2
@@ -553,6 +631,10 @@ jobs:
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone application:plan "$GITHUB_WORKSPACE/examples/application-sprayer.json"
         working-directory: ${{ runner.temp }}
+      - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone application:plan "$GITHUB_WORKSPACE/examples/application-spreader.json"
+        working-directory: ${{ runner.temp }}
+      - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone application:plan "$GITHUB_WORKSPACE/examples/application-aerial-water.json"
+        working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone application:simulate
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone application:simulate --mode apply --authorize-implement --output "$RUNNER_TEMP/application-sprayer"
@@ -620,22 +702,27 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-drone
       - name: Check the native companion architecture and runtime
+        shell: bash
         run: |
+          set -euo pipefail
           test "$(uname -m)" = aarch64
           test "$(id -u)" != 0
           bun scripts/ci/verify-cli-outputs.ts arm64-runtime 1.4.4
       - run: bun run simulate
       - run: bun run runtime:cli --farm-ui
       - name: Cross-check synthetic field collections and scouting results
+        shell: bash
         run: |
-          set -eo pipefail
+          set -euo pipefail
           bun scripts/qualify-farm-install.ts | tee "$RUNNER_TEMP/farm-qualified.json"
       - name: Check libcamera boot timestamp conversion through the Python acquisition pipe
         run: bun test tests/unit/camera-clock.test.ts
       - name: Map full-size stills on ARM64 with missing frames, a full disk and killed writes
         run: bun test tests/unit/mapping-archive-registration.test.ts tests/unit/mapping-visit-archive.test.ts tests/unit/mapping-still-registration.test.ts tests/unit/mapping-marker-visit.test.ts tests/unit/completed-artifact.test.ts
       - name: Exercise the Linux receive-only serial link with both entry points
+        shell: bash
         run: |
+          set -euo pipefail
           bun test tests/unit/serial-telemetry.test.ts
           DRONE_SERIAL_TEST_CLI="$PWD/storage/runtime-build/cli/drone" bun test tests/unit/serial-telemetry.test.ts
       - name: Package, extract and run the standalone Linux ARM64 farm bench
@@ -656,9 +743,9 @@ jobs:
           set -euo pipefail
           export CHROME_PATH="$(command -v google-chrome)"
           test -x "$CHROME_PATH"
-          ./buddy dev --frontend > "$RUNNER_TEMP/farm-frontend.log" 2>&1 &
+          setsid ./buddy dev --frontend > "$RUNNER_TEMP/farm-frontend.log" 2>&1 &
           frontend_pid=$!
-          trap 'kill "$frontend_pid" 2>/dev/null || true; wait "$frontend_pid" 2>/dev/null || true' EXIT
+          trap 'kill -TERM -- "-$frontend_pid" 2>/dev/null || true; sleep 1; kill -KILL -- "-$frontend_pid" 2>/dev/null || true; wait "$frontend_pid" 2>/dev/null || true' EXIT
           curl --noproxy '*' --fail --silent --show-error --max-time 10 --retry 30 --retry-connrefused --retry-delay 1 --retry-max-time 45 \
             --output /dev/null http://localhost:3000/agriculture
           bun scripts/qualify-farm-browser.ts http://localhost:3000
@@ -815,11 +902,26 @@ jobs:
           tar -xf "$RUNNER_TEMP/arm.tar.xz" -C "$RUNNER_TEMP"
           git clone --depth 1 --branch 2.3.1 https://github.com/raspberrypi/pico-sdk.git "$RUNNER_TEMP/pico-sdk"
           test "$(git -C "$RUNNER_TEMP/pico-sdk" rev-parse HEAD)" = "079c6f39023649b154152db30f1d781e884879bc"
+      - name: Restore ccache for firmware builds
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.ccache
+          key: firmware-ccache-${{ runner.os }}-${{ hashFiles('firmware/runtime/**') }}
+          restore-keys: |
+            firmware-ccache-${{ runner.os }}-
+      - name: Ensure ccache is available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ccache >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends ccache
+          fi
       - name: Run host C++ runtime tests under ASan and UBSan
         shell: bash
         run: |
           set -euo pipefail
-          cmake -S firmware/runtime -B storage/runtime-build/host-asan -DDRONE_PICO2=OFF -DDRONE_HOST_SANITIZERS=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake -S firmware/runtime -B storage/runtime-build/host-asan -DDRONE_PICO2=OFF -DDRONE_HOST_SANITIZERS=ON -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build storage/runtime-build/host-asan --parallel 2
           ctest --test-dir storage/runtime-build/host-asan --output-on-failure
       - name: Cross-compile the neutral-only Pico 2 image
@@ -829,13 +931,13 @@ jobs:
           export PICO_SDK_PATH="$RUNNER_TEMP/pico-sdk"
           export PICO_TOOLCHAIN_PATH="$RUNNER_TEMP/arm-gnu-toolchain-14.3.rel1-x86_64-arm-none-eabi"
           test "$(git -C "$PICO_SDK_PATH" rev-parse HEAD)" = "079c6f39023649b154152db30f1d781e884879bc"
-          cmake -S firmware/runtime -B storage/runtime-build/pico2 -DDRONE_PICO2=ON -DCMAKE_BUILD_TYPE=Release
+          cmake -S firmware/runtime -B storage/runtime-build/pico2 -DDRONE_PICO2=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build storage/runtime-build/pico2 --parallel 2
           "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-size" storage/runtime-build/pico2/drone_runtime.elf
-          cmake -S firmware/runtime -B storage/runtime-build/pico2-sensors -DDRONE_PICO2=ON -DDRONE_SENSOR_BENCH=ON -DCMAKE_BUILD_TYPE=Release
+          cmake -S firmware/runtime -B storage/runtime-build/pico2-sensors -DDRONE_PICO2=ON -DDRONE_SENSOR_BENCH=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build storage/runtime-build/pico2-sensors --parallel 2
           "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-size" storage/runtime-build/pico2-sensors/drone_runtime.elf
-          cmake -S firmware/runtime -B storage/runtime-build/pico2-deltas -DDRONE_PICO2=ON -DDRONE_DELTA_BENCH=ON -DCMAKE_BUILD_TYPE=Release
+          cmake -S firmware/runtime -B storage/runtime-build/pico2-deltas -DDRONE_PICO2=ON -DDRONE_DELTA_BENCH=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build storage/runtime-build/pico2-deltas --parallel 2
           "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-size" storage/runtime-build/pico2-deltas/drone_runtime.elf
           find storage/runtime-build/pico2-deltas -name 'imu_delta*.su' -exec cat {} +

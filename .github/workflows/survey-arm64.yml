@@ -7,6 +7,11 @@ on:
       - .github/workflows/survey-arm64.yml
       - scripts/qualify-distinct-visit.ts
       - scripts/qualify-archive-map.ts
+      - scripts/lib/**
+      - resources/functions/drone/mapping/**
+      - resources/functions/drone/payloads/**
+      - app/Commands/Mapping*.ts
+      - bin/drone.ts
 permissions:
   contents: read
 concurrency:

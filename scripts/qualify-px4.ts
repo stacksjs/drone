@@ -12,6 +12,7 @@ import { checkDriverRecovery } from './driver-recovery-checks'
 import { checkDriverServices } from './driver-service-checks'
 import { fenceFlights, flyFencedMission } from './fence-flight'
 import { flyUploadedMission } from './uploaded-mission-flight'
+import { runDetachedCommand, spawnDetached } from './lib/bounded-spawn'
 import { reapProcessGroup } from './reap-process'
 
 // Run inside a disposable Linux container with the trusted SIH build mounted read-only.
@@ -58,10 +59,11 @@ async function refusal(request: Promise<unknown>, command: number, result: numbe
 
 // A servo gimbal that takes MAVLink requests and holds a compass direction. PX4 reads these at startup.
 const gimbalSettings = { PX4_PARAM_MNT_MODE_IN: '4', PX4_PARAM_MNT_MODE_OUT: '0', PX4_PARAM_MNT_DO_STAB: '2' }
-const simulate = (cwd: string, settings: Record<string, string> = {}) => Bun.spawn([binary, '-d', '/sitl/etc'], {
-  cwd, env: { ...settings, HOME: cwd, PATH: '/sitl/bin:/usr/bin:/bin', PX4_SIM_MODEL: 'sihsim_quadx',
+const simulate = (cwd: string, settings: Record<string, string> = {}) => spawnDetached(binary, ['-d', '/sitl/etc'], {
+  cwd,
+  env: { ...settings, HOME: cwd, PATH: '/sitl/bin:/usr/bin:/bin', PX4_SIM_MODEL: 'sihsim_quadx',
     PX4_HOME_LAT: '1', PX4_HOME_LON: '1', PX4_HOME_ALT: '10' },
-  stdout: 2, stderr: 'inherit',
+  stdio: ['ignore', 2, 'inherit'],
 })
 
 async function qualifyRecovery(cwd: string) {
@@ -100,15 +102,15 @@ async function run(cwd: string) {
       const rates = [await p.setMessageRate(32, 5), await p.setMessageRate(1, 2)]
       if (missionFlight || fenced) {
         // PX4 refuses a remote heartbeat interval, so its own shell sets one the freshness limit accepts.
-        const stream = Bun.spawn(['/sitl/bin/px4-mavlink', 'stream', '-u', String(sitlPort), '-s', 'HEARTBEAT', '-r', '2'], { cwd, stdout: 2, stderr: 'inherit' })
-        assert.equal(await stream.exited, 0)
+        const stream = await runDetachedCommand('/sitl/bin/px4-mavlink', ['stream', '-u', String(sitlPort), '-s', 'HEARTBEAT', '-r', '2'], { cwd, stdoutFd: 2, timeoutMs: 15_000 })
+        assert(!stream.timedOut && stream.exitCode === 0, 'px4-mavlink timed out or failed')
         await Bun.sleep(10_000)
         disarmed()
         // The simulator's own position, read through its shell. The driver never sees it.
         const truth = async () => {
-          const listener = Bun.spawn(['/sitl/bin/px4-listener', 'vehicle_local_position_groundtruth'], { cwd, stdout: 'pipe', stderr: 'inherit' })
-          const text = await new Response(listener.stdout).text(), north = /^\s*x: (-?[\d.]+)/m.exec(text), east = /^\s*y: (-?[\d.]+)/m.exec(text)
-          assert(await listener.exited === 0 && north && east, text)
+          const listener = await runDetachedCommand('/sitl/bin/px4-listener', ['vehicle_local_position_groundtruth'], { cwd, captureStdout: true, timeoutMs: 15_000 })
+          const text = listener.stdout, north = /^\s*x: (-?[\d.]+)/m.exec(text), east = /^\s*y: (-?[\d.]+)/m.exec(text)
+          assert(!listener.timedOut && listener.exitCode === 0 && north && east, text)
           return { north: Number(north[1]), east: Number(east[1]) }
         }
         const flight = fenced ? await flyFencedMission(adapter, 'px4', fenced, truth) : await flyUploadedMission(adapter, 'px4', truth)
@@ -117,7 +119,10 @@ async function run(cwd: string) {
       }
       if (services) {
         await until(() => (adapter.read()?.batteryPercent ?? -1) >= 0, 15000, 'Missing simulated telemetry')
-        const shell = async (state: string) => { assert.equal(await Bun.spawn(['/sitl/bin/px4-logger', state], { cwd, stdout: 2, stderr: 'inherit' }).exited, 0) }
+        const shell = async (state: string) => {
+          const result = await runDetachedCommand('/sitl/bin/px4-logger', [state], { cwd, stdoutFd: 2, timeoutMs: 15_000 })
+          assert(!result.timedOut && result.exitCode === 0, `px4-logger ${state} failed`)
+        }
         const checked = await checkDriverServices(adapter, {
           root: cwd, parameter: { id: 'SIH_WIND_N', value: 0, atLeast: 500 }, mission: { home: false, keepsWaypointDetails: true }, repositionRefused: false, describesParameters: true, gimbal: 'claimed', startsWithDate: true,
           async corrections(messages, relay) {
@@ -126,9 +131,9 @@ async function run(cwd: string) {
             for (const message of messages) {
               relay(message)
               await Bun.sleep(500)
-              const listener = Bun.spawn(['/sitl/bin/px4-listener', 'rtcm_corrections'], { cwd, stdout: 'pipe', stderr: 'inherit' })
-              const text = await new Response(listener.stdout).text(), length = Number(/^\s*len: (\d+)/m.exec(text)?.[1]), data = /^\s*data: \[([\d, ]+)\]/m.exec(text)?.[1]?.split(',').map(Number)
-              assert(await listener.exited === 0 && data, text)
+              const listener = await runDetachedCommand('/sitl/bin/px4-listener', ['rtcm_corrections'], { cwd, captureStdout: true, timeoutMs: 15_000 })
+              const text = listener.stdout, length = Number(/^\s*len: (\d+)/m.exec(text)?.[1]), data = /^\s*data: \[([\d, ]+)\]/m.exec(text)?.[1]?.split(',').map(Number)
+              assert(!listener.timedOut && listener.exitCode === 0 && data, text)
               const start = Math.floor((message.length - 1) / 300) * 300
               assert.deepEqual(data.slice(0, length), [...message.subarray(start)], `Message of ${message.length} bytes`)
               seen.push({ bytes: message.length, lastBlock: length })
@@ -162,10 +167,9 @@ async function run(cwd: string) {
         return { cadence, withinFreshnessBudget: streams.every(s => s.maxGapMs <= defaultLimits.maxTelemetryAgeMs) }
       }
       async function local(args: string[]) {
-        const command = Bun.spawn(args, { cwd, stdout: 'pipe', stderr: 'inherit' })
-        const text = await new Response(command.stdout).text()
-        assert.equal(await command.exited, 0, text)
-        return text
+        const command = await runDetachedCommand(args[0]!, args.slice(1), { cwd, captureStdout: true, timeoutMs: 15_000 })
+        assert(!command.timedOut && command.exitCode === 0, command.stdout)
+        return command.stdout
       }
       async function observe() {
         const text = await local(['/sitl/bin/px4-listener', 'offboard_control_mode'])

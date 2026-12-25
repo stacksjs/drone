@@ -10,6 +10,39 @@ The MAVLink command adapters are for local ArduCopter/PX4 quadcopter SITL only. 
 Start with the [documentation guide](docs/index.md) for setup, workflow guides, implementation
 status and the dependency roadmap. Buddy serves the documentation at `/docs`.
 
+## Contents
+
+- [Run it](#run-it)
+- [Owned incident collection](#owned-incident-collection)
+- [Owned vehicle missions](#owned-vehicle-missions)
+- [Simulated carried load](#simulated-carried-load)
+- [Agriculture sensing](#agriculture-sensing)
+- [Prescribed application](#prescribed-application)
+- [Synthetic environmental sampling](#synthetic-environmental-sampling)
+- [Simulated camera reframe](#simulated-camera-reframe)
+- [Camera tracking](#camera-tracking)
+- [Calibrated target fusion](#calibrated-target-fusion)
+- [Aerial survey collection](#aerial-survey-collection)
+- [Stockpile volume processing](#stockpile-volume-processing)
+- [Asset-relative inspection](#asset-relative-inspection)
+- [Camera and payload adapters](#camera-and-payload-adapters)
+- [Owned runtime and CLI](#owned-runtime-and-cli)
+- [Runtime diagnostics and replay](#runtime-diagnostics-and-replay)
+- [Sensor acquisition and replay](#sensor-acquisition-and-replay)
+- [Owned estimator](#owned-estimator)
+- [Simulated owned multirotor controls](#simulated-owned-multirotor-controls)
+- [Simulated authority and failsafes](#simulated-authority-and-failsafes)
+- [Owned mission engine](#owned-mission-engine)
+- [Owned range-backed navigation](#owned-range-backed-navigation)
+- [External-driver protocol services](#external-driver-protocol-services)
+- [Antenna tracking](#antenna-tracking)
+- [Behavior-level parity audit](#behavior-level-parity-audit)
+- [Owned autopilot and roadmap](#owned-autopilot-and-roadmap)
+- [Where your code goes](#where-your-code-goes)
+- [Write a behavior](#write-a-behavior)
+- [Build the aircraft](#build-the-aircraft)
+- [Current boundaries](#current-boundaries)
+
 ## Run it
 
 Requires Bun >= 1.4.4. The owner has a Raspberry Pi 5 with 8 GB RAM.

@@ -70,6 +70,11 @@ export async function dispatchClickAt(cdp: CdpPage, x: number, y: number): Promi
     await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
 }
 
+export async function dispatchTapAt(cdp: CdpPage, x: number, y: number): Promise<void> {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
+
 /**
  * Measure the page as a person sees it. After a click, scripts can find the new page's elements before all its
  * stylesheets arrive. Chrome paints nothing until they do, but a measurement forces a layout without them.

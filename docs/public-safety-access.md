@@ -30,9 +30,13 @@ requires coordinate mode and explicitly grants platform incident creation. These
 not create membership in an existing incident or transfer vehicle authority. Account creation,
 password handling and token hashing remain native Stacks behavior.
 
-The command runs through Buddy in the configured application. The standalone simulator binary
-does not include this database-administration command. A failed native token insert rolls back
-its permission grants and removes its unfinished credential output. File and database commits
+The command runs through `./buddy` in a configured application checkout. The portable standalone
+`drone` binary (`bin/drone.ts`) omits database- and account-administration commands (`migrate`,
+`user:add`, `user:list`, `public-safety:access`, `public-safety:purge-retry`, and `patrol:access`)
+and exposes only offline planning, simulation, replay and local file verification commands
+(`public-safety:plan`, `public-safety:simulate`, `public-safety:replay`, and `patrol:simulate` /
+`patrol:replay`). A failed native token insert rolls back its permission grants and removes its
+unfinished credential output. File and database commits
 are separate resources: a process crash can leave an inactive file before database commit,
 or a valid private file before a success message. Exclusive retry refusal preserves the
 artifact for inspection; this is not a cross-resource crash-atomic protocol.

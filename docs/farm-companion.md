@@ -6,6 +6,37 @@ Linux ARM64 system with glibc. It requires no Git, Bun install, root privileges,
 network, flight controller, camera or service startup for the synthetic checks. It includes
 the optional IMX500 still worker, ten participant tools, a private observer page and a separate presentation. Board firmware is separate.
 
+## Contents
+
+- [Install under your account](#install-under-your-account)
+- [Check the offline examples](#check-the-offline-examples)
+- [Replay a camera survey after installation](#replay-a-camera-survey-after-installation)
+- [Present the offline tour](#present-the-offline-tour)
+- [Prepare a separate participant device](#prepare-a-separate-participant-device)
+- [Open the farm workspace](#open-the-farm-workspace)
+- [Check one Pi AI Camera still on the bench](#check-one-pi-ai-camera-still-on-the-bench)
+- [Budget a survey offline](#budget-a-survey-offline)
+- [Compare pack inventory](#compare-pack-inventory)
+- [Check how far repeat landmarks support a scouting map](#check-how-far-repeat-landmarks-support-a-scouting-map)
+- [Rehearse an uncertain loss on the installed companion](#rehearse-an-uncertain-loss-on-the-installed-companion)
+- [Compare sequential storage](#compare-sequential-storage)
+- [Compare a camera run with the survey](#compare-a-camera-run-with-the-survey)
+- [Check the plan against recorded passes](#check-the-plan-against-recorded-passes)
+- [Inspect the trial](#inspect-the-trial)
+- [Take the grower workspace offline](#take-the-grower-workspace-offline)
+- [Review a grower walkthrough](#review-a-grower-walkthrough)
+- [Qualify the installer with 16 KiB pages](#qualify-the-installer-with-16-kib-pages)
+- [Check a paired index map](#check-a-paired-index-map)
+- [Issue a blind herd count](#issue-a-blind-herd-count)
+- [Compare repeat harvest visits](#compare-repeat-harvest-visits)
+- [Compare harvest review labour](#compare-harvest-review-labour)
+- [Check concurrent capture and telemetry](#check-concurrent-capture-and-telemetry)
+- [Measure companion memory](#measure-companion-memory)
+- [Record Raspberry Pi 5 health during the farm bench](#record-raspberry-pi-5-health-during-the-farm-bench)
+- [Collect a root-zone profile](#collect-a-root-zone-profile)
+- [Rehearse a blind soil comparison](#rehearse-a-blind-soil-comparison)
+- [Transfer a synthetic trial between Linux and macOS](#transfer-a-synthetic-trial-between-linux-and-macos)
+
 ## Install under your account
 
 Use a trusted private account on disconnected 64-bit Linux ARM64 with
@@ -1000,6 +1031,16 @@ to compare synthetic downloads. This checks the software only.
 Use Chrome on two trusted laptops. In a Drone source checkout with the
 build inputs committed, prepare both folders together. Save the printed
 receipt privately on the build computer.
+
+**CLI boundary:** Commands that build new HTML bundles from repository
+source (`./buddy farming:visit-kit`, `./buddy dev`) or administer the
+local database require `./buddy` in a source checkout. The portable
+standalone `./drone` binary shipped inside the companion bundle exposes
+offline farm planning, scouting, review, comparison, trial scoring,
+serial telemetry receive and embedded workspace serving
+(`farming:practice`, `farming:trial`, `farming:compare`, `farming:workspace`,
+`mapping:plan`, `mapping:register`, `payloads:capture`, `telemetry:receive`)
+without requiring a checkout.
 
 ```sh
 visit=$(mktemp -d)
