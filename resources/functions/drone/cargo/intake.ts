@@ -110,9 +110,10 @@ export function createCargoIntakeCoordinator(input: unknown, mechanism: ModeledC
       if (closed || !pending) return null
       const c = observed, m = c?.measurement, pose = c?.measurementPose
       const navCaptureMs = c?.estimate.localPosition?.capturedAtMs
-      const hasValidNavEpoch = typeof navCaptureMs === 'number' && Number.isFinite(navCaptureMs) && navCaptureMs >= 0
-      if (hasValidNavEpoch && custody.outcome === 'rejected') return ack(nowMs, 'rejected')
-      if (hasValidNavEpoch && custody.outcome === 'uncertain' && custody.reason !== null) return ack(nowMs, 'uncertain')
+      // An unqualified measurement does not hold back a decided outcome. A carrier without authority reports nothing.
+      const canReport = c?.enabled === true && c.nowMs === nowMs && typeof navCaptureMs === 'number' && Number.isFinite(navCaptureMs) && navCaptureMs >= 0
+      if (canReport && custody.outcome === 'rejected') return ack(nowMs, 'rejected')
+      if (canReport && custody.outcome === 'uncertain' && custody.reason !== null) return ack(nowMs, 'uncertain')
       if (!c || c.nowMs !== nowMs || !qualified(c) || !m || !pose || pose.reference !== pending.reference || m.reference !== pending.reference || pose.capturedAtMs !== m.capturedAtMs || pose.positionPredictedToMs !== m.capturedAtMs || !finiteTuple(pose.positionM, 3) || !pose.positionM.every(value => Math.abs(value) <= 1e6) || !finiteTuple(pending.positionM, 3) || !pending.positionM.every(value => Math.abs(value) <= 1e6) || Math.hypot(...pose.positionM.map((value, i) => value - pending!.positionM[i]!)) > 1
         || m.capturedAtMs < pending.issuedAtMs || m.capturedAtMs >= pending.expiresAtMs || nowMs >= pending.expiresAtMs) return null
       if (!attempted && captures >= 26 && sinceMs !== null && nowMs - sinceMs >= 500 && sinceCaptureMs !== null && m.capturedAtMs - sinceCaptureMs >= 500 && sourceEventId !== null) {

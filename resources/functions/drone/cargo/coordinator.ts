@@ -135,7 +135,8 @@ export function createCargoDeliveryCoordinator(input: unknown, mechanism: Modele
       if (!pending || closed) return null
       const c = observed, m = c?.measurement, pose = c?.measurementPose
       // Emit an already-decided rejection or uncertain terminal ACK without deadlocking on an unqualified observation.
-      if (refused) {
+      // A carrier without authority reports nothing.
+      if (refused && c?.enabled && c.nowMs === nowMs) {
         const command = pending
         cancel()
         delivery.acknowledgedAtMs = nowMs
