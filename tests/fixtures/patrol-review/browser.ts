@@ -10,7 +10,7 @@ try {
   const readOnly = await fixture.tokens.createToken(userId, 'browser reader', ['patrol:read'], { withRefreshToken: false })
   assert.equal((await fixture.call('POST', '/api/patrol/reviews', token.plainTextToken, { ...intent, scheduleKey: 'waiting' })).status, 201)
   const { renderTemplate } = await import('@stacksjs/stx')
-  const html = await renderTemplate(join(fixture.source, 'resources/views/patrols.stx'), { injectCSS: true, options: { root: join(fixture.source, 'resources'), componentsDir: join(fixture.source, 'resources/components'), composablesDir: join(fixture.root, 'empty-composables') } } as Parameters<typeof renderTemplate>[1])
+  const html = await renderTemplate(join(fixture.source, 'resources/views/patrols.stx'), { injectCSS: true, options: { root: join(fixture.source, 'resources'), componentsDir: join(fixture.source, 'resources/components'), layoutsDir: join(fixture.source, 'resources/views/layouts'), partialsDir: join(fixture.source, 'resources/partials'), composablesDir: join(fixture.root, 'empty-composables') } } as Parameters<typeof renderTemplate>[1])
   assert(!html.includes('<PatrolReviewWorkspace'), 'The native component must compile')
   const control = randomUUID()
   let loseNext = false

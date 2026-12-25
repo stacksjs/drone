@@ -31,6 +31,8 @@ for (const [page, heading] of [
         options: {
           root: join(root, 'resources'),
           componentsDir: join(root, 'resources/components'),
+          layoutsDir: join(root, 'resources/views/layouts'),
+          partialsDir: join(root, 'resources/partials'),
           composablesDir: join(directory, 'composables'),
           storesDir: join(directory, 'stores'),
           stateDir: join(directory, 'stx'),
@@ -40,6 +42,7 @@ for (const [page, heading] of [
       })
       await log.flush()
       expect(html).toContain(heading)
+      expect(html).toContain('name="viewport"')
       expect(errors).toEqual([])
     }
     finally {

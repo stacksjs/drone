@@ -15,7 +15,7 @@ const { route } = await import('@stacksjs/router')
 await route.register(join(source, 'routes/api.ts'), { prefix: '/api' })
 const { renderTemplate } = await import('@stacksjs/stx')
 console.log('QA native accounts seeded; compiling actual STX')
-const html = await renderTemplate(join(source, 'resources/views/incidents.stx'), { injectCSS: true, options: { root: join(source, 'resources'), componentsDir: join(source, 'resources/components'), composablesDir: join(root, 'empty-composables'), storesDir: join(root, 'empty-stores'), stateDir: join(root, 'stx'), debug: false, envFile: false, strict: { enabled: true, bundlerFallback: 'error' } } })
+const html = await renderTemplate(join(source, 'resources/views/incidents.stx'), { injectCSS: true, options: { root: join(source, 'resources'), componentsDir: join(source, 'resources/components'), layoutsDir: join(source, 'resources/views/layouts'), partialsDir: join(source, 'resources/partials'), composablesDir: join(root, 'empty-composables'), storesDir: join(root, 'empty-stores'), stateDir: join(root, 'stx'), debug: false, envFile: false, strict: { enabled: true, bundlerFallback: 'error' } } })
 if (process.env.WORKSPACE_BROWSER_EVIDENCE) { await mkdir(process.env.WORKSPACE_BROWSER_EVIDENCE, { recursive: true }); await writeFile(join(process.env.WORKSPACE_BROWSER_EVIDENCE, 'compiled.html'), html) }
 assert(!html.includes('<IncidentWorkspace'), 'Native component must compile')
 assert(!html.includes(fixture.senderToken), 'HTML must not hydrate a credential')

@@ -115,7 +115,7 @@ Gate.define('public-safety:source-register', async (user, key) => {
 })
 await route.register(join(source, 'routes/api.ts'), { prefix: '/api' })
 const { renderTemplate } = await import('@stacksjs/stx')
-const html = await renderTemplate(join(source, 'resources/views/incidents.stx'), { injectCSS: true, options: { root: join(source, 'resources'), componentsDir: join(source, 'resources/components'), composablesDir: join(root, 'empty-composables'), storesDir: join(root, 'empty-stores'), stateDir: join(root, 'stx'), debug: false, envFile: false, strict: { enabled: true, bundlerFallback: 'error' } } })
+const html = await renderTemplate(join(source, 'resources/views/incidents.stx'), { injectCSS: true, options: { root: join(source, 'resources'), componentsDir: join(source, 'resources/components'), layoutsDir: join(source, 'resources/views/layouts'), partialsDir: join(source, 'resources/partials'), composablesDir: join(root, 'empty-composables'), storesDir: join(root, 'empty-stores'), stateDir: join(root, 'stx'), debug: false, envFile: false, strict: { enabled: true, bundlerFallback: 'error' } } })
 assert(!html.includes('<IncidentWorkspace'))
 assert(!html.includes(fixture.senderToken))
 const secret = randomUUID()
