@@ -698,6 +698,10 @@ two fences on each pinned simulator, and only the fence action differs between t
 - **Notch** (`--fence=notch-report`, `--fence=notch-return`): a polygon to stay inside, with a 12 m wide notch cut into
   it. Every place in the plan is inside the polygon, and the same leg crosses the notch.
 
+A fifth flight (`--fence=clear`) loads both fences at once, set to return, and reaches the same places by a detour
+planned to stay 4 m from both. The [route check](#check-a-route-against-a-fence) has to block the straight route for
+both regions and call the detour clear with a margin of 3 m.
+
 | Result | ArduCopter 4.7.3 | PX4 1.18.0 |
 | --- | --- | --- |
 | Settings | `FENCE_ENABLE` 1, `FENCE_ACTION` 0 or 1 | `GF_ACTION` 1 or 3 |
@@ -705,12 +709,14 @@ two fences on each pinned simulator, and only the fence action differs between t
 | Return: deepest past the edge of the circle | 2.1 m | 2.2 to 2.6 m |
 | Return: deepest past the edge of the notch | 2.1 m | 2.4 to 2.5 m |
 | Return: landing, both fences | 0.02 m from the rally point | 1.0 m from the rally point |
+| Detour: closest to either shape | 4.0 m | 3.8 m |
+| Detour: outcome | Finished the plan, landed at home | The same |
 
 What this showed:
 
 - **The plan was accepted.** Both firmwares check the places in a plan and not the path between them, so an
   accepted upload does not mean that the route stays clear of a fence. [Check the route](#check-a-route-against-a-fence)
-  first. Before each flight that check has to name the two legs that cross.
+  first. Before each flight that crosses, that check has to name the two legs that do.
 - **The vehicle does go in.** It reacts after it has crossed the edge. These flights were at 2 m/s without wind,
   and a faster vehicle goes further. Leave room around anything that must not be reached.
 - **PX4 waits first.** It holds for 5 seconds before it returns.
@@ -722,7 +728,8 @@ What this showed:
   by default. With `RALLY_INCL_HOME` at 0 it ignores that home is closer. These rules come from the pinned
   sources. The flights only cover a rally point that is closer than home.
 
-Polygons to stay outside, circles to stay inside, several regions at once and altitude limits were not flown.
+Polygons to stay outside, circles to stay inside and altitude limits were not flown. No flight crossed an edge with
+more than one region loaded.
 
 ### Check a route against a fence
 
@@ -743,8 +750,8 @@ A jump adds its leg back to the target. A leg has to satisfy every region, which
 ArduPilot can be set to accept any one of several stay-inside areas. This check stays stricter than that.
 
 It does not know the height, the fence settings, a detour the vehicle makes, or the way to a rally point. A clear
-result is not permission to fly. The simulated flights confirm the legs it blocks. A route it calls clear has only
-unit tests.
+result is not permission to fly. The simulated flights confirm the legs it blocks and one route it calls clear, at
+2 m/s without wind.
 
 ## Resume
 
