@@ -773,6 +773,8 @@ A height limit is a setting, not a stored region: `FENCE_ALT_MAX` with bit 0 of 
   is selected. PX4 counts items from 1 in that message.
 - **PX4 does not check a stored plan again when only a setting changes.** After raising the limit, remove the plan and
   send it again. Its source also skips the check when a limit is lowered, until mission mode is selected. That was not flown.
+- **Wait more than a second between changing the limit and sending the plan to PX4.** Its navigator picks up changed
+  settings at most once a second. One CI run sent the plan about half a second later and PX4 judged it by the old limit.
 - **ArduCopter lowers its return height** to stay below the limit, less `FENCE_MARGIN`.
 
 [The route check](#check-a-route-against-a-fence) does not look at height.

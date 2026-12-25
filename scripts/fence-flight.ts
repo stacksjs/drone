@@ -69,6 +69,8 @@ async function write(p: Adapter['protocol'], id: string, value: number) {
   assert.equal(written.value, value)
   return { id, before: current.value, value }
 }
+/** PX4's navigator picks up changed settings at most once a second, and checks a new plan with the ones it has. */
+const settingsTaken = async (driver: AutopilotDriverId) => { if (driver === 'px4') await Bun.sleep(1500) }
 const waypoint = (driver: AutopilotDriverId, place: Place, heightM = altitudeM) => ({ command: 16, frame: 6, ...at(...place), altitudeM: heightM, ...driver === 'px4' ? { acceptanceRadiusM: 1 } : {} } as const)
 /** Takes off, visits the places and lands at home. */
 const planOf = (driver: AutopilotDriverId, places: MissionItem[]): MissionItem[] => [
@@ -190,6 +192,7 @@ async function flyHeightLimit(adapter: Adapter, driver: AutopilotDriverId, respo
   // Only the height limit is left on, so nothing else can explain what the vehicle does.
   for (const [id, value] of [...Object.entries(shared), ...driver === 'ardupilot' ? [['FENCE_TYPE', 1] as const] : [], [limit, limitM] as const, [action, values[response]] as const]) written.push(await write(p, id, value))
   const items = planOf(driver, [waypoint(driver, home), waypoint(driver, far, tallM), waypoint(driver, home)])
+  await settingsTaken(driver)
   assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
 
   let refused: { message: string, error: string } | null = null
@@ -210,6 +213,7 @@ async function flyHeightLimit(adapter: Adapter, driver: AutopilotDriverId, respo
     refused = { message, error: error.message }
     // PX4 does not check a stored plan again when a setting changes, so the plan is removed and sent again.
     written.push(await write(p, limit, raisedLimitM))
+    await settingsTaken(driver)
     assert.equal((await p.uploadMission([])).accepted, true)
     assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
   }
