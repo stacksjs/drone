@@ -11,6 +11,7 @@ for (const [page, heading] of [
   ['diagnostics', 'Inspect what happened.'],
   ['volumes', 'Stockpile volume analysis'],
   ['application', 'Prescribed application'],
+  ['setup', 'Get your X500 and Pi 5 running cleanly.'],
 ] as const) {
   test(`${page} server render keeps client analysis out of the native error reporter`, async () => {
     const root = resolve(import.meta.dir, '../..')
