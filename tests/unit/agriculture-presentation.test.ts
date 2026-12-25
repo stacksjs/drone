@@ -1,20 +1,31 @@
 import { expect, test } from 'bun:test'
-import { agricultureImagePreview, agricultureLayerPreview } from '../../resources/functions/drone/agriculture/presentation'
+import { agricultureImagePreview, agricultureLayerPreview, indexColour } from '../../resources/functions/drone/agriculture/presentation'
 import { capturePixel } from '../../resources/functions/drone/agriculture/photo-pixel'
 import { simulateAgriculture } from '../../resources/functions/drone/agriculture/runtime'
 import { calibrateAgricultureImage } from '../../resources/functions/drone/agriculture/radiometry'
 import { processAgriculture } from '../../resources/functions/drone/agriculture/layer'
 
+/** Reads the top-down BGRA bitmap that large previews use back into RGBA rows. */
+function bitmap(uri: string) {
+  const prefix = 'data:image/bmp;base64,'
+  expect(uri.startsWith(prefix)).toBe(true)
+  const bytes = Buffer.from(uri.slice(prefix.length), 'base64'), rgba = Buffer.from(bytes.subarray(bytes.readUInt32LE(10)))
+  for (let i = 0; i < rgba.length; i += 4) [rgba[i], rgba[i + 2]] = [rgba[i + 2]!, rgba[i]!]
+  return { width: bytes.readInt32LE(18), height: -bytes.readInt32LE(22), rgba }
+}
+
 test('agriculture previews use actual retained visible bytes, fixed numeric index colours and grey uncovered support', () => {
   const run = simulateAgriculture({ seconds: 10 })
   const frame = run.captures[0]!
   const calibrated = calibrateAgricultureImage(run.plan.config.radiometry, frame.image, frame.capturedAtMs)
-  const visible = decodeURIComponent(agricultureImagePreview(frame, calibrated, 'visible'))
-  expect(visible).toContain('width="96" height="72"')
-  const rgb = [...frame.image.rgba.slice(0, 3)].map(n => n.toString(16).padStart(2, '0')).join('')
-  expect(visible).toContain(`fill="#${rgb}"`)
-  const index = decodeURIComponent(agricultureImagePreview(frame, calibrated, 'ndvi'))
-  expect(index).not.toBe(visible)
+  const visible = bitmap(agricultureImagePreview(frame, calibrated, 'visible'))
+  expect([visible.width, visible.height]).toEqual([96, 72])
+  expect(Buffer.compare(visible.rgba, frame.image.rgba)).toBe(0)
+  const index = bitmap(agricultureImagePreview(frame, calibrated, 'ndvi'))
+  expect([index.width, index.height]).toEqual([96, 72])
+  const colours = Array.from({ length: 96 * 72 }, (_, i) => indexColour(calibrated.valid[i] ? calibrated.ndvi[i]! : null)).flat()
+  expect(Buffer.compare(index.rgba, Buffer.from(colours))).toBe(0)
+  expect(Buffer.compare(index.rgba, visible.rgba)).not.toBe(0)
   const empty = processAgriculture(simulateAgriculture({ seconds: 8 }))
   expect(empty.observedAreaM2).toBe(0)
   expect(decodeURIComponent(agricultureLayerPreview(empty))).toContain('fill="#262626"')
