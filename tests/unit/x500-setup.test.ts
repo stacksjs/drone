@@ -3,6 +3,8 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test } from 'bun:test'
+import { createSerialStream } from '../../resources/functions/drone/drivers/serial-stream'
+import { encodeFrame } from '../../resources/functions/drone/mavlink'
 import { formatX500BenchCheck, runX500BenchCheck } from '../../resources/functions/drone/x500/bench-check'
 import { runX500BenchSnapshot } from '../../resources/functions/drone/x500/bench-session'
 import { estimateX500Budget, formatX500BudgetEstimate } from '../../resources/functions/drone/x500/budget'
@@ -13,6 +15,7 @@ import { bootstrapDroneEnv, inspectDroneEnv } from '../../resources/functions/dr
 import { x500ReadinessResponse } from '../../resources/functions/drone/x500/http'
 import { explainPx4Concerns, formatPiSystemdUnit, formatX500ParamsReference, formatX500UdevRules, generatePx4FixParams, reviewPx4ParamsText } from '../../resources/functions/drone/x500/px4-profile'
 import { reviewSerialReceipt } from '../../resources/functions/drone/x500/receipt-review'
+import { formatX500RegionGuide } from '../../resources/functions/drone/x500/regions'
 import type { UsbScanAdapters } from '../../resources/functions/drone/x500/usb'
 import { discoverSerialControllers, identifyFlightControllerUsb } from '../../resources/functions/drone/x500/usb'
 
@@ -193,6 +196,7 @@ test('runX500Doctor validates healthy Pi 5, flags power/group issues, and skips 
       platform: 'linux',
       supported: true,
       devices: [],
+      usbUartAdapters: [],
       controllers: [{
         ttyName: 'ttyACM0',
         devPath: '/dev/ttyACM0',
@@ -376,11 +380,41 @@ test('x500 CLI commands work cleanly through bin/drone.ts', () => {
     expect([0, 2]).toContain(bench.status ?? -1)
     expect(existsSync(join(benchOut, 'BENCH-REPORT.md'))).toBe(true)
     expect(existsSync(join(benchOut, 'summary.json'))).toBe(true)
+
+    const regionEu = runCli('x500:setup', '--region', 'eu')
+    expect(regionEu.status).toBe(0)
+    expect(regionEu.stdout).toContain('433 MHz')
+    expect(regionEu.stdout).toContain('LBA')
   }
   finally {
     rmSync(dir, { recursive: true, force: true })
   }
 }, 60000)
+
+test('serial stream liveStatus reports indoor heartbeats before GPS position arrives', () => {
+  let now = 1000
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  const hbPayload = new Uint8Array(9)
+  hbPayload.set([2, 12, 129, 4, 3], 4)
+  stream.push(encodeFrame(0, hbPayload, 1, 1, 1))
+  now = 1250
+  const live = stream.liveStatus()
+  expect(live.heartbeats).toBe(1)
+  expect(live.positions).toBe(0)
+  expect(live.heartbeatAgeMs).toBe(250)
+  expect(live.positionAgeMs).toBeNull()
+  stream.close()
+})
+
+test('regional guides separate US 915 MHz/FCC/FAA from Germany/EU 433 MHz/LBT/LBA', () => {
+  const us = formatX500RegionGuide('us')
+  expect(us).toContain('915 MHz')
+  expect(us).toContain('FAA')
+  const de = formatX500RegionGuide('eu-de')
+  expect(de).toContain('433 MHz')
+  expect(de).toContain('LBT')
+  expect(de).toContain('Drohnen-Haftpflichtversicherung')
+})
 
 test('estimateX500Budget checks 4S limits, thrust-to-weight, PM02 lead ratings and hover estimate', () => {
   const baseline = estimateX500Budget()

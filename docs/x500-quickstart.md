@@ -84,7 +84,11 @@ After saving parameters and rebooting Pixhawk, export `vehicle.params` from QGro
 ./buddy x500:check /path/to/vehicle.params --pm02
 ```
 
-You can also pass a whole folder of exported bench files (`*.params`, `sensors_status_imu*.csv`, `sensor_mag*.csv`, `battery_status*.csv`, `vehicle_local_position*.csv`, `installed-mass*.csv`) to `./buddy x500:check /path/to/bench-folder --pm02` to run every X500 hardware check together with plain-English fixes.
+You can also pass a whole folder of exported bench files (`*.params`, `sensors_status_imu*.csv`, `sensor_mag*.csv`, `battery_status*.csv`, `vehicle_local_position*.csv`, `installed-mass*.csv`) to `./buddy x500:check /path/to/bench-folder --pm02` to run every X500 hardware check together with plain-English fixes. To extract all five CSV topics from a private `.ulg` flight or bench log in one step:
+
+```sh
+./scripts/extract-x500-ulog.sh /private/bench.ulg /tmp/bench-csvs --pm02
+```
 
 ## 4. Test the Pi AI Camera, weight budget and bench snapshot
 
@@ -114,7 +118,7 @@ Plug a USB data cable from Pixhawk into your Raspberry Pi 5 (only one Pixhawk co
 ./buddy x500:watch
 ```
 
-`x500:watch` automatically finds your single connected Pixhawk 6C or 6X, refuses to guess if two boards share USB serial `0`, opens the port strictly read-only, and prints a live status line every second alongside PX4 vehicle messages (`STATUSTEXT`). If zero heartbeats arrive, it tells you why (for example `SYS_USB_AUTO=1` waiting for host bytes or `MAV_TYPE=0`).
+`x500:watch` automatically finds your single connected Pixhawk 6C or 6X, refuses to guess if two boards share USB serial `0`, opens the port strictly read-only, and prints a live status line every second alongside PX4 vehicle messages (`STATUSTEXT`). On an indoor desk before GPS lock, it reports `BENCH LIVE` as soon as matching heartbeats arrive so you do not have to wait for EKF position. If zero heartbeats arrive, it tells you why (for example `SYS_USB_AUTO=1` waiting for host bytes or `MAV_TYPE=0`).
 
 For strict JSON receipts with rate statistics, use `./buddy telemetry:receive px4 --serial /dev/serial/by-id/YOUR_CONTROLLER --summary`.
 
@@ -126,7 +130,15 @@ Start the Stacks workspace on your Pi 5:
 ./buddy dev
 ```
 
-- Open `/setup` for live host readiness, the interactive 5-step bring-up checklist, Pixhawk 6C/6X parameter tables, local browser `.params` + review-patch checker, weight/power/endurance estimator, serial receipt analyzer, and wiring safety table.
+When running headless over SSH on Raspberry Pi OS Lite, forward both local ports from your laptop:
+
+```sh
+ssh -L 3000:127.0.0.1:3000 -L 3008:127.0.0.1:3008 pi@raspberrypi.local
+```
+
+Then open `http://localhost:3000/setup` and `http://localhost:3000/camera` on your laptop.
+
+- Open `/setup` for live host readiness, the interactive 5-step bring-up checklist, Pixhawk 6C/6X parameter tables, local browser `.params` + review-patch checker, weight/power/endurance estimator, serial receipt analyzer, wiring safety table, and US vs Germany/EU radio and compliance checklists (`./buddy x500:setup --region us` or `--region eu-de`).
 - Open `/camera`, enter `DRONE_CAMERA_TOKEN` from your `.env` file, and test **Start replay** or **Start Pi AI Camera** for explicit person selection.
 
 If you want Drone to start as an opt-in user service on the Pi 5, generate and review the systemd unit first:
