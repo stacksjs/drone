@@ -43,6 +43,10 @@ class Camera:
 
     def start(self, config, show_preview):
         assert config["main"]["size"] == (640, 480) and not show_preview
+        self.config = config
+
+    def camera_configuration(self):
+        return self.config
 
     def capture_request(self, wait):
         assert wait is False and self.pending is None
