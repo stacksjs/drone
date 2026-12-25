@@ -60,10 +60,13 @@ async function loadWalk(event: Event) {
     teams.set(result.teams)
     walk.set(result.walk)
   }
-  catch {
-    if (token === generation) message.set(files.length > 2
-      ? 'Could not combine readings. Check filenames, visit, depth and positions. Each cell and reading ID must occur only once.'
-      : 'Open soil-walk.json alone or with a matching saved readings file.')
+  catch (cause) {
+    if (token === generation) {
+      const detail = cause instanceof Error && cause.message && cause.message.length <= 140 ? ` (${cause.message})` : ''
+      message.set((files.length > 2
+        ? 'Could not combine readings. Check filenames, visit, depth and positions. Each cell and reading ID must occur only once.'
+        : 'Open soil-walk.json alone or with a matching saved readings file.') + detail)
+    }
   }
   finally { if (token === generation) busy.set(false) }
 }
@@ -75,7 +78,10 @@ function recordReading(event: Event) {
     update(current, recordSoilSample(current, samples(), form))
     form.reset()
   }
-  catch { message.set('Reading not saved. Check the cell, unique ID, depth, position bounds, UTC time and percentages.') }
+  catch (cause) {
+    const detail = cause instanceof Error && cause.message && cause.message.length <= 140 ? ` (${cause.message})` : ''
+    message.set('Reading not saved. Check the cell, unique ID, depth, position bounds, UTC time and percentages.' + detail)
+  }
 }
 function removeReading(index: number) {
   const current = walk()
@@ -133,9 +139,10 @@ function removeReading(index: number) {
           <div><label for="soil-water" class="block text-sm">Volumetric water (%)</label><input id="soil-water" name="water" type="text" required inputmode="decimal" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></div>
           <div><label for="soil-error" class="block text-sm">Water error (percentage points)</label><input id="soil-error" name="error" type="text" required inputmode="decimal" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></div>
         </div>
-        <button type="submit" class="mt-4 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Record reading</button>
+        <button type="submit" :disabled="busy()" class="mt-4 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Record reading</button>
       </form>
     </div>
+    <p :if="busy()" role="status" class="mt-4 text-emerald-200 text-sm">Checking soil walk files...</p>
     <p :if="message()" role="alert" data-soil-error class="mt-4 text-red-200">{{ message() }}</p>
     <div :if="walk()" class="mt-6">
       <ol class="divide-neutral-800 divide-y">

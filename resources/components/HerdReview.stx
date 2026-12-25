@@ -99,12 +99,20 @@ function mark(event: MouseEvent) {
   }
   catch { error.set(moving() ? 'Choose an unmarked pixel inside the photo.' : 'Mark a different pixel inside the image. The limit is 2000 marks.') }
 }
+const cursorX = state(0.5)
+const cursorY = state(0.5)
+const cursorActive = state(false)
 function markKey(event: KeyboardEvent) {
+  const step = event.shiftKey ? 0.05 : 0.01
+  if (event.key === 'ArrowLeft') { event.preventDefault(); cursorActive.set(true); cursorX.set(Math.max(0, Number((cursorX() - step).toFixed(4)))); return }
+  if (event.key === 'ArrowRight') { event.preventDefault(); cursorActive.set(true); cursorX.set(Math.min(1, Number((cursorX() + step).toFixed(4)))); return }
+  if (event.key === 'ArrowUp') { event.preventDefault(); cursorActive.set(true); cursorY.set(Math.max(0, Number((cursorY() - step).toFixed(4)))); return }
+  if (event.key === 'ArrowDown') { event.preventDefault(); cursorActive.set(true); cursorY.set(Math.min(1, Number((cursorY() + step).toFixed(4)))); return }
   if (event.key !== 'Enter' && event.key !== ' ') return
   event.preventDefault()
   const target = event.currentTarget as HTMLImageElement
   const rect = target.getBoundingClientRect()
-  mark({ target, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 } as unknown as MouseEvent)
+  mark({ target, clientX: rect.left + rect.width * cursorX(), clientY: rect.top + rect.height * cursorY() } as unknown as MouseEvent)
 }
 function undo() {
   if (editing()) return
@@ -131,6 +139,7 @@ function prepare(event: Event) {
       <label for="herd-jpeg" class="block mb-2 mt-6 font-medium">Count in a single JPEG instead</label>
       <p class="mb-2 text-neutral-300 text-sm">Choose a JPEG up to 16 MiB and 32 megapixels. You can include its saved photo marks. Locations stay in the image.</p>
       <input type="file" multiple accept=".jpg,.jpeg,.json" id="herd-jpeg" :disabled="busy()" @change="load($event, true)" class="p-3 w-full border border-neutral-600 rounded">
+      <p :if="busy()" role="status" class="mt-3 text-emerald-200 text-sm">Checking photograph and worksheet files...</p>
       <p class="mt-3 text-neutral-400 text-sm">Open this page over HTTPS or localhost before going offline. Files stay in this tab. Closing or refreshing loses unsaved work.</p>
     </div>
     <div :if="sheet()" class="mt-5">
@@ -138,10 +147,10 @@ function prepare(event: Event) {
       <p class="mt-2">Tap the centre of each animal once. Enlarge the image to separate close animals. Leave uncertain areas unmarked and select partial visibility.</p>
       <div class="flex flex-wrap gap-4 items-center my-3">
         <strong data-herd-total class="text-emerald-200 text-xl">{{ marks().length }} marked</strong>
-        <button :if="!editing()" type="button" @click="edit(true)" :disabled="!marks().length" class="py-3 text-emerald-200 underline">Edit mark</button>
-        <button :if="editing()" type="button" @click="edit(false)" class="py-3 underline">Cancel edit</button>
-        <button :if="!editing()" type="button" @click="undo()" :disabled="!marks().length" class="py-3 underline">Undo last</button>
-        <button type="button" @click="enlarged.set(!enlarged())" class="py-3 underline">{{ enlarged() ? 'Fit view' : 'Enlarge' }}</button>
+        <button :if="!editing()" type="button" @click="edit(true)" :disabled="!marks().length" class="py-3 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Edit mark</button>
+        <button :if="editing()" type="button" @click="edit(false)" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel edit</button>
+        <button :if="!editing()" type="button" @click="undo()" :disabled="!marks().length" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Undo last</button>
+        <button type="button" :aria-pressed="enlarged()" @click="enlarged.set(!enlarged())" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ enlarged() ? 'Fit view' : 'Enlarge' }}</button>
       </div>
       <div :if="editing()" class="mb-3 p-3 bg-neutral-900 border border-amber-200 rounded">
         <p role="status" data-edit-status>{{ selected() === undefined ? 'Tap a mark to select it.' : 'Mark ' + ((selected() ?? 0) + 1) + (moving() ? ' · Tap the new centre.' : ' · Check the white ring before changing this mark.') }}</p>
@@ -154,10 +163,11 @@ function prepare(event: Event) {
       </div>
       <div class="overflow-auto max-h-[65vh] w-full">
         <div :class="enlarged() ? 'relative w-[200%]' : 'relative w-full'" :style="enlarged() && !registered() ? 'min-width:' + sheet()?.width + 'px' : ''">
-          <img id="herd-photo" :src="image()" @click="mark($event)" @keydown="markKey($event)" tabindex="0" role="button" aria-label="Pasture photograph, click or press Enter to mark an animal centre" alt="Pasture photograph for marking animal centres" draggable="false" class="block w-full cursor-crosshair">
+          <img id="herd-photo" :src="image()" @click="mark($event)" @keydown="markKey($event)" tabindex="0" role="button" aria-label="Pasture photograph, click or use arrow keys and Enter to mark an animal centre" alt="Pasture photograph for marking animal centres" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 1000 1000" preserveAspectRatio="none">
             <circle :for="point in markers()" :key="point.x + ',' + point.y" :cx="point.x" :cy="point.y" :r="enlarged() && !registered() ? 3 : 11" fill="#5eead4" stroke="#042f2e" :stroke-width="enlarged() && !registered() ? 1 : 4" />
             <circle :if="focusPoint()" data-edit-ring :cx="focusPoint()?.x" :cy="focusPoint()?.y" :r="enlarged() && !registered() ? 4 : 15" fill="none" stroke="#ffffff" stroke-width="3" vector-effect="non-scaling-stroke" />
+            <circle :if="cursorActive()" :cx="cursorX() * 1000" :cy="cursorY() * 1000" r="14" fill="none" stroke="#fcd34d" stroke-width="2" vector-effect="non-scaling-stroke" />
           </svg>
         </div>
       </div>

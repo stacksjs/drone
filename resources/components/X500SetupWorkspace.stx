@@ -198,9 +198,11 @@ function runParamsCheck() {
   }
 }
 
+let paramsReadEpoch = 0
 async function openParamsFile(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
+  const epoch = ++paramsReadEpoch
   if (file.size > 1024 * 1024) {
     paramsError.set('Parameter export exceeds 1 MiB limit.')
     paramsReview.set(null)
@@ -208,11 +210,12 @@ async function openParamsFile(event: Event) {
   }
   try {
     const text = await file.text()
+    if (epoch !== paramsReadEpoch) return
     paramsText.set(text)
     runParamsCheck()
   }
   catch {
-    paramsError.set('Unable to read the selected file.')
+    if (epoch === paramsReadEpoch) paramsError.set('Unable to read the selected file.')
   }
   finally {
     if (paramsFile.current) paramsFile.current.value = ''
@@ -220,6 +223,7 @@ async function openParamsFile(event: Event) {
 }
 
 function clearParams() {
+  paramsReadEpoch++
   paramsText.set('')
   paramsReview.set(null)
   paramsError.set('')
@@ -242,9 +246,11 @@ function runReceiptCheck() {
   }
 }
 
+let receiptReadEpoch = 0
 async function openReceiptFile(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
+  const epoch = ++receiptReadEpoch
   if (file.size > 2 * 1024 * 1024) {
     receiptError.set('Receipt file exceeds 2 MiB limit.')
     receiptReview.set(null)
@@ -252,11 +258,12 @@ async function openReceiptFile(event: Event) {
   }
   try {
     const text = await file.text()
+    if (epoch !== receiptReadEpoch) return
     receiptText.set(text)
     runReceiptCheck()
   }
   catch {
-    receiptError.set('Unable to read the selected receipt file.')
+    if (epoch === receiptReadEpoch) receiptError.set('Unable to read the selected receipt file.')
   }
   finally {
     if (receiptFile.current) receiptFile.current.value = ''
@@ -264,6 +271,7 @@ async function openReceiptFile(event: Event) {
 }
 
 function clearReceipt() {
+  receiptReadEpoch++
   receiptText.set('')
   receiptReview.set(null)
   receiptError.set('')
@@ -351,7 +359,7 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
       <div class="flex flex-wrap gap-3 items-baseline justify-between">
         <div>
           <h2 id="checklist-title" class="font-semibold text-xl">2. Five-step bring-up checklist</h2>
-          <p class="mt-1 text-neutral-400 text-sm">Follow in order with propellers removed. Track your progress in this tab.</p>
+          <p class="mt-1 text-neutral-400 text-sm">Follow in order with propellers removed. Progress is saved locally in this browser.</p>
         </div>
         <span class="font-mono text-emerald-200 text-xs">{{ completedCount() }} / 5 done</span>
       </div>
@@ -402,8 +410,9 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
       </dl>
       <p class="mt-3 text-neutral-400 text-xs">{{ activeReceiverNote().details }}</p>
 
-      <div class="overflow-x-auto mt-5 border border-neutral-700 rounded-lg">
+      <div class="overflow-x-auto mt-5 border border-neutral-700 rounded-lg" tabindex="0" role="region" aria-label="QGroundControl X500 v2 parameter reference table">
         <table class="w-full text-left text-sm">
+          <caption class="sr-only">QGroundControl X500 v2 parameter values and rationale</caption>
           <thead>
             <tr class="text-neutral-400 text-xs bg-neutral-900 border-b border-neutral-700">
               <th scope="col" class="px-4 py-3">Parameter</th>
@@ -463,6 +472,7 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
 
         <details :if="fixPatch() && (fixPatch()?.count ?? 0) > 0" class="pt-3 border-neutral-700 border-t">
           <summary class="text-emerald-200 text-sm cursor-pointer">Show minimal QGroundControl review patch ({{ fixPatch()?.count }} row(s))</summary>
+          <a :href="'data:text/plain;charset=utf-8,' + encodeURIComponent(fixPatch()?.text ?? '')" download="x500-review-patch.params" class="inline-block mt-3 px-3 py-2 font-semibold text-neutral-950 text-xs bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Download .params patch</a>
           <pre class="overflow-x-auto mt-3 p-3 font-mono text-emerald-200 text-xs bg-neutral-950 border border-neutral-800 rounded"><code>{{ fixPatch()?.text }}</code></pre>
         </details>
 
@@ -593,8 +603,9 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
     <section aria-labelledby="wiring-ref-title" class="pt-8 border-neutral-700 border-t">
       <h2 id="wiring-ref-title" class="font-semibold text-xl">7. X500 v2 + Raspberry Pi 5 wiring safety summary</h2>
       <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Check every power and data boundary before powering the aircraft.</p>
-      <div class="overflow-x-auto mt-5 border border-neutral-700 rounded-lg">
+      <div class="overflow-x-auto mt-5 border border-neutral-700 rounded-lg" tabindex="0" role="region" aria-label="X500 v2 and Raspberry Pi 5 wiring safety summary">
         <table class="w-full text-left text-sm">
+          <caption class="sr-only">X500 v2 and Raspberry Pi 5 subsystem connections and wiring safety rules</caption>
           <thead>
             <tr class="text-neutral-400 text-xs bg-neutral-900 border-b border-neutral-700">
               <th scope="col" class="px-4 py-3">Subsystem</th>

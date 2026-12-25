@@ -27,7 +27,7 @@ const gapGroups = derived(() => {
   ]
 })
 const busy = state(false)
-const error = state(false)
+const error = state('')
 let generation = 0
 
 function forget() {
@@ -37,7 +37,7 @@ function forget() {
   walkNumber.set('')
   drawSize.set('')
   busy.set(false)
-  error.set(false)
+  error.set('')
 }
 function reset() { forget(); digest.set('') }
 onDestroy(() => { generation++ })
@@ -52,11 +52,16 @@ async function openFiles(event: Event) {
   try {
     const report = await reviewGround(files, digest())
     if (token === generation) {
-      selected.set(report.sites[0]!.sample)
+      selected.set(report.sites[0]?.sample ?? '')
       result.set(report)
     }
   }
-  catch { if (token === generation) error.set(true) }
+  catch (cause) {
+    if (token === generation) {
+      const detail = cause instanceof Error && cause.message && cause.message.length <= 160 ? ` (${cause.message})` : ''
+      error.set(`Review unavailable. Check the receipt, survey, locations, returned checks and any saved plan. Use HTTPS or localhost.${detail}`)
+    }
+  }
   finally { if (token === generation) busy.set(false) }
 }
 </script>
@@ -69,21 +74,21 @@ async function openFiles(event: Event) {
     <div class="grid gap-6 sm:grid-cols-2 mt-8 pb-6 border-b border-neutral-700">
       <div>
         <label for="scout-digest" class="block text-sm">Original manifest SHA-256</label>
-        <input id="scout-digest" type="text" autocomplete="off" spellcheck="false" x-model="digest" @input="forget()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-600 rounded">
+        <input id="scout-digest" type="text" autocomplete="off" spellcheck="false" x-model="digest" :disabled="busy()" @input="forget()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
         <p class="mt-2 text-neutral-400 text-sm">Copy manifestSha256 from the original scout or fence command receipt.</p>
       </div>
       <div class="min-w-0">
         <label for="scout-files" class="block text-sm">Choose the review files together</label>
-        <input id="scout-files" type="file" accept=".json,.geojson,.csv" multiple @change="openFiles($event)" :disabled="!digest() || busy()" class="block mt-3 w-full text-sm">
-        <p class="mt-3 text-neutral-400 text-sm">Select manifest.json, survey.csv, locations.geojson and the returned ground-checks.csv.</p>
+        <input id="scout-files" type="file" accept=".json,.geojson,.csv" multiple @change="openFiles($event)" :disabled="!digest().trim() || busy()" aria-describedby="scout-files-help" class="block mt-3 w-full text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+        <p id="scout-files-help" class="mt-3 text-neutral-400 text-sm">{{ !digest().trim() ? 'Enter the original manifest SHA-256 first to enable file selection. ' : '' }}Select manifest.json, survey.csv, locations.geojson and the returned ground-checks.csv.</p>
         <p class="mt-2 text-neutral-400 text-sm">For a shorter walk, include the private plan.json to check the selected sites against the original survey.</p>
         <p class="mt-2 text-neutral-400 text-sm">For pests, include registration.json to check repeated pixels and losses with insufficient colour evidence.</p>
         <p class="mt-2 text-neutral-400 text-sm">For fences, include the operator’s report.json to inspect intervals. Measured gaps require this file.</p>
       </div>
     </div>
-    <button type="button" @click="reset()" class="py-3 text-sm underline underline-offset-4">Clear scout review</button>
+    <button type="button" @click="reset()" :disabled="!result() && !digest().trim() && !error()" class="py-3 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear scout review</button>
     <p :if="busy()" role="status">Checking survey and map...</p>
-    <p :if="error()" data-scout-error role="alert" class="text-red-200">Review unavailable. Check the receipt, survey, locations, returned checks and any saved plan. Use HTTPS or localhost.</p>
+    <p :if="error()" data-scout-error role="alert" class="text-red-200">{{ error() }}</p>
     <div :if="result()" class="mt-4 break-words">
       <p class="font-mono text-emerald-200 text-sm">{{ result()?.source }} / {{ result()?.crop ? 'Pest inspection' : 'Fence damage' }}</p>
       <h2 :if="!result()?.totals.comparable" data-scout-unavailable class="mt-2 text-2xl">No comparable ground checks</h2>
