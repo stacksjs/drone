@@ -687,7 +687,37 @@ so its driver refuses a fraction before sending.
 An accepted upload shows that the plan was stored. It does not show that fence checking is enabled, what
 the autopilot does at a boundary, or that a return will use a rally point. Those are autopilot settings
 this driver does not change. An empty list removes the stored plan, so send one deliberately. The scripted
-peers, pymavlink vectors and [both simulated firmwares](#driver-services-on-real-firmware) cover storage. No plan was tested in flight.
+peers, pymavlink vectors and [both simulated firmwares](#driver-services-on-real-firmware) cover storage.
+
+### A fence and a rally point in flight
+
+A stored fence does nothing until the autopilot's own settings say so. CI flies one plan twice on each pinned
+simulator, with `--fence=report` and `--fence=return`. A leg of the plan crosses a closed circle of 6 m radius. Only the
+fence action differs between the two flights.
+
+| Result | ArduCopter 4.7.3 | PX4 1.18.0 |
+| --- | --- | --- |
+| Settings | `FENCE_ENABLE` 1, `FENCE_ACTION` 0 or 1 | `GF_ACTION` 1 or 3 |
+| Report only | Crossed the circle, finished the plan, landed at home | The same |
+| Return: deepest point inside the circle | 2.1 m | 2.2 and 2.3 m in two runs |
+| Return: landing | 0.02 m from the rally point | 1.0 m from the rally point |
+
+What this showed:
+
+- **The plan was accepted.** Both firmwares check the places in a plan and not the path between them, so an
+  accepted upload does not mean that the route stays clear of a fence.
+- **The vehicle does go in.** It reacts after it has crossed the edge. These flights were at 2 m/s without wind,
+  and a faster vehicle goes further. Leave room around anything that must not be reached.
+- **PX4 waits first.** It holds for 5 seconds before it returns.
+- **PX4 is back in mission mode after landing.** Its return ends when it disarms, and then the plan is selected
+  again. Mission mode starts the plan on the next arming, so choose another mode first. ArduCopter stays in its
+  return mode.
+- **A rally point is not always used.** PX4 needs it more than 10 m from home and at least 2 m closer than home.
+  ArduCopter goes home when that is closer, or when the nearest point is further than `RALLY_LIMIT_KM`, 0.3 km
+  by default. With `RALLY_INCL_HOME` at 0 it ignores that home is closer. These rules come from the pinned
+  sources. The flights only cover a rally point that is closer than home.
+
+Only one closed circle was flown. Polygons, stay-inside regions and altitude limits were not.
 
 ## Resume
 
@@ -925,7 +955,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Serial transport | Receive-only on the Pi. A writable serial adapter is not offered. |
 | Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Both pinned firmwares took, enforced and replaced keys in simulation. Physical provisioning, trusted time and power-loss evidence remain under #7/#9. |
 | Plan IDs and external edits | Detected on PX4 before and during resume. Reading the plan back found a second client's edit on both simulated firmwares. |
-| Fence and rally plans | Transfer, readback and clearing on both simulated firmwares. Their effect in flight is untested. Return points are not supported. |
+| Fence and rally plans | Transfer, readback and clearing on both simulated firmwares. [One closed circle and a rally point](#a-fence-and-a-rally-point-in-flight) were flown on both. Other shapes are stored only. Return points are not supported. |
 | Mission commands | [All listed items](#missions) read back exactly on the simulated firmwares that have them, and a jump was flown on both. Camera, pointing, turn and terrain items were stored, not flown. |
 | Exclusive mission ownership | Not offered. Neither MAVLink nor either firmware can lock a plan, so edits are detected instead. |
 | Partial mission transfers | Not offered. PX4 has no partial upload, and a partly replaced plan is unsafe if it is interrupted. |
