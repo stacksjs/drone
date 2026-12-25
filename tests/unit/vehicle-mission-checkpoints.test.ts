@@ -185,9 +185,11 @@ test('version dispatch accepts the full v2 row budget and rejects one extra row'
 test('unavailable-navigation decisions remain detached from retained version-3 history', () => {
   const plan = createGroundProfile().mission, engine = createVehicleMissionEngine(plan)
   const observation: VehicleMissionObservation = { kind: 'simulation', nowMs: 0, reference: '55:0,0,0,0,0', origin: plan.origin, healthy: false, positionM: null, velocityMps: null, authority: 'autonomous', batteryPercent: 100, onGround: false, payloadAck: null }
-  const result = engine.step(observation), retained = JSON.stringify(engine.trace()), decision = engine.snapshot()
+  // Waiting for a first position does not end a mission that has not started. Starting without one does.
+  expect(engine.step(observation).state).toBe('ready')
+  const result = engine.step({ ...observation, nowMs: 20 }, 'start'), retained = JSON.stringify(engine.trace()), decision = engine.snapshot()
   expect(result.state).toBe('blocked')
-  expect(result.reason).toBe('estimator-loss')
+  expect(result.reason).toBe('mission-start-interlocks')
   expect(engine.trace().version).toBe(3)
   result.state = 'completed'
   result.reason = 'caller-mutated'

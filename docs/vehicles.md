@@ -116,7 +116,8 @@ single-beam JSON artifact, not a calibrated or certified hydrographic product.
 Vehicle mission trace version 3 represents an unavailable position and velocity as paired
 `null` fields with `healthy: false`. The runtime retains the declared origin, withdraws
 output authority and records a blocked estimator-loss outcome. It does not invent a position,
-velocity or fresh source time. Replay validates that outcome. Version 2 keeps its original
+velocity or fresh source time. Before the start, a mission without a position stays ready, and
+a start command is refused with `mission-start-interlocks`. Replay validates that outcome. Version 2 keeps its original
 vector-only contract; existing recordings retain their format and decisions.
 
 ## Reproduction and remaining gates
