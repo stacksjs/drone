@@ -1,6 +1,7 @@
 import type { VolumeRequest } from './types'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { csvRow } from '../shared/csv'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { processStockpile, validateVolumeRequest } from './engine'
 import { exportGridSurface, exportPlySurface } from './import'
@@ -30,11 +31,6 @@ function digest(contents: string | Uint8Array): string {
   return createHash('sha256').update(contents).digest('hex')
 }
 
-function csvCell(value: string | number): string {
-  const text = String(value)
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
 /** Recompute and publish an exclusive, completion-marked numerical dataset. Server only. */
 export async function writeVolumeDataset(directory: string, input: VolumeRequest, importSource?: LasVolumeImportSource): Promise<{ directory: string, manifest: string, report: string, contributions: string, manifestSha256: string }> {
   const request = validateVolumeRequest(input)
@@ -48,7 +44,7 @@ export async function writeVolumeDataset(directory: string, input: VolumeRequest
   const sidecar = structuredClone(request.surface.metadata)
   sidecar.provenance.sourceSha256 = regeneratedSourceSha256
   const columns = ['sourceId', 'boundaryPart', 'weight', 'areaM2', 'aboveBaseM3', 'belowBaseM3', 'signedTopMinusBaseM3', 'polygonEastNorthM']
-  const contributions = `${[columns.join(','), ...report.integrationPieces.map(piece => [piece.sourceId, piece.boundaryPart, piece.weight, piece.areaM2, piece.aboveBaseM3, piece.belowBaseM3, piece.signedTopMinusBaseM3, JSON.stringify(piece.polygonM)].map(csvCell).join(','))].join('\n')}\n`
+  const contributions = `${[columns.join(','), ...report.integrationPieces.map(piece => csvRow([piece.sourceId, piece.boundaryPart, piece.weight, piece.areaM2, piece.aboveBaseM3, piece.belowBaseM3, piece.signedTopMinusBaseM3, JSON.stringify(piece.polygonM)]))].join('\n')}\n`
   const entries: { path: string, contents: string | Uint8Array }[] = [
     { path: 'request.json', contents: json(request) },
     { path: 'report.json', contents: json(report) },

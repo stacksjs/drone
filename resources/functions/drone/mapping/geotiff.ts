@@ -61,26 +61,31 @@ function raster(plan: Grid, pixels: Uint8Array | Uint8ClampedArray, numeric: boo
     if (length > 4) strip += length
   }
   if (strip + pixels.length > 0xFFFFFFFF) throw new RangeError('GeoTIFF exceeds 32-bit TIFF offset limit')
-  const bytes = Buffer.alloc(strip + pixels.length)
-  bytes.write('II')
-  bytes.writeUInt16LE(42, 2)
-  bytes.writeUInt32LE(8, 4)
-  bytes.writeUInt16LE(tags.length, 8)
+  const bytes = new Uint8Array(strip + pixels.length)
+  const view = new DataView(bytes.buffer)
+  bytes[0] = 0x49
+  bytes[1] = 0x49
+  view.setUint16(2, 42, true)
+  view.setUint32(4, 8, true)
+  view.setUint16(8, tags.length, true)
   let entry = 10, payload = directoryEnd
   for (const [tag, type, values] of tags) {
-    bytes.writeUInt16LE(tag, entry)
-    bytes.writeUInt16LE(type, entry + 2)
-    bytes.writeUInt32LE(values.length, entry + 4)
+    view.setUint16(entry, tag, true)
+    view.setUint16(entry + 2, type, true)
+    view.setUint32(entry + 4, values.length, true)
     let offset = entry + 8
     const length = values.length * size(type)
     if (length > 4) {
-      bytes.writeUInt32LE(payload, offset)
+      view.setUint32(offset, payload, true)
       offset = payload
       payload += length
     }
     for (const value of values) {
-      if (type === double) bytes.writeDoubleLE(value, offset)
-      else bytes.writeUIntLE(tag === 273 ? strip : value, offset, size(type))
+      const resolved = tag === 273 ? strip : value
+      if (type === double) view.setFloat64(offset, resolved, true)
+      else if (type === long) view.setUint32(offset, resolved, true)
+      else if (type === short) view.setUint16(offset, resolved, true)
+      else view.setUint8(offset, resolved)
       offset += size(type)
     }
     entry += 12

@@ -1,12 +1,12 @@
 import type { DiagnosticEvent, DiagnosticExit, DiagnosticHeader, DiagnosticProvenance, DiagnosticFooter } from './types'
-import { constants } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-
-const encoder = new TextEncoder()
+import { syncDirectory } from './files'
 import { diagnosticLimits } from './types'
 import { runtimeProtocol } from '../runtime/protocol'
 import { diagnosticInteger, diagnosticTime, hashDiagnostic, sealDiagnostic, validateDiagnosticEvent, validateDiagnosticExit, validateDiagnosticHeader } from './journal'
+
+const encoder = new TextEncoder()
 
 /** External byte-storage boundary. A valid recorder owns close after admission, including startup failures. */
 export interface DiagnosticStorage {
@@ -102,19 +102,10 @@ export async function openDiagnosticsRecorder(options: { directory: string, evid
   const header = validateDiagnosticHeader({ kind: 'header', format: 'drone-diagnostics', version: 2, runId: crypto.randomUUID(), evidence: options.evidence, provenance: options.provenance, limits, maxBytes: options.maxBytes ?? diagnosticLimits.fileBytes, maxEvents: options.maxEvents ?? diagnosticLimits.events, privacy: 'runtime-only', physicalFlightEnabled: false })
   const queueDepth = diagnosticInteger(options.queueDepth ?? diagnosticLimits.queue, 1, 64), directory = resolve(options.directory)
   await mkdir(directory, { mode: 0o700 })
-  async function syncDirPath(target: string) {
-    const dirHandle = await open(target, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0))
-    try { await dirHandle.sync() }
-    catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
-      if (code !== 'EINVAL' && code !== 'EBADF' && code !== 'EROFS' && code !== 'EPERM') throw error
-    }
-    finally { await dirHandle.close() }
-  }
-  await syncDirPath(dirname(directory))
+  await syncDirectory(dirname(directory))
   const path = join(directory, 'journal.ndjson'), file = await open(path, 'wx', 0o600)
   try {
-    await syncDirPath(directory)
+    await syncDirectory(directory)
     const recorder = await createDiagnosticsRecorder({ header, queueDepth, storage: {
       async write(buffer, offset, length) { return (await file.write(buffer, offset, length)).bytesWritten },
       sync: () => file.sync(), close: () => file.close(),

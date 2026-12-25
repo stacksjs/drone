@@ -21,6 +21,7 @@ interface ExecutionClientOptions {
   stream?: (options: BroadcastStreamClientOptions) => { close: () => void }
   refreshWorkspace: () => Promise<void>
   sourceExists?: (digest: string) => Promise<boolean>
+  requestTimeoutMs?: number
 }
 class RequestFailure extends Error { constructor(readonly status: number) { super('Execution request refused') } }
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
@@ -99,10 +100,14 @@ export function openIncidentExecution(settings: ExecutionClientOptions) {
     if (current()) stream = created
     else created.close()
   }
+  const requestTimeoutMs = settings.requestTimeoutMs ?? 15000
   async function json<T>(path: string, body?: object): Promise<T> {
     const controller = new AbortController(); pending.add(controller)
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.any([controller.signal, AbortSignal.timeout(requestTimeoutMs)])
+      : controller.signal
     try {
-      const response = await settings.request(path, { ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), signal: controller.signal })
+      const response = await settings.request(path, { ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), signal })
       if (!response.ok) throw new RequestFailure(response.status)
       return await response.json() as T
     }

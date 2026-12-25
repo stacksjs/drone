@@ -12,7 +12,15 @@ const bootId = state('')
 const resets = state('0,0,0,0,0')
 const first = state(true)
 const second = state(true)
+const nowMs = state(Date.now())
 const record = derived(() => review().record)
+const hasActiveApproval = derived(() => (record()?.occurrences ?? []).some(entry => entry.state === 'approved' && entry.expiresAt !== null))
+useInterval(() => { if (hasActiveApproval()) nowMs.set(Date.now()) }, 1000, { whileVisible: true })
+function expiresCountdown(expiresAt: string | null) {
+  if (!expiresAt) return ''
+  const remainingS = Math.max(0, Math.ceil((Date.parse(expiresAt) - nowMs()) / 1000))
+  return remainingS > 0 ? ` (${remainingS} s remaining)` : ' (expired)'
+}
 const connected = derived(() => review().status !== 'disconnected' && review().status !== 'refused')
 const ready = derived(() => review().status === 'current' && !review().busy && !review().unresolved)
 const statusText = derived(() => ({ disconnected: 'Not connected', connecting: 'Connecting', current: 'Up to date', stale: 'Decisions paused', refused: 'Not connected' })[review().status])
@@ -84,7 +92,7 @@ function utc(value: string | number | null) { return value === null ? '' : `${ne
             <dl class="grid gap-3 mt-4 text-sm">
               <div><dt class="text-neutral-400">Model time</dt><dd class="mt-1">{{ utc(occurrence.dueUtcMs) }}</dd></div>
               <div :if="occurrence.reviewedAt"><dt class="text-neutral-400">Reviewed</dt><dd class="mt-1">{{ utc(occurrence.reviewedAt) }} by account {{ occurrence.reviewerUserId }}</dd></div>
-              <div :if="occurrence.expiresAt"><dt class="text-neutral-400">Approval ends</dt><dd class="mt-1">{{ utc(occurrence.expiresAt) }}</dd></div>
+              <div :if="occurrence.expiresAt"><dt class="text-neutral-400">Approval ends</dt><dd class="mt-1">{{ utc(occurrence.expiresAt) }}{{ occurrence.state === 'approved' ? expiresCountdown(occurrence.expiresAt) : '' }}</dd></div>
               <div :if="occurrence.consumedAt"><dt class="text-neutral-400">Used</dt><dd class="mt-1">{{ utc(occurrence.consumedAt) }}</dd></div>
             </dl>
             <div :if="occurrence.state === 'awaiting-review'" class="flex flex-wrap gap-3 mt-5">

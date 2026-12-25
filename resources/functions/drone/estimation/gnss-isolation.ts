@@ -1,4 +1,6 @@
 import type { SensorVector } from '../sensors/types'
+import type { Quaternion } from './frames'
+import { rotateBodyToNed } from './frames'
 import type { InertialGnssSample, InertialUpdateResult } from './inertial-ekf'
 
 /**
@@ -51,13 +53,9 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
   function imuPosition(sample: InertialGnssSample, quaternionWxyz?: readonly [number, number, number, number]): SensorVector {
     const lever = sample.antennaBodyM
     if (!lever || (lever[0] === 0 && lever[1] === 0 && lever[2] === 0)) return sample.positionM
-    if (!quaternionWxyz) return [sample.positionM[0]! - lever[0]!, sample.positionM[1]! - lever[1]!, sample.positionM[2]! - lever[2]!]
-    const [w, x, y, z] = quaternionWxyz
-    const lx = lever[0]!, ly = lever[1]!, lz = lever[2]!
-    const rx = (1 - 2 * (y * y + z * z)) * lx + 2 * (x * y - w * z) * ly + 2 * (x * z + w * y) * lz
-    const ry = 2 * (x * y + w * z) * lx + (1 - 2 * (x * x + z * z)) * ly + 2 * (y * z - w * x) * lz
-    const rz = 2 * (x * z - w * y) * lx + 2 * (y * z + w * x) * ly + (1 - 2 * (x * x + y * y)) * lz
-    return [sample.positionM[0]! - rx, sample.positionM[1]! - ry, sample.positionM[2]! - rz]
+    if (!quaternionWxyz) throw new TypeError('Attitude quaternionWxyz is required when GNSS receiver declares a non-zero antennaBodyM lever arm')
+    const rotated = rotateBodyToNed([quaternionWxyz[0], quaternionWxyz[1], quaternionWxyz[2], quaternionWxyz[3]] as Quaternion, lever)
+    return [sample.positionM[0]! - rotated[0], sample.positionM[1]! - rotated[1], sample.positionM[2]! - rotated[2]]
   }
 
   function agree(a: InertialGnssSample, b: InertialGnssSample, quaternionWxyz?: readonly [number, number, number, number]): boolean {
@@ -108,7 +106,7 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
       if (active.length >= 2 && active.every(r => !r.passes) && active.every(r => consistentWith(r, active))) {
         commonMode++
         const mean = (pick: (s: InertialGnssSample) => SensorVector) => [0, 1, 2].map(i => active.reduce((sum, r) => sum + pick(r.sample)[i]!, 0) / active.length) as SensorVector
-        const consensus = { positionM: mean(s => s.positionM), velocityMps: mean(s => s.velocityMps) }
+        const consensus = { positionM: mean(s => imuPosition(s, q)), velocityMps: mean(s => s.velocityMps) }
         if (commonMode >= policy.reinitializeAfter) {
           commonMode = 0
           return { action: 'reinitialize', fuse: [], isolated, reasons: [...reasons, 'filter-inconsistent-with-receivers'], consensus }

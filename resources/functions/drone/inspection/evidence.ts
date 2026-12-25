@@ -1,6 +1,7 @@
 import type { InspectionCapture, InspectionCaptureQuality, InspectionComparison, InspectionReview, InspectionReviewInput, InspectionRun } from './types'
 import { rotateBodyToNed } from '../controls/physics'
 import { missionLimits, replayMission } from '../missions/engine'
+import { validatePlainData } from '../shared/plain-data'
 import { inspectCaptureQuality } from './camera'
 import { projectInspectionPixel } from './geometry'
 import { createInspectionPlan } from './planner'
@@ -33,60 +34,20 @@ function same(a: unknown, b: unknown): boolean {
   const keys = Object.keys(a)
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]))
 }
-/** Count exact JSON UTF-8 bytes without encoding the whole input or invoking user accessors. */
-function quotedBytes(value: string) {
-  let bytes = 2
-  for (let i = 0; i < value.length; i++) {
-    const c = value.charCodeAt(i)
-    if (c === 34 || c === 92 || [8, 9, 10, 12, 13].includes(c)) bytes += 2
-    else if (c < 32) bytes += 6
-    else if (c < 128) bytes++
-    else if (c < 2048) bytes += 2
-    else if (c >= 0xD800 && c <= 0xDBFF && value.charCodeAt(i + 1) >= 0xDC00 && value.charCodeAt(i + 1) <= 0xDFFF) { bytes += 4; i++ }
-    else if (c >= 0xD800 && c <= 0xDFFF) bytes += 6
-    else bytes += 3
-  }
-  return bytes
-}
 /** Check before cloning, Array.from or JSON.stringify. Typed raster data is serialized as numeric arrays. */
 function bounded(input: unknown) {
-  let nodes = 0, wireBytes = 0, rawBytes = 0
-  const ancestors = new Set<object>()
-  const add = (n: number) => { wireBytes += n; if (wireBytes > inspectionEvidenceLimits.recordingBytes) fail('recording exceeds 8 MiB') }
-  function walk(value: unknown, depth: number): void {
-    if (++nodes > 1200000 || depth > 32) fail('recording structure exceeds resource bound')
-    if (value === null) add(4)
-    else if (typeof value === 'boolean') add(value ? 4 : 5)
-    else if (typeof value === 'number') { if (!Number.isFinite(value)) fail('non-finite number'); add(String(value).length) }
-    else if (typeof value === 'string') { if (value.length > 4096) fail('oversized text'); add(quotedBytes(value)) }
-    else if (value instanceof Uint8Array || value instanceof Uint16Array) {
-      if (typeof SharedArrayBuffer !== 'undefined' && value.buffer instanceof SharedArrayBuffer) fail('shared image memory is unsupported')
-      if (value.length > inspectionEvidenceLimits.pixels * (value instanceof Uint8Array ? 4 : 1)) fail('raster exceeds resource bound')
-      rawBytes += value.byteLength
-      if (rawBytes > inspectionEvidenceLimits.rawBytes) fail('image storage exceeds resource bound')
-      add(2)
-      for (let i = 0; i < value.length; i++) add((i ? 1 : 0) + String(value[i]).length)
-    }
-    else if (Array.isArray(value) || record(value)) {
-      if (ancestors.has(value)) fail('cyclic recording')
-      const array = Array.isArray(value)
-      if (array && value.length > inspectionEvidenceLimits.pixels * 4) fail('array exceeds resource bound')
-      ancestors.add(value); add(2)
-      let count = 0
-      for (const key in value) {
-        if (!Object.hasOwn(value, key)) fail('inherited recording fields')
-        const descriptor = Object.getOwnPropertyDescriptor(value, key)!
-        if (!('value' in descriptor)) fail('accessors are unsupported')
-        if (array && key !== String(count)) fail('sparse or extended numeric array')
-        if (++count > 262144) fail('object exceeds resource bound')
-        add((count > 1 ? 1 : 0) + (array ? 0 : quotedBytes(key) + 1)); walk(descriptor.value, depth + 1)
-      }
-      if (array && count !== value.length) fail('sparse numeric array')
-      ancestors.delete(value)
-    }
-    else fail('unsupported recording value')
-  }
-  walk(input, 0)
+  validatePlainData(input, {
+    maxNodes: 1200000,
+    maxDepth: 32,
+    maxWireBytes: inspectionEvidenceLimits.recordingBytes,
+    maxRawBytes: inspectionEvidenceLimits.rawBytes,
+    maxStringLength: 4096,
+    maxArrayLength: inspectionEvidenceLimits.pixels * 4,
+    maxObjectKeys: 262144,
+    allowTypedArrays: 'uint8-uint16',
+    maxTypedArrayLength: v => inspectionEvidenceLimits.pixels * (v instanceof Uint8Array ? 4 : 1),
+    onError: fail,
+  })
 }
 function timestamp(value: unknown): value is number { return Number.isSafeInteger(value) && finite(value, 0, 120000) }
 function image(input: unknown, width: number, height: number): InspectionCapture['image'] {

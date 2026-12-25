@@ -5,6 +5,7 @@ import ctypes
 import json
 import math
 import os
+import select
 import signal
 import sys
 import time
@@ -71,7 +72,8 @@ def payload_timestamp(metadata, boot_ns, mono_before_ns, mono_after_ns, not_befo
     sensor_ns, exposure_us = metadata.get("SensorTimestamp"), metadata.get("ExposureTime")
     if (type(sensor_ns) is not int or type(exposure_us) not in (int, float)
             or not math.isfinite(exposure_us) or not 0 <= exposure_us <= 1000000
-            or mono_after_ns < mono_before_ns or not 0 <= boot_ns - sensor_ns <= 500000000):
+            or mono_after_ns < mono_before_ns
+            or not 0 <= boot_ns - sensor_ns <= int(exposure_us * 1000) + 500000000):
         raise ValueError("Capture timestamp/exposure invalid")
     uncertainty_ms = (mono_after_ns - mono_before_ns) / 2000000
     if uncertainty_ms > 5:
@@ -83,8 +85,22 @@ def payload_timestamp(metadata, boot_ns, mono_before_ns, mono_after_ns, not_befo
     return captured_ms, uncertainty_ms, exposure_us
 
 
+_payload_running = True
+
+
+def _stdin_selectable():
+    try:
+        fd = sys.stdin.buffer.fileno()
+        select.select([fd], [], [], 0)
+        return fd
+    except Exception:
+        return None
+
+
 def payload_main(session, full_still=False):
     """Exclusive still acquisition for the Pi AI Camera, without an inference model."""
+    global _payload_running
+    _payload_running = True
     if not session or len(session) > 128 or not all(c.isascii() and (c.isalnum() or c in "_-") for c in session):
         raise ValueError("Invalid payload session")
     with contextlib.redirect_stdout(sys.stderr):
@@ -96,6 +112,7 @@ def payload_main(session, full_still=False):
         info = cameras[0]
         camera = Picamera2(info["Num"])
     boot_id, sequence, sync_sequence, sync_attempt = uuid.uuid4().hex, 0, 0, 0
+    started = False
     try:
         with contextlib.redirect_stdout(sys.stderr):
             size = (4056, 3040) if full_still else (WIDTH, HEIGHT)
@@ -106,6 +123,7 @@ def payload_main(session, full_still=False):
             else:
                 config = camera.create_preview_configuration(main=main, controls={"FrameRate": 15}, buffer_count=4)
             camera.start(config, show_preview=False)
+            started = True
             negotiated = camera.camera_configuration()
             stream = negotiated.get("main")
             if not isinstance(stream, dict) or stream.get("size") != size or stream.get("format") != "RGB888":
@@ -115,7 +133,12 @@ def payload_main(session, full_still=False):
                 raise RuntimeError("Expected IMX500 raw stream 4056x3040")
         hello = {"version": 1, "kind": "hello", "sessionId": session, "bootId": boot_id, "deviceId": str(info["Id"]), "model": "imx500", "evidence": "hardware", "width": size[0], "height": size[1]}
         print(json.dumps(hello, allow_nan=False), flush=True)
-        while True:
+        stdin_fd = _stdin_selectable()
+        while _payload_running:
+            if stdin_fd is not None:
+                readable, _, _ = select.select([stdin_fd], [], [], 0.1)
+                if not readable:
+                    continue
             line = sys.stdin.buffer.readline(4097)
             if not line:
                 break
@@ -137,7 +160,7 @@ def payload_main(session, full_still=False):
                 raise ValueError("Capture requires fresh clock synchronization")
             sequence, start_ms, deadline_ms = payload_command(value, session, boot_id, sequence, time.monotonic_ns() / 1000000)
             job = None
-            while True:
+            while _payload_running:
                 remaining_s = (deadline_ms - time.monotonic_ns() / 1000000) / 1000
                 if remaining_s <= 0:
                     raise TimeoutError("Capture deadline expired")
@@ -171,31 +194,46 @@ def payload_main(session, full_still=False):
                 finally:
                     request.release()
     finally:
+        exc_active = sys.exc_info()[0] is not None
         with contextlib.redirect_stdout(sys.stderr):
             # Numeric capture_request timeouts leave a queued SDK job. Cancel it before stop.
             try:
-                camera.cancel_all_and_flush()
+                if started:
+                    camera.cancel_all_and_flush()
+            except Exception:
+                if not exc_active:
+                    raise
             finally:
                 try:
-                    camera.stop()
+                    if started:
+                        camera.stop()
+                except Exception:
+                    if not exc_active:
+                        raise
                 finally:
-                    camera.close()
+                    try:
+                        camera.close()
+                    except Exception:
+                        if not exc_active:
+                            raise
 
 
 def main():
     # Do not leave a camera process holding the device after its Bun parent dies.
-    parent = os.getppid()
-    libc = ctypes.CDLL(None, use_errno=True)
-    libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
-    libc.prctl.restype = ctypes.c_int
-    if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
-        raise RuntimeError("Unable to establish camera worker parent-death handling")
+    if sys.platform == "linux":
+        parent = os.getppid()
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+        libc.prctl.restype = ctypes.c_int
+        if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
+            raise RuntimeError("Unable to establish camera worker parent-death handling")
     if "--payload" in sys.argv:
         session_idx = sys.argv.index("--session") if "--session" in sys.argv else -1
         if session_idx < 0 or session_idx + 1 >= len(sys.argv):
             raise ValueError("Payload session missing")
         def stop_payload(_signal, _frame):
-            raise SystemExit(0)
+            global _payload_running
+            _payload_running = False
         signal.signal(signal.SIGTERM, stop_payload)
         signal.signal(signal.SIGINT, stop_payload)
         payload_main(sys.argv[session_idx + 1], "--full-still" in sys.argv)
@@ -216,23 +254,39 @@ def main():
                 or not intrinsics.labels or intrinsics.labels[0] != "person" or imx500.get_input_size() != (320, 320)):
             raise ValueError("Unsupported network output contract; use the documented SSD model")
         camera = Picamera2(imx500.camera_num)
+    started = [False]
     try:
-        run_inference(camera, imx500, intrinsics, CnnOutputTensorInfoExported, cv2)
+        run_inference(camera, imx500, intrinsics, CnnOutputTensorInfoExported, cv2, started)
     finally:
+        exc_active = sys.exc_info()[0] is not None
         with contextlib.redirect_stdout(sys.stderr):
             try:
-                camera.cancel_all_and_flush()
+                if started[0]:
+                    camera.cancel_all_and_flush()
+            except Exception:
+                if not exc_active:
+                    raise
             finally:
                 try:
-                    camera.stop()
+                    if started[0]:
+                        camera.stop()
+                except Exception:
+                    if not exc_active:
+                        raise
                 finally:
-                    camera.close()
+                    try:
+                        camera.close()
+                    except Exception:
+                        if not exc_active:
+                            raise
 
 
-def run_inference(camera, imx500, intrinsics, tensor_info, cv2):
+def run_inference(camera, imx500, intrinsics, tensor_info, cv2, started=None):
     with contextlib.redirect_stdout(sys.stderr):
         config = camera.create_preview_configuration(main={"size": (WIDTH, HEIGHT), "format": "RGB888"}, controls={"FrameRate": 15}, buffer_count=4)
         camera.start(config, show_preview=False)
+        if started is not None:
+            started[0] = True
         imx500.set_inference_aspect_ratio(imx500.get_input_size())
         # Picamera2 can log an ioctl failure and leave the full sensor ROI in config.
         # A 320 x 320 input requests the centered square of the 4056 x 3040 sensor.
@@ -258,6 +312,8 @@ def run_inference(camera, imx500, intrinsics, tensor_info, cv2):
         except TimeoutError:
             continue
         job = None
+        if request is None:
+            continue
         try:
             metadata = request.get_metadata()
             sensor_timestamp = metadata.get("SensorTimestamp")

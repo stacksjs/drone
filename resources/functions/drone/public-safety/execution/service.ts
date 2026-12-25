@@ -131,7 +131,9 @@ function stop(slot: ExecutionSlot, reason: Exclude<ExecutionReason, null>, targe
   slot.stopTimer = setTimeout(() => {
     if (!owned(slot) || slot.producer !== 'pending') return
     slot.producer = 'unconfirmed'; slot.phase = 'failed'; slot.reason = 'stop-unconfirmed'
-    slot.owner = null; slot.recording = null; slot.completion = null; slot.latestEvent = null; slot.pendingEvent = null; slot.candidate = null; slot.subscriber = null
+    slot.owner = null; slot.recording = null; slot.completion = null; slot.latestEvent = null; slot.pendingEvent = null; slot.candidate = null
+    notifyTerminal(slot)
+    slot.subscriber = null
     // terminate and close mark termination only. This reservation remains quarantined.
     if (slot.worker) {
       slot.worker.onmessage = null
@@ -296,7 +298,11 @@ export async function startIncidentExecution(context: ExecutionContext, input: E
   uuid(body.intent); requireExecutionScope(body.scope)
   if (!publicSafetyScenarios.includes(body.scenario as PublicSafetyScenario) || !Number.isSafeInteger(body.seconds) || (body.seconds as number) < 8 || (body.seconds as number) > 120) throw new PublicSafetyAccessError(422, 'Invalid execution scenario or duration')
   const current = await checkExecutionAuthority(context, body.scope, undefined, 'start')
-  const retained = currentSlot()
+  let retained = currentSlot()
+  if (retained && retained.producer === 'finished' && retained.admission !== 'submitting' && Date.now() >= retained.metadataDeadline) {
+    dispose(retained)
+    retained = currentSlot()
+  }
   if (retained) {
     const sameOwner = retained.binding.accountId === current.binding.accountId && retained.binding.tokenId === current.binding.tokenId
     throw new PublicSafetyAccessError(sameOwner ? 409 : 429, 'An execution reservation is already retained')

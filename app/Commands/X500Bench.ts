@@ -1,6 +1,7 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
+import { telemetrySerialRates } from '../../resources/functions/drone/serial'
 import { runX500BenchSnapshot } from '../../resources/functions/drone/x500/bench-session'
 
 export default defineCommand({
@@ -26,16 +27,28 @@ export default defineCommand({
       if (!Number.isInteger(seconds) || seconds < 0 || seconds > 120) {
         throw new RangeError('Select --telemetry-seconds between 0 and 120')
       }
-      if (!Number.isInteger(baud) || baud <= 0) {
-        throw new RangeError('Invalid --baud rate')
+      if (!telemetrySerialRates.some(rate => rate === baud)) {
+        throw new RangeError(`Select --baud from ${telemetrySerialRates.join(', ')}`)
       }
-      const result = await runX500BenchSnapshot({
-        outputDir: options.output,
-        telemetrySeconds: seconds,
-        serialDevice: options.serial,
-        driver,
-        baud,
-      })
+      const controller = new AbortController()
+      const onSignal = () => controller.abort()
+      process.once('SIGINT', onSignal)
+      process.once('SIGTERM', onSignal)
+      let result: Awaited<ReturnType<typeof runX500BenchSnapshot>>
+      try {
+        result = await runX500BenchSnapshot({
+          outputDir: options.output,
+          telemetrySeconds: seconds,
+          serialDevice: options.serial,
+          driver,
+          baud,
+          signal: controller.signal,
+        })
+      }
+      finally {
+        process.off('SIGINT', onSignal)
+        process.off('SIGTERM', onSignal)
+      }
       if (options.json) {
         await printAsync(JSON.stringify(result, null, 2))
       }

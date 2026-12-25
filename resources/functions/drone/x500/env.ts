@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, constants, existsSync, lstatSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 export interface DroneEnvInspection {
@@ -45,14 +45,18 @@ const defaultEnvTemplate = [
 function parseEnvEntries(content: string): Map<string, string> {
   const entries = new Map<string, string>()
   for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim()
+    const line = rawLine.trim().replace(/^export\s+/, '')
     if (!line || line.startsWith('#')) continue
     const eq = line.indexOf('=')
     if (eq <= 0) continue
     const key = line.slice(0, eq).trim()
     let value = line.slice(eq + 1).trim()
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith('\'') && value.endsWith('\''))) {
+    if ((value.startsWith('"') && value.endsWith('"') && value.length >= 2) || (value.startsWith('\'') && value.endsWith('\'') && value.length >= 2)) {
       value = value.slice(1, -1)
+    }
+    else {
+      const hash = value.search(/\s+#/)
+      if (hash >= 0) value = value.slice(0, hash).trim()
     }
     entries.set(key, value)
   }
@@ -61,7 +65,7 @@ function parseEnvEntries(content: string): Map<string, string> {
 
 function setEnvValue(content: string, key: string, value: string): string {
   const lines = content.split(/\r?\n/)
-  const pattern = new RegExp(`^\\s*${key}\\s*=`)
+  const pattern = new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=`)
   let replaced = false
   const updated = lines.map((line) => {
     if (!replaced && pattern.test(line)) {
@@ -75,6 +79,32 @@ function setEnvValue(content: string, key: string, value: string): string {
     updated.push(`${key}=${value}`)
   }
   return updated.join('\n').replace(/\n*$/, '\n')
+}
+
+function assertNotSymlink(filePath: string) {
+  if (lstatSync(filePath).isSymbolicLink()) throw new Error('Refusing symlink .env file')
+}
+
+function writeEnvAtomically(envPath: string, content: string) {
+  const tmpPath = `${envPath}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`
+  const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0)
+  const fd = openSync(tmpPath, flags, 0o600)
+  try {
+    writeSync(fd, content, undefined, 'utf8')
+  }
+  catch (error) {
+    try { closeSync(fd) } catch {}
+    try { unlinkSync(tmpPath) } catch {}
+    throw error
+  }
+  closeSync(fd)
+  try {
+    renameSync(tmpPath, envPath)
+  }
+  catch (error) {
+    try { unlinkSync(tmpPath) } catch {}
+    throw error
+  }
 }
 
 export function inspectDroneEnv(rootDir = process.cwd()): DroneEnvInspection {
@@ -94,6 +124,7 @@ export function inspectDroneEnv(rootDir = process.cwd()): DroneEnvInspection {
       modeOctal: null,
     }
   }
+  assertNotSymlink(envPath)
   const content = readFileSync(envPath, 'utf8')
   const entries = parseEnvEntries(content)
   const appKey = entries.get('APP_KEY') ?? ''
@@ -124,6 +155,8 @@ export function bootstrapDroneEnv(options: { rootDir?: string, rotateCameraToken
   const envPath = join(root, '.env')
   const examplePath = join(root, '.env.example')
   const existed = existsSync(envPath)
+  if (existed) assertNotSymlink(envPath)
+  const priorMode = existed && process.platform !== 'win32' ? statSync(envPath).mode & 0o777 : 0o600
   let content = existed
     ? readFileSync(envPath, 'utf8')
     : existsSync(examplePath) ? readFileSync(examplePath, 'utf8') : defaultEnvTemplate
@@ -150,7 +183,8 @@ export function bootstrapDroneEnv(options: { rootDir?: string, rotateCameraToken
 
   let updatedPermissions = false
   if (!existed || generatedAppKey || generatedCameraToken) {
-    writeFileSync(envPath, content, { encoding: 'utf8', mode: 0o600 })
+    writeEnvAtomically(envPath, content)
+    if (existed && process.platform !== 'win32' && (priorMode & 0o077) !== 0) updatedPermissions = true
   }
 
   if (process.platform !== 'win32') {

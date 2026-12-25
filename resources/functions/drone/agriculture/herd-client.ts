@@ -1,11 +1,11 @@
+import { sha256HexWeb } from '../shared/digest-web'
 import { photoPixel } from './photo-pixel'
 import { checkHerdJpegSize, jpegFrame } from './herd-jpeg'
 import type { HerdMark, HerdPhoto, HerdSheet } from './herd-marks'
 import { herdMarks, herdSheet, photoMarks } from './herd-marks'
 
 export async function digestPhoto(bytes: ArrayBuffer) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  return Array.from(digest, n => n.toString(16).padStart(2, '0')).join('')
+  return sha256HexWeb(bytes)
 }
 
 export async function openHerdJpeg(files: File[]) {
@@ -36,20 +36,28 @@ export async function openHerdView(files: File[]) {
   const sheet = herdSheet(JSON.parse(await sheetFile.text()))
   const marks = saved ? herdMarks(sheet, JSON.parse(await saved.text())).marks : []
   const bytes = await photo.arrayBuffer()
+  if (bytes.byteLength < 24) throw new Error('Wrong view')
   const header = new DataView(bytes)
   if (await digestPhoto(bytes) !== sheet.photoSha256
     || header.getUint32(0) !== 0x89504E47 || header.getUint32(4) !== 0x0D0A1A0A
+    || header.getUint32(8) !== 13 || header.getUint32(12) !== 0x49484452
     || header.getUint32(16) !== sheet.width || header.getUint32(20) !== sheet.height)
     throw new Error('Wrong view')
-  const bitmap = await createImageBitmap(photo)
-  bitmap.close()
-  return { sheet, marks, image: URL.createObjectURL(new Blob([bytes], { type: 'image/png' })) }
+  const blob = new Blob([bytes], { type: 'image/png' })
+  const bitmap = await createImageBitmap(blob)
+  try {
+    if (bitmap.width !== sheet.width || bitmap.height !== sheet.height)
+      throw new Error('Wrong view')
+  }
+  finally { bitmap.close() }
+  return { sheet, marks, image: URL.createObjectURL(blob) }
 }
 
 // Use the displayed pixel centres, including any pan and zoom. A nearby
 // mark is only a candidate. The observer must choose the correction.
 export function nearbyHerdMarks(sheet: HerdPhoto, marks: HerdMark[], event: MouseEvent) {
-  const rect = (event.target as HTMLImageElement).getBoundingClientRect()
+  if (!(event.target instanceof Element)) return []
+  const rect = event.target.getBoundingClientRect()
   const x = event.clientX - rect.left, y = event.clientY - rect.top
   if (!(x >= 0 && x < rect.width && y >= 0 && y < rect.height)) return []
   return marks.map((mark, index) => ({

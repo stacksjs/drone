@@ -187,7 +187,8 @@ function short(value: string) { return value.slice(0, 12) }
                 <div><dt class="text-neutral-400">Reported coverage</dt><dd class="mt-1">{{ sector.coverage.toFixed(2) }}</dd></div>
                 <div><dt class="text-neutral-400">Chance the subject is here</dt><dd class="mt-1">{{ sectorPercent(sector.remainingChance) }}</dd></div>
               </dl>
-              <div class="flex flex-wrap gap-3 mt-4"><button :for="action in sector.actions" :key="action" type="button" @click="sectorAction(sector.id, action)" :disabled="!ready() || action === 'offer' && !sectorRecipient()" :data-sector-action="action" class="px-4 py-2 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">{{ sectorActionText(action) }}</button></div>
+              <div class="flex flex-wrap gap-3 mt-4"><button :for="action in sector.actions" :key="action" type="button" @click="sectorAction(sector.id, action)" :disabled="!ready() || action === 'offer' && !sectorRecipient()" :aria-label="`${sectorActionText(action)} for ${sector.id}`" :data-sector-action="action" class="px-4 py-2 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">{{ sectorActionText(action) }}</button></div>
+              <p :if="sector.actions.includes('offer') && !sectorRecipient()" class="mt-2 text-neutral-400 text-xs">Choose a member in Offer to above before offering this sector.</p>
             </li>
           </ul>
           <p class="mt-4 text-neutral-400 text-sm">Chance the search would have found the subject so far: {{ sectorPercent(current()?.sectors.successChance ?? 0) }}. It rests on the coverage people reported, which nothing here measures.</p>

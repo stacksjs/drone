@@ -4,7 +4,7 @@ import { resolve, join, dirname } from 'node:path'
 import { diagnosticLimits } from './types'
 import { hashDiagnostic, parseDiagnosticsJournal } from './journal'
 
-async function syncDirectory(dir: string) {
+export async function syncDirectory(dir: string) {
   const handle = await open(dir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0))
   try { await handle.sync() }
   catch (error) {

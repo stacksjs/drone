@@ -33,7 +33,18 @@ const observations = state<LivestockObservation[]>([])
 const frame = derived(() => run()?.captures.find(c => c.captureId === captureId()) ?? null)
 const source = derived(() => run()?.survey.captures.find(c => c.id === captureId()) ?? null)
 const calibrated = derived<AgricultureCalibratedImage | null>(() => frame() && run() ? calibrateAgricultureImage(run()!.plan.config.radiometry, frame()!.image, frame()!.capturedAtMs) : null)
-const preview = derived(() => frame() && calibrated() ? agricultureImagePreview(frame()!, calibrated()!, mode()) : '')
+let cachedPreviewKey = '', cachedPreviewUri = ''
+const preview = derived(() => {
+  const currentFrame = frame(), currentCal = calibrated(), currentMode = mode()
+  if (!currentFrame || !currentCal) { cachedPreviewKey = ''; cachedPreviewUri = ''; return '' }
+  const key = `${run()?.visitId ?? ''}:${currentFrame.captureId}:${currentMode}`
+  if (key !== cachedPreviewKey) {
+    cachedPreviewKey = key
+    cachedPreviewUri = agricultureImagePreview(currentFrame, currentCal, currentMode)
+  }
+  return cachedPreviewUri
+})
+let cachedEvidenceKey = '', cachedEvidenceUrl = ''
 const mapPreview = derived(() => layer() ? agricultureLayerPreview(layer()!) : '')
 const cell = derived(() => {
   if (!String(row()).trim() || !String(column()).trim()) return null
@@ -46,8 +57,13 @@ const evidence = derived(() => {
   const link = sample.source
   const capture = current.captures.find(item => item.captureId === link.captureId)
   if (!capture) return null
-  const image = calibrateAgricultureImage(current.plan.config.radiometry, capture.image, capture.capturedAtMs)
-  return { ...link, width: image.width, height: image.height, url: agricultureImagePreview(capture, image, 'visible') }
+  const key = `${current.visitId}:${capture.captureId}`
+  if (key !== cachedEvidenceKey) {
+    const image = calibrateAgricultureImage(current.plan.config.radiometry, capture.image, capture.capturedAtMs)
+    cachedEvidenceKey = key
+    cachedEvidenceUrl = agricultureImagePreview(capture, image, 'visible')
+  }
+  return { ...link, width: capture.image.width, height: capture.image.height, url: cachedEvidenceUrl }
 })
 function inspectParcel(id: string, missing: boolean) {
   const data = layer()

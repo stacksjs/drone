@@ -21,7 +21,7 @@ const envSchema = defineEnv({
   STACKS_DEFAULT_ROUTES: { validation: schema.string(), default: 'none' },
   APP_NAME: {
     validation: schema.string(),
-    default: 'Stacks',
+    default: 'Drone',
   },
 
   APP_ENV: {
@@ -31,7 +31,7 @@ const envSchema = defineEnv({
 
   APP_KEY: {
     validation: schema.string(),
-    default: 'base64:1234567890',
+    default: '',
   },
 
   LOGHQ_KEY: {
@@ -115,7 +115,7 @@ const envSchema = defineEnv({
 
   PORT_API: {
     validation: schema.number(),
-    default: 3000,
+    default: 3008,
   },
 
   PORT_SYSTEM_TRAY: {
@@ -160,7 +160,12 @@ const envSchema = defineEnv({
 
   DB_CONNECTION: {
     validation: schema.enum(['mysql', 'sqlite', 'postgres', 'singlestore', 'vitess', 'turso', 'libsql']),
-    default: 'mysql',
+    default: 'sqlite',
+  },
+
+  DB_DATABASE_PATH: {
+    validation: schema.string(),
+    default: 'database/stacks.sqlite',
   },
 
   // Where `buddy db:backup` copies each dump: `s3://bucket/prefix` or

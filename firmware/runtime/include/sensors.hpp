@@ -23,6 +23,7 @@ bool decode_sensor(const uint8_t (&bytes)[sensor_frame_size], SensorFrame& frame
 struct Icm42688 {
     bool initialized = false;
     template<class Bus> bool begin(Bus& bus) {
+        initialized = false;
         uint8_t id = 0, config[2]{}, endian = 0, power = 0;
         if (!bus.write(0x76, 0) || !bus.write(0x11, 1)) return false;
         bus.wait_us(2000);
@@ -47,9 +48,10 @@ struct Icm42688 {
 };
 struct Bmp280 {
     uint8_t trim[24]{};
-    bool initialized = false, pending = false;
+    bool initialized = false, pending = false, ready = false;
     uint64_t triggered_us = 0;
     template<class Bus> bool begin(Bus& bus) {
+        initialized = false; pending = false; ready = false;
         uint8_t id = 0, status = 0;
         if (!bus.read(0xd0, &id, 1) || id != 0x58 || !bus.write(0xe0, 0xb6)) return false;
         bus.wait_us(4000);
@@ -58,17 +60,24 @@ struct Bmp280 {
         return initialized;
     }
     template<class Bus> bool trigger(Bus& bus, uint64_t now) {
+        ready = false;
         pending = initialized && bus.write(0xf4, 0x25); // x1/x1, forced conversion.
         triggered_us = now; return pending;
     }
     template<class Bus> int sample(Bus& bus, uint64_t now, SensorFrame& f) {
         if (!initialized) return -1;
         if (!pending || now < triggered_us || now - triggered_us < 10000) return 0;
-        if (now - triggered_us > 45000) { pending = false; return -1; }
-        uint8_t status = 0;
-        if (!bus.read(0xf3, &status, 1)) { pending = false; return -1; }
-        if (status & 9) { if (now - triggered_us > 20000) { pending = false; return -1; } return 0; }
-        pending = false;
+        if (now - triggered_us > 45000) { pending = false; ready = false; return -1; }
+        // Split status poll (0xf3) and 6-byte readout (0xf7) across two ticks so worst-case
+        // I2C timeout stays well below the 500 us hard tick deadline.
+        if (!ready) {
+            uint8_t status = 0;
+            if (!bus.read(0xf3, &status, 1)) { pending = false; return -1; }
+            if (status & 9) { if (now - triggered_us > 20000) { pending = false; return -1; } return 0; }
+            ready = true;
+            return 0;
+        }
+        pending = false; ready = false;
         if (!bus.read(0xf7, f.payload, 6)) return -1;
         std::memcpy(f.payload + 6, trim, 24);
         f.kind = SensorKind::barometer; f.device = 2; f.length = 30;

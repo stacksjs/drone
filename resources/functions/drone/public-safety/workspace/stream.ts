@@ -1,13 +1,13 @@
 import { AsyncResource } from 'node:async_hooks'
 import { processSingleton } from '@stacksjs/actions/runtime'
-import { createBroadcastHub, createBroadcastResponse, getReplayBuffer } from '@stacksjs/realtime'
+import { createBroadcastHub, createBroadcastResponse } from '@stacksjs/realtime'
 import { getCurrentRequest, runWithRequest } from '@stacksjs/router'
 import limits from '../../../../../config/workspace'
 import { PublicSafetyAccessError } from '../access/errors'
 import { associateIncidentDeadline } from '../access/deadline'
 import { privateHeaders } from '../access/http'
 import { readWorkspaceAccess } from './policy'
-import { workspaceRefreshChannel } from './updates'
+import { isChannelBuffered, workspaceRefreshChannel } from './updates'
 
 const streamCounters = processSingleton('@stacksjs/drone:public-safety-workspace-stream-counters', () => ({
   connections: 0,
@@ -18,9 +18,7 @@ const streamCounters = processSingleton('@stacksjs/drone:public-safety-workspace
 const headers = { ...privateHeaders, 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' }
 
 function requireUnbuffered(channel: string): void {
-  const bare = channel.replace(/^(?:private|presence)-/, '')
-  const matches = (pattern: string, name: string) => pattern === '*' || pattern === name || pattern.endsWith('.*') && name.startsWith(pattern.slice(0, -1))
-  if (getReplayBuffer()?.channels.some(pattern => matches(pattern, channel) || matches(pattern, bare))) throw new PublicSafetyAccessError(409, 'Workspace replay is unavailable')
+  if (isChannelBuffered(channel)) throw new PublicSafetyAccessError(409, 'Workspace replay is unavailable')
 }
 
 /** Capture ALL async stores before the first native read, not the broadcaster's ORM scope. */

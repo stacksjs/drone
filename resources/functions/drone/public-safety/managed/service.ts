@@ -154,7 +154,7 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
   const total = plan.reduce((sum, file) => sum + file.planned_bytes, 0)
   if (plan.length > 771 || total > managedBytes) throw new PublicSafetyAccessError(422, 'Managed dataset exceeds resource limits')
   const root = managedRoot(), artifactKey = randomUUID(), at = new Date().toISOString()
-  const intent = await transaction(async tx => {
+  const intent = await writeTransaction(async tx => {
     const access = await locked(tx, key, 'create'), existing = await replay(tx, access, requestId, fingerprint)
     if (existing) return { existing }
     const scope = await scopeFor(tx, access)
@@ -177,7 +177,7 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
   if (intent.existing) return intent.existing
   let prepared: PreparedCompletedArtifactDirectory | undefined
   try {
-    const owned = await transaction(async tx => {
+    const owned = await writeTransaction(async tx => {
       const access = await locked(tx, key, 'create'), current = await findArtifact(tx, access, artifactKey)
       if (current.state !== 'intent' || current.version !== 1) conflict()
       await boundSource(tx, access, current)
@@ -201,7 +201,7 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
       return event(tx, access, next, 'ownership-recorded', requestId, fingerprint, 'prepare')
     }, { retries: 0 })
     // The actual identity COMMIT has resolved before any call to the payload closure.
-    await transaction(async tx => {
+    await writeTransaction(async tx => {
       const access = await locked(tx, key, 'create'), current = await findArtifact(tx, access, artifactKey)
       if (!prepared || current.state !== 'prepared' || current.version !== owned.artifact.version || current.receipt_json !== JSON.stringify(prepared.receipt)) conflict()
       await boundSource(tx, access, current)

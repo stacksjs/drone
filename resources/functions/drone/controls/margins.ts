@@ -90,12 +90,10 @@ function axisController(axis: ControlAxis, options: MarginOptions) {
   return { kp: g.kp * scale, ki: g.ki * scale, kd: g.kd * scale, alpha: period / (g.derivativeTauS + period), attitude: liftControlGains.attitude / 2, period, delay: measurementPeriods(options.sensorDelayMs) }
 }
 
-/**
- * Closed-loop state transition. State: plant x[k], x[k-1] .. x[k-N-1] (three each), the previous
- * filtered derivative and the integral. The controller reads x[k-N] and x[k-N-1].
- */
-export function closedLoopMatrix(axis: ControlAxis, options: MarginOptions) {
-  const c = axisController(axis, options), { phi, gamma } = discreteAxisPlant(axis, c.period, options.rotorLeadS)
+interface DiscreteAxisPlant { phi: number[], gamma: number[] }
+type AxisControllerParams = ReturnType<typeof axisController>
+
+function closedLoopMatrixFromPlant(c: AxisControllerParams, { phi, gamma }: DiscreteAxisPlant) {
   const blocks = c.delay + 2, size = 3 * blocks + 2, der = 3 * blocks, int = der + 1
   const m = Array.from({ length: size * size }, () => 0)
   // Linear controller rows over the state: e, derivative and u.
@@ -117,6 +115,15 @@ export function closedLoopMatrix(axis: ControlAxis, options: MarginOptions) {
   for (let b = 1; b < blocks; b++) for (let i = 0; i < 3; i++) m[(3 * b + i) * size + 3 * (b - 1) + i] = 1
   for (let j = 0; j < size; j++) { m[der * size + j] = d[j]!; m[int * size + j] = integral[j]! }
   return { matrix: m, size }
+}
+
+/**
+ * Closed-loop state transition. State: plant x[k], x[k-1] .. x[k-N-1] (three each), the previous
+ * filtered derivative and the integral. The controller reads x[k-N] and x[k-N-1].
+ */
+export function closedLoopMatrix(axis: ControlAxis, options: MarginOptions) {
+  const c = axisController(axis, options), plant = discreteAxisPlant(axis, c.period, options.rotorLeadS)
+  return closedLoopMatrixFromPlant(c, plant)
 }
 
 /** Spectral radius by Gelfand's formula with normalized repeated squaring. */
@@ -146,11 +153,9 @@ function solve3(m: Complex[], b: Complex[]): Complex[] {
   return [0, 1, 2].map(col => div(det(m.map((v, i) => i % 3 === col ? b[Math.floor(i / 3)]! : v)), d))
 }
 
-/** Loop transfer broken at the torque command; the closed loop is stable when 1 + L has no zeros outside the unit circle. */
-export function loopResponse(axis: ControlAxis, options: MarginOptions, omegaRadS: number): Complex {
-  const c = axisController(axis, options), { phi, gamma } = discreteAxisPlant(axis, c.period, options.rotorLeadS)
+function loopResponseFromPlant(c: AxisControllerParams, { phi, gamma }: DiscreteAxisPlant, omegaRadS: number): Complex {
   const z = cx(Math.cos(omegaRadS * c.period), Math.sin(omegaRadS * c.period)), zi = div(cx(1), z)
-  const system = [0, 1, 2].flatMap(i => [0, 1, 2].map(j => cx((i === j ? 1 : 0) * 0, 0)))
+  const system = new Array<Complex>(9)
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) system[i * 3 + j] = sub(i === j ? z : cx(0), cx(phi[i * 3 + j]!))
   const x = solve3(system, gamma.map(v => cx(v)))
   let delay = cx(1)
@@ -159,6 +164,12 @@ export function loopResponse(axis: ControlAxis, options: MarginOptions, omegaRad
   const pi = add(cx(c.kp), div(cx(c.ki * c.period), sub(cx(1), zi)))
   const derivative = div(scale(sub(cx(1), zi), c.alpha / c.period), sub(cx(1), scale(zi, 1 - c.alpha)))
   return add(mul(pi, add(rate, scale(angle, c.attitude))), mul(scale(derivative, c.kd), rate))
+}
+
+/** Loop transfer broken at the torque command; the closed loop is stable when 1 + L has no zeros outside the unit circle. */
+export function loopResponse(axis: ControlAxis, options: MarginOptions, omegaRadS: number): Complex {
+  const c = axisController(axis, options), plant = discreteAxisPlant(axis, c.period, options.rotorLeadS)
+  return loopResponseFromPlant(c, plant, omegaRadS)
 }
 
 export interface AxisMargins {
@@ -183,10 +194,11 @@ export interface AxisMargins {
 export function axisMargins(axis: ControlAxis, options: MarginOptions): AxisMargins {
   const rateGainScale = options.rateGainScale ?? 1
   const c = axisController(axis, options)
+  const plant = discreteAxisPlant(axis, c.period, options.rotorLeadS)
   const nyquist = Math.PI / c.period, points = 6000
   const span = nyquist * 0.999 / 0.05
   const omega = Array.from({ length: points }, (_, i) => 0.05 * span ** (i / (points - 1)))
-  const response = omega.map(w => loopResponse(axis, options, w))
+  const response = omega.map(w => loopResponseFromPlant(c, plant, w))
   // Unwrap the phase from low frequency.
   const phase: number[] = []
   for (const [i, l] of response.entries()) {
@@ -229,7 +241,7 @@ export function axisMargins(axis: ControlAxis, options: MarginOptions): AxisMarg
     const ratio = omega[i + 1]! / omega[i]!
     if (margin > 1 && (upperGainMargin === null || margin < upperGainMargin)) { upperGainMargin = margin; phaseCrossoverRadS = omega[i]! * ratio ** t }
   }
-  const radius = (s: number) => { const m = closedLoopMatrix(axis, { ...options, rateGainScale: s }); return spectralRadius(m.matrix, m.size) }
+  const radius = (s: number) => { const m = closedLoopMatrixFromPlant(axisController(axis, { ...options, rateGainScale: s }), plant); return spectralRadius(m.matrix, m.size) }
   const own = radius(rateGainScale)
   let low = rateGainScale, high = rateGainScale
   if (own < 1) {

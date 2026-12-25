@@ -1,5 +1,6 @@
 import { createCalibratedCamera } from '../camera/calibrated'
 import type { Quaternion } from '../estimation/frames'
+import { rotateBodyToNed } from '../estimation/frames'
 import type { SensorVector } from '../sensors/types'
 import type { VisionCalibration, VisionCalibrationReport, VisionLocalizationInput, VisionMetricObservation, VisionValidationSample } from './types'
 
@@ -20,10 +21,6 @@ function tuple(value: unknown, length: number, limit: number, name: string): voi
 function quaternion(value: unknown): asserts value is Quaternion {
   tuple(value, 4, 1, 'quaternion')
   if (Math.abs(Math.hypot(...value as number[]) - 1) > 1e-6) fail('quaternion norm')
-}
-function rotate(q: Quaternion, vector: SensorVector): SensorVector {
-  const [w, x, y, z] = q, [a, b, c] = vector
-  return [(1 - 2 * (y * y + z * z)) * a + 2 * (x * y - z * w) * b + 2 * (x * z + y * w) * c, 2 * (x * y + z * w) * a + (1 - 2 * (x * x + z * z)) * b + 2 * (y * z - x * w) * c, 2 * (x * z - y * w) * a + 2 * (y * z + x * w) * b + (1 - 2 * (x * x + y * y)) * c]
 }
 function evidence(value: unknown): void { if (value !== 'synthetic' && value !== 'declared-bench') fail('evidence') }
 
@@ -76,7 +73,7 @@ export function createVisionLocalizer(calibration: VisionCalibration, heldOut: V
       if (now > validUntilMs) fail('capture age uncertainty budget')
       if (poseSkewMs + depthSkewMs + clockUncertaintyMs > c.timing.maxSkewMs) fail('capture synchronization budget')
       const body = calibrated.bodyPoint(depth.pixel, depth.opticalDepthM)
-      const rotated = rotate(pose.quaternionWxyz, body)
+      const rotated = rotateBodyToNed(pose.quaternionWxyz, body)
       const positionM = rotated.map((n, index) => n + pose.positionM[index]!) as SensorVector
       tuple(positionM, 3, 5000, 'localized position')
       const opticalRay = calibrated.opticalRay(depth.pixel), opticalRangeM = depth.opticalDepthM * Math.hypot(...opticalRay), u = c.uncertainty

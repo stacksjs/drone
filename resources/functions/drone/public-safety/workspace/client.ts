@@ -25,6 +25,7 @@ interface WorkspaceClientOptions {
   request?: (path: string, init?: RequestInit) => Promise<Response>
   stream?: (options: BroadcastStreamClientOptions) => { close: () => void }
   refreshMs?: number
+  requestTimeoutMs?: number
 }
 export interface ObservationDraft { captureId: string, modality: 'visible' | 'thermal', x: number, y: number, note: string, uncertaintyNote: string }
 export interface ReviewBinding { observationId: number, sourceDigest: string, previousReviewId: number | null }
@@ -44,7 +45,9 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   let stream: { close: () => void } | null = null, connected = false, dirty = false
   let reading: Promise<void> | null = null, options: WorkspaceOptions = { limit: 30 }
   let poll: ReturnType<typeof setInterval> | undefined, expiry: ReturnType<typeof setTimeout> | undefined
+  let detachVisibility: (() => void) | null = null
   let retry: { scope: string, path: string, body: RetryableCommand } | null = null
+  const requestTimeoutMs = settings.requestTimeoutMs ?? 15000
   const pending = new Set<AbortController>()
   let reviewSelection = 0, authority = '', fieldRefusal = false
   const executionClient = openIncidentExecution({ endpoint: () => `${base()}/workspace/execution`, request, stream: settings.stream, refreshWorkspace: refresh,
@@ -73,6 +76,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   function disconnect(message = '', refused = false) {
     identity++; credential = null; connected = false; dirty = false; scope = null; accountId = null; authority = ''
     clearInterval(poll); clearTimeout(expiry)
+    detachVisibility?.(); detachVisibility = null
     const previous = stream; stream = null; previous?.close()
     reading = null; options = { limit: 30 }; discard()
     publish({ status: refused ? 'refused' : 'disconnected', error: message, notice: '' })
@@ -93,8 +97,11 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   async function json<T>(path: string, init?: RequestInit): Promise<T> {
     const controller = new AbortController()
     pending.add(controller)
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.any([controller.signal, AbortSignal.timeout(requestTimeoutMs)])
+      : controller.signal
     try {
-      const response = await request(path, { ...init, signal: controller.signal })
+      const response = await request(path, { ...init, signal })
       if (!response.ok) throw new WireFailure(response.status)
       return await response.json() as T
     }
@@ -168,7 +175,17 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
         if (!value) { discard(false); publish({ status: 'reconnecting', notice: 'Connection lost. Waiting for a fresh authorized snapshot.' }) }
       },
     })
-    poll = setInterval(() => { void refresh() }, settings.refreshMs ?? 10000)
+    poll = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      void refresh()
+    }, settings.refreshMs ?? 10000)
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      const onVisibility = () => {
+        if (generation === identity && document.visibilityState === 'visible') void refresh()
+      }
+      document.addEventListener('visibilitychange', onVisibility)
+      detachVisibility = () => document.removeEventListener('visibilitychange', onVisibility)
+    }
   }
   function selectSource(digest: string) {
     if (!/^[a-f0-9]{64}$/.test(digest) || !view.snapshot?.sources.entries.some(source => source.digest === digest)) return

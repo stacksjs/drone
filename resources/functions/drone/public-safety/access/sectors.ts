@@ -136,7 +136,9 @@ export async function projectIncidentSectorBoard(tx: HandoverReader, access: Sec
   })
   return { ...empty, opened: true, actions: { canOpen: false, canResumeSearch: writing && coordinator && view.findUnderReview, canCheckIn: writing && loaded.teams.has(mine) }, settings: { contactTimeoutSeconds: loaded.open.contactTimeoutMs / 1000, offerSeconds: loaded.open.offerTtlMs / 1000, maxSectorsPerMember: loaded.open.maxSectorsPerMember }, findUnderReview: view.findUnderReview, findBasis: loaded.findBasis, successChance: view.pos, outsideChance: view.rowPoa, sectors, events: loaded.events }
 }
-function release<T extends object>(value: T, incident: IncidentRow): T { return associateIncidentDeadline(value, Date.parse(incident.retain_until)) }
+function release<T extends object>(value: T, incident: IncidentRow, tokenDeadline: number): T {
+  return associateIncidentDeadline(value, Math.min(Date.parse(incident.retain_until), tokenDeadline))
+}
 async function locked(tx: TransactionHandle, key: string, ability: 'read' | 'write') {
   const row = asRow<IncidentRow>(await lockRow(tx, 'public_safety_incidents', { incident_key: key }))
   if (!row) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
@@ -146,7 +148,7 @@ export async function readIncidentSectorBoard(key: string): Promise<SectorBoard>
   await authorizePublicSafetySector(key, 'read')
   return checkedIncidentResult(transaction(async (tx) => {
     const access = await locked(tx, key, 'read')
-    return release(await projectIncidentSectorBoard(tx, access), access.incident)
+    return release(await projectIncidentSectorBoard(tx, access), access.incident, access.principal.tokenDeadline)
   }))
 }
 /** An exact repeat by the same person returns the recorded result. It never applies twice. */
@@ -173,13 +175,13 @@ export async function openIncidentSectorBoard(key: string, input: unknown): Prom
   return checkedIncidentResult(writeTransaction(async (tx) => {
     const access = await locked(tx, key, 'write'), digest = digestOf(key, access.principal.userId, body)
     const prior = await replay(tx, access, body.requestId, digest)
-    if (prior) return release(prior, access.incident)
+    if (prior) return release(prior, access.incident, access.principal.tokenDeadline)
     if (!isCoordinator(access)) throw new PublicSafetyAccessError(403, 'Only the current coordinator may open the sector board')
     if (await load(tx, access.incident)) conflict('The sector board is already open')
     const ids = sectorIds(access.incident), chance = new Map(body.chances.map(entry => [entry.sectorId, entry.chance]))
     if (chance.size !== ids.length || body.chances.length !== ids.length || ids.some(id => !chance.has(id))) invalid('Give one chance for each configured sector')
     const facts: OpenFacts = { profile: sectorProfile, kind: 'open', configDigest: hashHandover(access.incident.config_json!), contactTimeoutMs: body.contactTimeoutSeconds * 1000, offerTtlMs: body.offerSeconds * 1000, maxSectorsPerMember: body.maxSectorsPerMember, chances: ids.map(id => chance.get(id)!) }
-    return release(await append(tx, access, { requestId: body.requestId, digest, action: openedAction, targetUserId: null, at: new Date().toISOString() }, facts), access.incident)
+    return release(await append(tx, access, { requestId: body.requestId, digest, action: openedAction, targetUserId: null, at: new Date().toISOString() }, facts), access.incident, access.principal.tokenDeadline)
   }))
 }
 
@@ -189,7 +191,7 @@ export async function changeIncidentSectorBoard(key: string, input: unknown): Pr
   return checkedIncidentResult(writeTransaction(async (tx) => {
     const access = await locked(tx, key, 'write'), digest = digestOf(key, access.principal.userId, body)
     const prior = await replay(tx, access, body.requestId, digest)
-    if (prior) return release(prior, access.incident)
+    if (prior) return release(prior, access.incident, access.principal.tokenDeadline)
     const loaded = await load(tx, access.incident) ?? conflict('The sector board is not open')
     const leading = coordinatorKinds.includes(body.kind)
     if (leading && !isCoordinator(access)) throw new PublicSafetyAccessError(403, 'Only the current coordinator may do this')
@@ -211,7 +213,7 @@ export async function changeIncidentSectorBoard(key: string, input: unknown): Pr
     const event: SectorLedgerEvent = body.kind === 'contact' || body.kind === 'resume-search' ? { ...base, kind: body.kind } : body.kind === 'offer' ? { ...base, kind: 'offer', sectorId, teamId: recipient! } : body.kind === 'report' ? { ...base, kind: 'report', sectorId, coverage: body.coverage } : { ...base, kind: body.kind, sectorId }
     if (!loaded.build(recipient).apply(event).accepted) conflict()
     const facts: ChangeFacts = { profile: sectorProfile, kind: body.kind, sector, generation: body.kind === 'offer' ? body.recipientMembershipVersion : leading ? null : access.member.version, coverage: body.kind === 'report' ? body.coverage : null }
-    return release(await append(tx, access, { requestId: body.requestId, digest, action: changedAction, targetUserId: body.kind === 'offer' ? body.recipientUserId : null, at: at.toISOString() }, facts), access.incident)
+    return release(await append(tx, access, { requestId: body.requestId, digest, action: changedAction, targetUserId: body.kind === 'offer' ? body.recipientUserId : null, at: at.toISOString() }, facts), access.incident, access.principal.tokenDeadline)
   }))
 }
 

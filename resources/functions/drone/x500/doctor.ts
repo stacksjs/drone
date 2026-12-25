@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statfsSync } from 'node:fs'
+import { existsSync, readFileSync, statfsSync, statSync } from 'node:fs'
 import { arch, hostname, platform, release } from 'node:os'
 import { piBootPower, piReading } from '../agriculture/pi-health'
 import { piMemory } from '../agriculture/pi-memory'
+import { resolveCameraPython } from '../camera/python'
 import type { DroneEnvInspection } from './env'
 import { inspectDroneEnv } from './env'
 import type { SerialDiscoveryReport } from './usb'
@@ -82,7 +83,45 @@ function versionAtLeast(actual: string, minimum: [number, number, number]): bool
   return true
 }
 
+let cachedModelDigest: { path: string, size: number, mtimeMs: number, sha256: string } | null = null
+
+function cachedFileSha256(path: string, fallbackBytes: () => Uint8Array | null): string | null {
+  try {
+    const stat = statSync(path)
+    if (cachedModelDigest && cachedModelDigest.path === path && cachedModelDigest.size === stat.size && cachedModelDigest.mtimeMs === stat.mtimeMs) {
+      return cachedModelDigest.sha256
+    }
+    const bytes = fallbackBytes()
+    if (!bytes) return null
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    cachedModelDigest = { path, size: stat.size, mtimeMs: stat.mtimeMs, sha256 }
+    return sha256
+  }
+  catch {
+    const bytes = fallbackBytes()
+    return bytes ? createHash('sha256').update(bytes).digest('hex') : null
+  }
+}
+
+function resolveDefaultCameraPython(): string {
+  try { return resolveCameraPython() }
+  catch { return '/usr/bin/python3' }
+}
+
 function createDefaultProbes(rootDir: string): DoctorProbes {
+  let cachedGroups: string[] | null | undefined
+  const getGroups = () => {
+    if (cachedGroups !== undefined) return cachedGroups
+    if (platform() !== 'linux') { cachedGroups = null; return null }
+    try {
+      const res = spawnSync('id', ['-Gn'], { encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL' })
+      cachedGroups = (!res.error && res.status === 0) ? res.stdout.trim().split(/\s+/).filter(Boolean) : null
+    }
+    catch {
+      cachedGroups = null
+    }
+    return cachedGroups
+  }
   return {
     platform: platform(),
     arch: arch(),
@@ -112,18 +151,8 @@ function createDefaultProbes(rootDir: string): DoctorProbes {
     },
     envInspection: () => inspectDroneEnv(rootDir),
     usbDiscovery: () => discoverSerialControllers(),
-    groups() {
-      if (platform() !== 'linux') return null
-      try {
-        const res = spawnSync('id', ['-Gn'], { encoding: 'utf8', timeout: 1500 })
-        if (res.error || res.status !== 0) return null
-        return res.stdout.trim().split(/\s+/).filter(Boolean)
-      }
-      catch {
-        return null
-      }
-    },
-    cameraPython: process.env.DRONE_CAMERA_PYTHON ?? '/usr/bin/python3',
+    groups: getGroups,
+    cameraPython: resolveDefaultCameraPython(),
     freeDiskMiB() {
       try {
         const stats = statfsSync(rootDir)
@@ -396,21 +425,23 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
       })
     }
 
-    const pyCheck = probes.runCommand(probes.cameraPython, ['-c', 'import cv2, picamera2; from picamera2.devices import IMX500; print("ok")'])
+    const pyProbeCode = 'import contextlib, sys\nwith contextlib.redirect_stdout(sys.stderr):\n    import cv2, picamera2\n    from picamera2.devices import IMX500\nprint("ok")'
+    const pyCheck = probes.runCommand(probes.cameraPython, ['-c', pyProbeCode])
+    const pyLastLine = pyCheck.stdout.trim().split(/\r?\n/).at(-1)?.trim()
+    const pyPassed = pyCheck.ok && pyLastLine === 'ok'
     checks.push({
       id: 'camera-python-packages',
       category: 'camera',
       title: 'Pi AI Camera OS packages (picamera2 + opencv + IMX500)',
-      status: pyCheck.ok && pyCheck.stdout.trim() === 'ok' ? 'pass' : 'fail',
-      summary: pyCheck.ok && pyCheck.stdout.trim() === 'ok'
+      status: pyPassed ? 'pass' : 'fail',
+      summary: pyPassed
         ? `Verified with ${probes.cameraPython}`
         : 'Required Raspberry Pi OS camera packages are missing.',
-      ...(pyCheck.ok ? {} : { fix: 'Run: sudo apt update && sudo apt install -y imx500-all python3-picamera2 python3-opencv' }),
+      ...(pyPassed ? {} : { fix: 'Run: sudo apt update && sudo apt install -y imx500-all python3-picamera2 python3-opencv' }),
     })
 
     if (probes.fileExists(expectedImx500ModelPath)) {
-      const modelBytes = probes.readBytes(expectedImx500ModelPath)
-      const sha = modelBytes ? createHash('sha256').update(modelBytes).digest('hex') : null
+      const sha = cachedFileSha256(expectedImx500ModelPath, () => probes.readBytes(expectedImx500ModelPath))
       const matchesPinned = sha === expectedImx500ModelSha256
       checks.push({
         id: 'camera-imx500-model',
@@ -488,15 +519,19 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
       })
     }
     if (usb.modemManagerActive !== null) {
+      const udevRule = probes.readText('/etc/udev/rules.d/99-drone-pixhawk.rules')
+      const udevIgnoresPixhawk = Boolean(udevRule && /ID_MM_DEVICE_IGNORE/.test(udevRule) && /3185/.test(udevRule))
       checks.push({
         id: 'usb-modemmanager',
         category: 'x500-usb',
         title: 'ModemManager serial interference check',
-        status: usb.modemManagerActive ? 'warn' : 'pass',
-        summary: usb.modemManagerActive
-          ? 'ModemManager is active and may probe Pixhawk USB ports on connection.'
-          : 'ModemManager is not active.',
-        ...(usb.modemManagerActive ? { fix: 'Install Pixhawk udev rule (./buddy x500:setup --print-udev) or run: sudo systemctl disable --now ModemManager' } : {}),
+        status: !usb.modemManagerActive || udevIgnoresPixhawk ? 'pass' : 'warn',
+        summary: !usb.modemManagerActive
+          ? 'ModemManager is not active.'
+          : udevIgnoresPixhawk
+            ? 'ModemManager is active, but Pixhawk udev ignore rule is installed.'
+            : 'ModemManager is active and may probe Pixhawk USB ports on connection.',
+        ...(!usb.modemManagerActive || udevIgnoresPixhawk ? {} : { fix: 'Install Pixhawk udev rule (./buddy x500:setup --print-udev) or run: sudo systemctl disable --now ModemManager' }),
       })
     }
     if (usb.uniqueController) {
@@ -625,6 +660,15 @@ export function formatX500DoctorReport(report: X500DoctorReport): string {
   return lines.join('\n')
 }
 
+function sanitizePublicText(text: string): string {
+  return text
+    .replace(/\/dev\/serial\/by-id\/[^\s)]+/g, '<usb-serial-device>')
+    .replace(/\/dev\/(?:ttyACM|ttyUSB)\d+/g, '<usb-serial-device>')
+    .replace(/\/(?:usr|home|Users|etc|var|opt|boot)\/[^\s:,)]+/g, '<path>')
+    .replace(/\(\d+ chars\)/g, '(configured)')
+    .replace(/\b[A-Za-z0-9][A-Za-z0-9-]*\.local\b/g, '<pi-host>.local')
+}
+
 /** Sanitized readiness payload for the local /api/x500/readiness UI endpoint (no secrets, no serial numbers, no paths). */
 export function publicX500Readiness(report: X500DoctorReport) {
   return {
@@ -633,7 +677,12 @@ export function publicX500Readiness(report: X500DoctorReport) {
     host: report.host,
     counts: report.counts,
     checks: report.checks.map(({ id, category, title, status, summary, fix }) => ({
-      id, category, title, status, summary, ...(fix ? { fix } : {}),
+      id,
+      category,
+      title,
+      status,
+      summary: sanitizePublicText(summary),
+      ...(fix ? { fix: sanitizePublicText(fix) } : {}),
     })),
     usb: {
       supported: report.usb.supported,
@@ -646,7 +695,7 @@ export function publicX500Readiness(report: X500DoctorReport) {
       uniqueDriver: report.usb.uniqueController?.recognized?.suggestedDriver ?? null,
       uniqueReadable: report.usb.uniqueController?.readable ?? null,
     },
-    nextSteps: report.nextSteps,
+    nextSteps: report.nextSteps.map(sanitizePublicText),
     physicalFlightEnabled: false as const,
   }
 }

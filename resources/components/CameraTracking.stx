@@ -1,6 +1,6 @@
 <script client>
 import type { CameraSnapshot } from '../functions/drone/camera/types'
-import { cameraRequest } from '../functions/drone/camera/client'
+import { cameraRequest, CameraRequestError } from '../functions/drone/camera/client'
 
 const token = state('')
 const current = state<CameraSnapshot | null>(null)
@@ -60,7 +60,14 @@ async function refresh() {
   }
   catch (failure) {
     if (requestedRevision !== revision) return
-    current.set(null); connected.set(false); error.set(failure instanceof Error ? failure.message : 'Camera connection failed')
+    const authLost = failure instanceof CameraRequestError && (failure.status === 401 || failure.status === 403)
+    if (!connected() || authLost) {
+      current.set(null); connected.set(false)
+      error.set(failure instanceof Error ? failure.message : 'Camera connection failed')
+    }
+    else {
+      error.set(`Reconnecting to camera: ${failure instanceof Error ? failure.message : 'temporary poll error'}`)
+    }
   }
   finally {
     if (activeRequest === controller) activeRequest = null
@@ -88,6 +95,9 @@ async function command(body: Record<string, unknown>) {
     if (requestedRevision === revision) busy.set(false)
   }
 }
+function isLocked(candidateId: string): boolean {
+  return current()?.tracking.association?.candidateId === candidateId
+}
 function select(candidateId: string) {
   const frame = current()
   if (frame) void command({ command: 'select', candidateId, sequence: frame.tracking.sequence, sessionId: frame.sessionId })
@@ -109,14 +119,14 @@ useInterval(() => { if (connected() && !busy() && !refreshing()) void refresh() 
       <button type="submit" :disabled="busy() || refreshing()" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded disabled:opacity-40">Connect</button>
       <p class="text-neutral-400 text-sm">Use the token configured in your Pi .env file (run <code class="font-mono text-emerald-200">./buddy x500:setup</code> to generate one automatically). It stays in this tab's memory. Need hardware checks? Open <a href="/setup" class="text-emerald-200 underline underline-offset-4" data-no-router>X500 + Pi 5 Setup</a>.</p>
     </form>
-    <p :if="error()" class="mt-5 p-3 text-sm border border-neutral-600 rounded" role="alert">{{ error() }}</p>
+    <p :if="error()" :class="`mt-5 p-3 text-sm border rounded ${connected() ? 'text-amber-200 border-amber-400/60 bg-neutral-900' : 'text-red-200 border-red-400 bg-neutral-900'}`" role="alert">{{ error() }}</p>
     <div :if="connected() && current()" class="grid gap-8 lg:grid-cols-[1.6fr_1fr] mt-8">
       <div class="min-w-0">
-        <div class="aspect-[4/3] overflow-hidden relative bg-[#1b1f1d] border border-neutral-700 rounded-lg" aria-label="Camera target selection">
+        <div role="region" class="aspect-[4/3] overflow-hidden relative bg-[#1b1f1d] border border-neutral-700 rounded-lg" aria-label="Camera target selection">
           <img :if="current()?.image" :src="current()?.image" width="640" height="480" alt="Live Pi AI Camera preview" class="absolute inset-0 object-contain h-full w-full">
           <p :if="!current()?.image" class="absolute left-4 right-4 top-4 text-neutral-400 text-sm">{{ current()?.source === 'replay' ? 'REPLAY / schematic detections, no camera image' : 'Waiting for fresh camera inference and preview' }}</p>
-          <button :for="candidate in current()?.tracking.candidates || []" :key="candidate.id" type="button" @click="select(candidate.id)" :disabled="busy()" :style="`left:${candidate.box.x * 100}%;top:${candidate.box.y * 100}%;width:${candidate.box.width * 100}%;height:${candidate.box.height * 100}%`" :aria-label="`Select person candidate ${candidate.id}`" class="absolute text-left bg-transparent border-2 border-emerald-200 focus-visible:outline-white">
-            <span class="absolute bottom-0 left-0 right-0 p-1 font-mono text-emerald-200 text-xs bg-neutral-950">Select person / {{ Math.round(candidate.confidence * 100) }}%</span>
+          <button :for="candidate in current()?.tracking.candidates || []" :key="candidate.id" type="button" @click="select(candidate.id)" :disabled="busy()" :aria-pressed="isLocked(candidate.id)" :style="`left:${candidate.box.x * 100}%;top:${candidate.box.y * 100}%;width:${candidate.box.width * 100}%;height:${candidate.box.height * 100}%`" :aria-label="`${isLocked(candidate.id) ? 'Locked person' : 'Select person'} candidate ${candidate.id}`" :class="`absolute text-left bg-transparent border-2 focus-visible:outline-white ${isLocked(candidate.id) ? 'border-amber-300' : 'border-emerald-200'}`">
+            <span :class="`absolute bottom-0 left-0 right-0 p-1 font-mono text-xs bg-neutral-950 ${isLocked(candidate.id) ? 'text-amber-200' : 'text-emerald-200'}`">{{ isLocked(candidate.id) ? 'LOCKED' : 'Select person' }} / {{ Math.round(candidate.confidence * 100) }}%</span>
           </button>
         </div>
         <p class="mt-3 text-neutral-400 text-xs">{{ current()?.source === 'imx500' ? 'IMX500 / SSD MobileNet / 640 x 480' : 'Camera replay / deterministic test source' }}</p>

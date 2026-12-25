@@ -201,7 +201,7 @@ export function createAckermannSteering() {
       let remaining = 0, carrot: [number, number] | null = null, from = here
       for (const point of path.pathM) {
         const leg = Math.hypot(point[0] - from[0], point[1] - from[1])
-        if (!carrot && remaining + leg >= k.lookaheadM) {
+        if (!carrot && leg > 1e-12 && remaining + leg >= k.lookaheadM) {
           const t = (k.lookaheadM - remaining) / leg
           carrot = [from[0] + (point[0] - from[0]) * t, from[1] + (point[1] - from[1]) * t]
         }

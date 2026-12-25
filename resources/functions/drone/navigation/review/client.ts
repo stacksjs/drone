@@ -19,6 +19,7 @@ export interface PatrolReviewDraft { sessionId: string, bootId: string, resets: 
 interface PatrolReviewClientOptions {
   request?: (path: string, init?: RequestInit) => Promise<Response>
   refreshMs?: number
+  requestTimeoutMs?: number
 }
 interface PendingWrite { path: string, body: string, requestId: string, label: string }
 
@@ -55,7 +56,9 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
   let view = empty, credential: string | null = null, owner: number | null = null, generation = 0
   let write: PendingWrite | null = null, reading: Promise<void> | null = null
   let poll: ReturnType<typeof setInterval> | undefined
+  let detachVisibility: (() => void) | null = null
   const pending = new Set<AbortController>()
+  const requestTimeoutMs = settings.requestTimeoutMs ?? 15000
 
   function publish(patch: Partial<PatrolReviewView>) {
     view = { ...view, ...patch }
@@ -65,6 +68,7 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
     generation++
     credential = null; owner = null; write = null; reading = null
     clearInterval(poll)
+    detachVisibility?.(); detachVisibility = null
     for (const request of pending) request.abort()
     pending.clear()
     publish({ ...empty, status: refused ? 'refused' : 'disconnected', error })
@@ -73,10 +77,13 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
     if (!credential) throw new Error('No current patrol connection')
     const controller = new AbortController()
     pending.add(controller)
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.any([controller.signal, AbortSignal.timeout(requestTimeoutMs)])
+      : controller.signal
     try {
       const headers: Record<string, string> = { Accept: 'application/json', Authorization: `Bearer ${credential}` }
       if (body !== undefined) headers['Content-Type'] = 'application/json'
-      const response = await transport(path, { method: body === undefined ? 'GET' : 'POST', headers, body, signal: controller.signal, cache: 'no-store', credentials: 'omit', redirect: 'error', mode: 'same-origin' })
+      const response = await transport(path, { method: body === undefined ? 'GET' : 'POST', headers, body, signal, cache: 'no-store', credentials: 'omit', redirect: 'error', mode: 'same-origin' })
       if (!response.ok) throw new PatrolWireFailure(response.status)
       return await response.json()
     }
@@ -123,7 +130,18 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
     if (!/^[a-z][a-z0-9-]{0,39}$/.test(key) || !token || token.length > 4096 || /\s/.test(token)) { publish({ error: 'Enter a valid schedule key and credential.' }); return false }
     credential = token
     publish({ status: 'connecting', scheduleKey: key, error: '' })
-    poll = setInterval(() => { if (!view.busy) void refresh() }, settings.refreshMs ?? 10000)
+    poll = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      if (!view.busy) void refresh()
+    }, settings.refreshMs ?? 10000)
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      const currentGen = generation
+      const onVisibility = () => {
+        if (currentGen === generation && document.visibilityState === 'visible' && !view.busy) void refresh()
+      }
+      document.addEventListener('visibilitychange', onVisibility)
+      detachVisibility = () => document.removeEventListener('visibilitychange', onVisibility)
+    }
     return true
   }
   async function submit(request: PendingWrite): Promise<boolean> {

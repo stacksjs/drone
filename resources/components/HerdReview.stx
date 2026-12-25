@@ -172,7 +172,10 @@ function prepare(event: Event) {
       </form>
       <a :if="download()" :href="download()" :download="registered() ? 'herd-marks.json' : 'herd-photo-marks.json'" data-herd-download class="inline-block mt-3 py-3 text-emerald-200 underline">Download marks</a>
       <button :if="!confirmClear()" type="button" @click="confirmClear.set(true)" class="block mt-4 py-3 underline">Clear review</button>
-      <button :if="confirmClear()" type="button" @click="reset()" class="block mt-4 py-3 text-amber-200 underline">Discard this count</button>
+      <div :if="confirmClear()" class="flex flex-wrap gap-4 items-center mt-4">
+        <button type="button" @click="reset()" class="py-3 text-amber-200 underline">Discard this count</button>
+        <button type="button" @click="confirmClear.set(false)" class="py-3 text-neutral-300 underline">Cancel</button>
+      </div>
     </div>
     <p :if="error() && !editing()" data-herd-error role="alert" class="mt-4 text-red-200">{{ error() }}</p>
   </section>

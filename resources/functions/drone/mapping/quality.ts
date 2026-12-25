@@ -4,6 +4,7 @@ import { exposureModel } from './exposure'
 import { surveyDatasetImageLimit, surveyRawByteLimit } from './capture-limits'
 import type { SurveyCapture, SurveyPoint, SurveyRun } from './types'
 import type { SensorVector } from '../sensors/types'
+import { validatePlainData } from '../shared/plain-data'
 import { geodeticToNed } from '../estimation/frames'
 import { rotateBodyToNed } from '../controls/physics'
 import type { SurveyModel } from './planner'
@@ -40,29 +41,18 @@ function near(a: number[], b: number[], tolerance = 1e-6) {
 }
 /** Walk before cloning or serialization. Reject cycles, unsupported values and oversized input. */
 function bounded(value: unknown) {
-  let nodes = 0, metadata = 0, raw = 0
-  const ancestors = new Set<object>()
-  function visit(v: unknown, depth: number): void {
-    if (++nodes > 800000 || depth > 24) fail('metadata resource bound')
-    if (typeof v === 'number') { if (!Number.isFinite(v)) fail('non-finite metadata'); metadata += 24 }
-    else if (typeof v === 'string') { if (v.length > 2000) fail('oversized text'); metadata += v.length * 3 + 2 }
-    else if (v === null || typeof v === 'boolean') metadata += 5
-    else if (v instanceof Uint8Array) { if (typeof SharedArrayBuffer !== 'undefined' && v.buffer instanceof SharedArrayBuffer) fail('shared mutable image memory'); if (v.length > surveyDatasetLimits.imageBytes) fail('image resource bound'); raw += v.length }
-    else if (Array.isArray(v) || record(v)) {
-      if (ancestors.has(v)) fail('cyclic metadata')
-      if (Array.isArray(v) && v.length > surveyDatasetLimits.traceRows) fail('array resource bound')
-      ancestors.add(v)
-      for (const key of Object.keys(v)) {
-        const descriptor = Object.getOwnPropertyDescriptor(v, key)!
-        if (!('value' in descriptor)) fail('accessor metadata is unsupported')
-        metadata += key.length + 4; visit(descriptor.value, depth + 1)
-      }
-      ancestors.delete(v)
-    }
-    else fail('unsupported metadata value')
-    if (metadata > surveyDatasetLimits.metadataBytes || raw > surveyDatasetLimits.rawBytes) fail('dataset resource bound')
-  }
-  visit(value, 0)
+  validatePlainData(value, {
+    maxNodes: 800000,
+    maxDepth: 24,
+    maxMetadataBytes: surveyDatasetLimits.metadataBytes,
+    maxRawBytes: surveyDatasetLimits.rawBytes,
+    maxStringLength: 2000,
+    maxArrayLength: surveyDatasetLimits.traceRows,
+    allowTypedArrays: 'uint8',
+    maxTypedArrayLength: () => surveyDatasetLimits.imageBytes,
+    countTypedArrayWireBytes: false,
+    onError: fail,
+  })
 }
 function unavailable(value: unknown) {
   fields(value, ['status', 'reason'])

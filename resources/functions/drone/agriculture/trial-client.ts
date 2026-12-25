@@ -1,3 +1,5 @@
+import { readBoundedUtf8File } from '../shared/browser-files'
+import { sha256HexWeb } from '../shared/digest-web'
 import { groupLimit, reportBytes, summarizeTrials } from './trial-summary'
 import type { TrialHeader, TrialStep } from './grower-trial'
 import { trialExercises, reviewTrial, trialHeader, trialStep } from './grower-trial'
@@ -10,17 +12,12 @@ export async function checkpointText(header: TrialHeader, steps: TrialStep[]) {
   const checked = reviewTrial({ ...session, steps, disposition: 'not-asked' })
   if (!checked.untouched.length) throw new TypeError('Use the final report')
   const data = { kind: checkpointKind, ...session, steps: checked.steps }
-  const bytes = new TextEncoder().encode(JSON.stringify(data))
-  const hash = await crypto.subtle.digest('SHA-256', bytes)
-  const sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+  const sha256 = await sha256HexWeb(JSON.stringify(data))
   return JSON.stringify({ ...data, sha256 }, null, 2) + '\n'
 }
 
 export async function restoreCheckpoint(header: TrialHeader, file: File): Promise<TrialStep[]> {
-  if (!file.size || file.size > 16384) throw new TypeError('Invalid checkpoint size')
-  const bytes = await file.arrayBuffer()
-  if (bytes.byteLength !== file.size) throw new TypeError('Incomplete checkpoint')
-  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  const text = await readBoundedUtf8File(file, 16384, () => { throw new TypeError('Invalid checkpoint size') })
   const saved = JSON.parse(text)
   // Rebuild from the newly confirmed header. Exact bytes also rule out
   // duplicate keys, extra metadata and final reports presented as drafts.
@@ -43,7 +40,8 @@ export async function startTrial(form: HTMLFormElement) {
 }
 
 export function clearTrialForms(event: Event) {
-  const section = (event.target as HTMLElement).closest('section')
+  if (!(event.target instanceof Element)) return
+  const section = event.target.closest('section')
   for (const form of Array.from(section?.querySelectorAll('form') ?? [])) form.reset()
 }
 

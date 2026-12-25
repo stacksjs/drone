@@ -9,13 +9,16 @@ export const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).
 export function safePath(path: string) {
   if (typeof path !== 'string' || path.length > 256 || !path.split('/').every(part => /^[a-z0-9][a-z0-9._-]{0,179}$/i.test(part) && part !== '.' && part !== '..')) throw new TypeError('Unsafe offline repository path')
 }
-export function regularFile(path: string, limit: number): Buffer {
+export function regularFile(path: string, limit: number, options?: { ownerOnly?: boolean, ownerError?: string }): Buffer {
   const before = lstatSync(path)
   if (!before.isFile() || before.isSymbolicLink() || before.size < 1 || before.size > limit) throw new Error('Expected a nonempty bounded regular file')
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_NOCTTY)
   try {
     const stat = fstatSync(fd)
     if (!stat.isFile() || stat.size < 1 || stat.size > limit || stat.dev !== before.dev || stat.ino !== before.ino) throw new Error('Expected the same bounded regular file')
+    if (options?.ownerOnly && (typeof process.getuid !== 'function' || stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0)) {
+      throw new Error(options.ownerError ?? 'Private file must be owned and readable only by its owner')
+    }
     const bytes = Buffer.alloc(stat.size + 1)
     let offset = 0
     while (offset < bytes.length) {

@@ -1,4 +1,5 @@
 import type { SensorVector } from '../sensors/types'
+import { wrapAngleRad } from '../internal/math'
 import type { JerkLimitedMove } from '../controls/trajectory'
 import { planJerkLimitedMove } from '../controls/trajectory'
 
@@ -87,7 +88,7 @@ function pointing(position: SensorVector, poi: SensorVector) {
   return { yaw: Math.atan2(d[1], d[0]), pitch: Math.atan2(-d[2], Math.hypot(d[0], d[1])), range: Math.hypot(...d) }
 }
 
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+const wrap = wrapAngleRad
 
 export function planCameraPath(shape: CameraPathShape, poiM: SensorVector, limits: CameraPathLimits): CameraPathPlan {
   const valid = shape && (shape.kind === 'dolly'

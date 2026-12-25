@@ -75,11 +75,29 @@ export function validateTerrainRequest(input: unknown): TerrainCheckRequest {
   return structuredClone(r)
 }
 
+/** Flatten a row-major elevation grid once into a Float64Array (`null` -> `NaN`). */
+function flattenGrid(grid: Grid): Float64Array {
+  const out = new Float64Array(grid.width * grid.height)
+  let offset = 0
+  for (let r = 0; r < grid.height; r++) {
+    const row = grid.rows[r]!
+    for (let c = 0; c < grid.width; c++) {
+      const z = row[c]
+      out[offset++] = z === null || z === undefined ? Number.NaN : z
+    }
+  }
+  return out
+}
+
 /** Highest (or lowest) value in the square of `radius` cells around each cell. Missing cells and edges give NaN. */
-function windowed(grid: Grid, radius: number, highest: boolean): Float64Array {
-  const { width, height } = grid, size = 2 * radius + 1, sign = highest ? 1 : -1
+function windowed(exact: Float64Array, width: number, height: number, radius: number, highest: boolean): Float64Array {
+  const size = 2 * radius + 1, sign = highest ? 1 : -1
   // Missing cells rank above everything, so one inside the window always surfaces.
-  const values = Float64Array.from(grid.rows.flat(), z => z === null ? Infinity : sign * z)
+  const values = new Float64Array(exact.length)
+  for (let i = 0; i < exact.length; i++) {
+    const z = exact[i]!
+    values[i] = Number.isNaN(z) ? Infinity : sign * z
+  }
   function pass(count: number, length: number, at: (line: number, i: number) => number) {
     const out = new Float64Array(values.length).fill(Infinity), queue = new Int32Array(length)
     for (let line = 0; line < count; line++) {
@@ -161,8 +179,11 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
     return { eastM, northM, heightM: g.ellipsoidHeightM - config.origin.ellipsoidHeightM + homeDownM }
   }
   const camera = createCalibratedCamera(config.calibration, config.heldOut), lensM = camera.originBodyM[2], plannedDepthM = config.altitudeAglM - lensM
-  const nearby = windowed(grid, cells(request.horizontalM), true), exact = Float64Array.from(grid.rows.flat(), z => z ?? Number.NaN)
-  const imaged = cells(plan.footprintM.across * Math.SQRT1_2 + Math.hypot(camera.originBodyM[0], camera.originBodyM[1])), highest = windowed(grid, imaged, true), lowest = windowed(grid, imaged, false)
+  const exact = flattenGrid(grid)
+  const nearby = windowed(exact, grid.width, grid.height, cells(request.horizontalM), true)
+  const imaged = cells(plan.footprintM.across * Math.SQRT1_2 + Math.hypot(camera.originBodyM[0], camera.originBodyM[1]))
+  const highest = windowed(exact, grid.width, grid.height, imaged, true)
+  const lowest = windowed(exact, grid.width, grid.height, imaged, false)
 
   const home = place([0, 0, homeDownM]), homeZ = look(exact, home.eastM, home.northM), besideHome = look(nearby, home.eastM, home.northM), reliefM = besideHome - homeZ
   const requiredClearanceM = request.clearanceM + request.verticalM, legs: TerrainLeg[] = []

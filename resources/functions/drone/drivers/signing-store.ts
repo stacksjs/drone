@@ -50,9 +50,7 @@ function admitKey(key: Uint8Array) {
 
 /** Reads a 32-byte key saved as raw bytes or 64 hexadecimal digits in a private file. */
 export function readSigningKey(path: string) {
-  const { mode, uid } = lstatSync(path)
-  if (uid !== process.getuid?.() || (mode & 0o077) !== 0) throw new Error('The signing key file must be private to its owner')
-  const bytes = regularFile(path, 66)
+  const bytes = regularFile(path, 66, { ownerOnly: true, ownerError: 'The signing key file must be private to its owner' })
   if (bytes.length === 32) return admitKey(bytes)
   const text = bytes.toString('latin1').trim()
   if (!/^[a-f0-9]{64}$/i.test(text)) throw new Error('A signing key file holds 32 bytes or 64 hexadecimal digits')

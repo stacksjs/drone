@@ -4,7 +4,7 @@ import type { PurgeRow, PurgeScopeRow, PurgeItemRow } from './internal'
 import type { PurgeProgress, PurgeOutcome } from './types'
 import { randomUUID } from 'node:crypto'
 import { lstatSync } from 'node:fs'
-import { asRow, asRows, lockRow, mutationCount, resolvedDatabaseDriver } from '@stacksjs/database/runtime'
+import { asRow, asRows, lockRow, mutationCount, resolvedDatabaseDriver, writeTransaction } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { PublicSafetyAccessError } from '../access/errors'
 import { maximumVersion } from '../access/mutations'
@@ -55,7 +55,7 @@ async function recordStep(tx: TransactionHandle, context: Context, step: 'arm' |
   await appendPurgeEvent(tx, next.row, next.incident, context.scope, systemPurgeActor, step, delta)
 }
 async function blockUnit(id: number, outcome: PurgeOutcome, phase: 'build' | 'db' | 'fs' | 'minimize' | 'retire'): Promise<void> {
-  await transaction(async tx => {
+  await writeTransaction(async tx => {
     const context = await current(tx, id)
     if (context.row.state === 'complete' || context.row.completed_at_iso !== null) return
     requirePurgeEnabled()
@@ -121,7 +121,7 @@ async function noPreparation(tx: TransactionHandle, context: Context, item: Purg
   await recordStep(tx, context, 'result', delta)
 }
 async function fileUnit(id: number, remainingBytes: number): Promise<{ progressed: boolean, chargedBytes: number, budgetBlocked: boolean }> {
-  const staged = await transaction(async tx => {
+  const staged = await writeTransaction(async tx => {
     const context = await current(tx, id)
     let item: PurgeItemRow | undefined
     for (const kind of ['file', 'directory', 'artifact']) {
@@ -156,7 +156,7 @@ async function fileUnit(id: number, remainingBytes: number): Promise<{ progresse
   const registeredNames = staged.registeredNames
   if (item.state === 'planned') {
     const arm = observePurgeFile(item, registeredNames)
-    await transaction(async tx => {
+    await writeTransaction(async tx => {
       const context = await current(tx, id), lockedItem = asRow<PurgeItemRow>(await lockRow(tx, purgeTables.item, { id: item.id })) ?? purgeConflict()
       requirePurgeEnabled()
       if (lockedItem.version !== item.version || lockedItem.generation !== item.generation || lockedItem.state !== 'planned') purgeConflict()
@@ -166,7 +166,7 @@ async function fileUnit(id: number, remainingBytes: number): Promise<{ progresse
     }, { retries: 0 })
     // Real arm COMMIT has resolved before the captured execution transaction can perform an effect.
   }
-  await transaction(async tx => {
+  await writeTransaction(async tx => {
     const context = await current(tx, id), lockedItem = asRow<PurgeItemRow>(await lockRow(tx, purgeTables.item, { id: item.id })) ?? purgeConflict()
     if (lockedItem.version !== item.version || lockedItem.generation !== item.generation || lockedItem.arm_json !== item.arm_json || lockedItem.state !== 'armed') purgeConflict()
     if (lockedItem.version > maximumVersion - 2 || lockedItem.generation > maximumVersion - 2 || context.row.version >= maximumVersion || context.row.generation >= maximumVersion || context.incident.version >= maximumVersion) throw new PurgeFileBlocked('capacity-exceeded')
@@ -248,20 +248,20 @@ export async function runPublicSafetyPurgeBatch(options: BatchOptions = {}): Pro
     let phase: 'build' | 'db' | 'fs' | 'minimize' | 'retire' = 'build'
     try {
       const context = await transaction(tx => current(tx, selected.id), { retries: 0 })
-      if (context.row.build_digest === null && context.row.sealed_totals_json === '{}') await transaction(async tx => { const value = await current(tx, selected.id); await buildPurgePage(tx, value.row, value.incident, value.scope) }, { retries: 0 })
-      else if (context.row.state === 'complete') { phase = 'retire'; if (!context.row.receipt_retain_until_iso || Date.parse(context.row.receipt_retain_until_iso) > Date.now()) break; await transaction(async tx => retireMetadata(tx, await current(tx, selected.id), maxRows), { retries: 0 }); units++; break }
-      else if (context.row.sealed_totals_json !== '{}') { phase = 'minimize'; await transaction(async tx => minimize(tx, await current(tx, selected.id), maxRows), { retries: 0 }) }
+      if (context.row.build_digest === null && context.row.sealed_totals_json === '{}') await writeTransaction(async tx => { const value = await current(tx, selected.id); await buildPurgePage(tx, value.row, value.incident, value.scope) }, { retries: 0 })
+      else if (context.row.state === 'complete') { phase = 'retire'; if (!context.row.receipt_retain_until_iso || Date.parse(context.row.receipt_retain_until_iso) > Date.now()) break; await writeTransaction(async tx => retireMetadata(tx, await current(tx, selected.id), maxRows), { retries: 0 }); units++; break }
+      else if (context.row.sealed_totals_json !== '{}') { phase = 'minimize'; await writeTransaction(async tx => minimize(tx, await current(tx, selected.id), maxRows), { retries: 0 }) }
       else {
         phase = 'db'
-        const removed = context.row.db_state !== 'blocked' && await transaction(async tx => dbUnit(tx, await current(tx, selected.id), maxRows), { retries: 0 })
+        const removed = context.row.db_state !== 'blocked' && await writeTransaction(async tx => dbUnit(tx, await current(tx, selected.id), maxRows), { retries: 0 })
         if (!removed) {
           phase = 'fs'
           const file = await fileUnit(selected.id, maxBytes - reservedBytes)
           if (file.budgetBlocked) break
           reservedBytes += file.chargedBytes
           if (!file.progressed) {
-            if (context.row.db_state !== 'complete') { if (context.row.fs_state !== 'complete') { await transaction(async tx => markFilesystemComplete(tx, await current(tx, selected.id)), { retries: 0 }); units++ }; break }
-            phase = 'minimize'; await transaction(async tx => minimize(tx, await current(tx, selected.id), maxRows), { retries: 0 })
+            if (context.row.db_state !== 'complete') { if (context.row.fs_state !== 'complete') { await writeTransaction(async tx => markFilesystemComplete(tx, await current(tx, selected.id)), { retries: 0 }); units++ }; break }
+            phase = 'minimize'; await writeTransaction(async tx => minimize(tx, await current(tx, selected.id), maxRows), { retries: 0 })
           }
         }
       }

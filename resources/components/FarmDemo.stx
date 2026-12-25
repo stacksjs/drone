@@ -818,7 +818,7 @@ useInterval(() => {
       <section class="p-6 bg-white rounded-xl">
         <p class="font-mono text-xs">SIMULATED CHARGE &nbsp; / &nbsp; {{ step() === 500 ? 'AFTER LANDING' : sample()[3] }}</p>
         <strong id="battery" class="block mt-2 text-5xl">{{ sample()[2] }}%</strong>
-        <div class="relative my-4 h-3 bg-stone-200 rounded-full"><div :style="'width:' + sample()[2] + '%'" class="h-3 bg-emerald-700 rounded-full"></div><div class="absolute left-[30%] top-0 h-3 w-1 bg-orange-400"></div></div>
+        <div role="progressbar" aria-label="Simulated battery charge" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="sample()[2]" class="relative my-4 h-3 bg-stone-200 rounded-full"><div :style="'width:' + sample()[2] + '%'" class="h-3 bg-emerald-700 rounded-full"></div><div class="absolute left-[30%] top-0 h-3 w-1 bg-orange-400"></div></div>
         <p class="text-sm text-stone-600">30% reserve · Minimum {{ recording().minimum + '%' }} on this flight</p>
         <h2 class="mt-7 font-semibold text-2xl">{{ recording().supported + ' of ' + recording().planned + ' metres' }}</h2>
         <p class="mt-2 leading-relaxed">{{ flight() === 0 ? 'The orange box marks a gap 34 to 35 metres along lane 5. The recorded positions fell more than one metre west of the line. Inspect this section again.' : 'All eight perpendicular passes had recorded positions within tolerance for every metre. The first flight covered the other 16 lanes.' }}</p>

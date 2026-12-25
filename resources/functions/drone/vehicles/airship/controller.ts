@@ -1,10 +1,12 @@
 import type { SensorVector } from '../../sensors/types'
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
-import { airshipModel } from './plant'
+import { wrapAngleRad } from '../../internal/math'
+import { airshipHeliumMassKg, airshipModel, isaAtmosphere } from './plant'
+import { createVehicleControllerClock } from '../clock'
 import { airshipEnvelopeLimits, qualifyAirshipMeasurement } from './sensors'
 
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+const wrap = wrapAngleRad
 
 /** Declared gains and bounds. The vehicle is pendulum stable in roll and pitch, so only yaw is actively controlled. */
 export const airshipControl = Object.freeze({
@@ -34,21 +36,26 @@ export const airshipControl = Object.freeze({
 })
 
 export function createAirshipController(): VehicleController {
-  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, now = -Infinity, latched = ''
+  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, latched = ''
+  const clock = createVehicleControllerClock(60)
   // Adaptive heaviness: the upward force the vehicle currently needs, learned from vertical velocity error.
   let heavinessN = 0, holdYaw: number | null = null
   const windMps: [number, number] = [0, 0]
-  const mass = airshipModel.structureMassKg + 1.2445, displaced = 8.98
+  const mass = airshipModel.structureMassKg + airshipHeliumMassKg
+  const displaced = isaAtmosphere(airshipModel.originEllipsoidHeightM).densityKgM3 * airshipModel.envelopeVolumeM3
   const surgeMass = mass + airshipModel.addedMassCoefficients[0] * displaced, heaveMass = mass + airshipModel.addedMassCoefficients[1] * displaced
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput {
     return { kind: 'simulated-vehicle-control', vehicle: 'airship', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true }
   }
   return { step(c) {
     const neutral = [0, 0, 0, 0]
-    if (!Number.isFinite(c.nowMs) || c.nowMs < now || (now !== -Infinity && c.nowMs - now > 60)) latched ||= 'airship-control-clock-gap'
-    const dt = now === -Infinity ? 0.02 : Math.max(0.001, (c.nowMs - now) / 1000)
-    now = c.nowMs
-    if (!c.enabled) return result(c, neutral, latched || 'airship-authority-inhibited', true)
+    const tick = clock.step(c.nowMs, c.enabled)
+    if (!tick.ok) latched ||= 'airship-control-clock-gap'
+    const dt = tick.dtS
+    if (!c.enabled) {
+      heavinessN = 0; holdYaw = null; windMps[0] = 0; windMps[1] = 0
+      return result(c, neutral, latched || 'airship-authority-inhibited', true)
+    }
     if (latched) return result(c, neutral, latched, true)
     if (!c.mission.targetM || !['running', 'paused'].includes(c.mission.state)) return result(c, neutral, 'airship-no-active-target', true)
     try {

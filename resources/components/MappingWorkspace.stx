@@ -17,9 +17,15 @@ const rows = derived(() => recording()?.path.slice(0, (validIndex() ? rowIndex()
 const current = derived(() => rows().at(-1) ?? null)
 const captures = derived(() => recording()?.captures.filter(capture => capture.acknowledgedAtMs <= (current()?.atMs ?? -1)) ?? [])
 const latestCapture = derived(() => captures().at(-1) ?? null)
+let cachedPhotoId = '', cachedPhotoUri = ''
 const photo = derived(() => {
   const frame = latestCapture()
-  return frame ? rasterPreviewDataUri(frame.width, frame.height, frame.rgba) : ''
+  if (!frame) { cachedPhotoId = ''; cachedPhotoUri = ''; return '' }
+  if (frame.id !== cachedPhotoId) {
+    cachedPhotoId = frame.id
+    cachedPhotoUri = rasterPreviewDataUri(frame.width, frame.height, frame.rgba)
+  }
+  return cachedPhotoUri
 })
 const quality = derived(() => { const run = recording(); return run ? surveyQuality(run) : null })
 const atEnd = derived(() => !!recording() && validIndex() && rowIndex() === recording()!.path.length - 1)
@@ -59,7 +65,7 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
 </script>
 <template>
   <section aria-labelledby="mapping-title" :aria-busy="busy()">
-    <h1 id="mapping-title" class="font-semibold text-3xl tracking-tight">Aerial survey collection</h1>
+    <h2 id="mapping-title" class="font-semibold text-2xl tracking-tight">Aerial survey collection</h2>
     <p class="mt-3 max-w-3xl leading-relaxed text-neutral-400">Inspect clipped survey lanes, exposure records and estimated camera footprints on the owned mission runtime.</p>
     <p class="mt-3 text-emerald-200 text-sm">Synthetic collection only. Reconstruction has not been performed. Physical outputs remain inhibited.</p>
     <div class="flex flex-wrap gap-4 items-end mt-8">

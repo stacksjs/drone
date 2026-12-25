@@ -20,9 +20,17 @@ class Rejection extends Error {
 function reject(kind: Rejection['kind'] = 'input'): never { throw new Rejection(kind) }
 const finite = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 const integer = (value: unknown, min: number, max: number): value is number => Number.isSafeInteger(value) && finite(value, min, max)
-function closed(input: unknown, keys: string[]): Record<string, unknown> {
-  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.getPrototypeOf(input) !== Object.prototype || Object.keys(input).length !== keys.length || keys.some(key => !Object.hasOwn(input, key))) return reject()
-  return input as Record<string, unknown>
+function closed(input: unknown, keys: readonly string[]): Record<string, unknown> {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.getPrototypeOf(input) !== Object.prototype) return reject()
+  const own = Reflect.ownKeys(input), descriptors = Object.getOwnPropertyDescriptors(input)
+  if (own.length !== keys.length || own.some(key => typeof key !== 'string' || !keys.includes(key))) return reject()
+  const result: Record<string, unknown> = {}
+  for (const key of keys) {
+    const descriptor = descriptors[key]
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) return reject()
+    result[key] = descriptor.value
+  }
+  return result
 }
 function declaration(text: string): LasGridDeclaration {
   if (typeof text !== 'string') return reject()

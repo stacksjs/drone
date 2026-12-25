@@ -7,6 +7,7 @@ import { nedToGeodetic } from '../estimation/frames'
 import { validateSurveyDataset } from '../mapping/quality'
 import { compileSurveyMission } from '../mapping/runtime'
 import { routeModels } from '../mapping/planner'
+import { validatePlainData } from '../shared/plain-data'
 import { volumeInsideRing } from '../volumes/geometry'
 import { createAgriculturePlan } from './planner'
 import { calibrateAgricultureImage } from './radiometry'
@@ -31,81 +32,23 @@ function same(a: unknown, b: unknown): boolean {
   const keys = Object.keys(a)
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]))
 }
-function quotedBytes(value: string) {
-  let bytes = 2
-  for (let i = 0; i < value.length; i++) {
-    const c = value.charCodeAt(i)
-    if (c === 34 || c === 92 || [8, 9, 10, 12, 13].includes(c)) bytes += 2
-    else if (c < 32) bytes += 6
-    else if (c < 128) bytes++
-    else if (c < 2048) bytes += 2
-    else if (c >= 0xD800 && c <= 0xDBFF && value.charCodeAt(i + 1) >= 0xDC00 && value.charCodeAt(i + 1) <= 0xDFFF) { bytes += 4; i++ }
-    else if (c >= 0xD800 && c <= 0xDFFF) bytes += 6
-    else bytes += 3
-  }
-  return bytes
-}
-const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
-const typedLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'length')!.get!
-const typedBuffer = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'buffer')!.get!
-const typedByteLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'byteLength')!.get!
 /** Bound wire bytes, ordinary metadata and image storage before getters, copying or numeric-array materialization. */
 function bounded(input: unknown, parsed = false) {
-  let nodes = 0, wire = 0, metadata = 0, raw = 0
-  const ancestors = new Set<object>()
-  if (parsed) {
-    for (const _key in Array.prototype) fail('inherited recording fields')
-  }
-  function add(n: number, raster: boolean) {
-    wire += n
-    if (!raster) metadata += n
-    if (wire > agricultureEvidenceLimits.recordingBytes || metadata > agricultureEvidenceLimits.metadataBytes) fail('recording or metadata resource bound')
-  }
-  function visit(v: unknown, depth: number, raster = false): void {
-    if (++nodes > 8 * 1024 * 1024 || depth > 32) fail('recording structure resource bound')
-    if (v === null) add(4, raster)
-    else if (typeof v === 'boolean') add(v ? 4 : 5, raster)
-    else if (typeof v === 'number') { if (!Number.isFinite(v)) fail('non-finite number'); add(String(v).length, raster) }
-    else if (typeof v === 'string') { if (v.length > 4096) fail('oversized text'); add(quotedBytes(v), raster) }
-    else if (v instanceof Uint8Array || v instanceof Uint16Array) {
-      for (const key of ['length', 'buffer', 'byteLength', 'byteOffset']) if (Object.getOwnPropertyDescriptor(v, key)) fail('shadowed raster accessors')
-      const length = typedLength.call(v) as number
-      if (typeof SharedArrayBuffer !== 'undefined' && typedBuffer.call(v) instanceof SharedArrayBuffer) fail('shared image memory')
-      if (length > agricultureEvidenceLimits.pixels * (v instanceof Uint8Array ? 4 : 1)) fail('raster resource bound')
-      raw += typedByteLength.call(v) as number
-      if (raw > agricultureEvidenceLimits.rawBytes) fail('raw image resource bound')
-      add(2, true)
-      for (let i = 0; i < length; i++) add((i ? 1 : 0) + String(v[i]).length, true)
-    }
-    else if (Array.isArray(v) || record(v)) {
-      if (ancestors.has(v)) fail('cyclic recording')
-      const array = Array.isArray(v)
-      if (array && v.length > agricultureEvidenceLimits.pixels * 4) fail('array resource bound')
-      if (array && raster) { raw += v.length * 2; if (raw > agricultureEvidenceLimits.rawBytes) fail('raw image resource bound') }
-      // JSON.parse creates dense arrays with own data elements. Walk by
-      // index so a camera plane needs no per-pixel descriptor or key list.
-      if (parsed && array) {
-        add(2 + Math.max(0, v.length - 1), raster)
-        for (let i = 0; i < v.length; i++) visit(v[i], depth + 1, raster)
-        return
-      }
-      ancestors.add(v); add(2, raster)
-      let count = 0
-      for (const key in v) {
-        if (!Object.hasOwn(v, key)) fail('inherited recording fields')
-        const descriptor = Object.getOwnPropertyDescriptor(v, key)!
-        if (!('value' in descriptor)) fail('accessor recording fields')
-        if (array && key !== String(count)) fail('sparse or extended numeric array')
-        if (++count > 262144) fail('object resource bound')
-        add((count > 1 ? 1 : 0) + (array ? 0 : quotedBytes(key) + 1), raster)
-        visit(descriptor.value, depth + 1, raster || key === 'rgba' || key === 'counts')
-      }
-      if (array && count !== v.length) fail('sparse numeric array')
-      ancestors.delete(v)
-    }
-    else fail('unsupported recording value')
-  }
-  visit(input, 0)
+  validatePlainData(input, {
+    maxNodes: 8 * 1024 * 1024,
+    maxDepth: 32,
+    maxWireBytes: agricultureEvidenceLimits.recordingBytes,
+    maxMetadataBytes: agricultureEvidenceLimits.metadataBytes,
+    maxRawBytes: agricultureEvidenceLimits.rawBytes,
+    maxStringLength: 4096,
+    maxArrayLength: agricultureEvidenceLimits.pixels * 4,
+    maxObjectKeys: 262144,
+    allowTypedArrays: 'uint8-uint16',
+    maxTypedArrayLength: v => agricultureEvidenceLimits.pixels * (v instanceof Uint8Array ? 4 : 1),
+    isRasterKey: key => key === 'rgba' || key === 'counts',
+    parsed,
+    onError: fail,
+  })
 }
 function samples(input: unknown, length: number, bits: 8 | 16): Uint8Array | Uint16Array {
   if (!(Array.isArray(input) || (bits === 8 ? input instanceof Uint8Array : input instanceof Uint16Array)) || (input as { length: number }).length !== length || length > agricultureEvidenceLimits.pixels * (bits === 8 ? 4 : 1)) fail('invalid image storage')

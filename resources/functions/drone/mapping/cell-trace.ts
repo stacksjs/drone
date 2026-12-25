@@ -2,6 +2,7 @@ import { realpath } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { pestHash } from '../agriculture/pests'
+import { csvRow } from '../shared/csv'
 import { traceRgbCell } from './registered-rgb'
 
 export async function writeCellTrace(maps: string, digest: string, sample: string, destination: string) {
@@ -23,7 +24,7 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
       if (state === 'missing') missing++
       if (state === 'repeated') repeated++
       if (state === 'clipped') clipped++
-      csv.push([visitId, column, row, views, state, withheld, photo?.captureId, photo?.x, photo?.y, ...(rgb ?? ['', '', ''])].join(','))
+      csv.push(csvRow([visitId, column, row, views, state, withheld, photo?.captureId, photo?.x, photo?.y, ...(rgb ?? ['', '', ''])]))
       const fill = rgb ? 'rgb(' + rgb.join(',') + ')' : '#dddcd7'
       const address = photo ? ' · ' + photo.captureId + ' (' + photo.x + ', ' + photo.y + ')' : ''
       const title = 'Map (' + column + ', ' + row + ') · ' + state + address

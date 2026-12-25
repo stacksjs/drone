@@ -21,7 +21,7 @@ This is the `stacksjs/drone` Stacks application. Read `README.md` for implemente
 - Dependency fixes and upgrades: read `docs/dependency-source-releases.md`.
   Fix the owning source and consume its qualified release; dependency patches are prohibited.
 - No em-dash or separator en-dash in newly authored visible copy.
-- Before finishing run `./buddy lint`, `./buddy typecheck`, `./buddy test` and relevant browser scenarios.
+- Before finishing run `./buddy lint`, `./buddy lint --stx`, `./buddy typecheck`, `bun run typecheck:runtime`, `bun run typecheck:views`, `./buddy test` and relevant browser scenarios.
 - Test behavioral seams: decision input/output, controller lifecycle, real local UDP and protocol fixtures.
   Do not claim physical or SITL flight validation from unit tests.
 

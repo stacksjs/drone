@@ -4,6 +4,7 @@
     "rootDir": ".."
   },
   "include": [
+    "./setup.ts",
     "./unit/*.test.ts",
     "./integration/**/*.ts",
     "./helpers/**/*.ts",

@@ -45,9 +45,10 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
   const oldest = () => history[head]!
   const newestEntry = () => history[history.length - 1]!
 
-  function apply(measurement: Measurement): InertialUpdateResult {
-    if (measurement.kind === 'gnss') return ekf.correctGnss(measurement.sample)
-    return measurement.kind === 'heading' ? ekf.correctHeading(measurement.sample) : ekf.correctVisualVelocity(measurement.sample)
+  function apply(measurement: Measurement, replay: boolean): InertialUpdateResult {
+    const opts = replay ? { replay: true } : undefined
+    if (measurement.kind === 'gnss') return ekf.correctGnss(measurement.sample, opts)
+    return measurement.kind === 'heading' ? ekf.correctHeading(measurement.sample, opts) : ekf.correctVisualVelocity(measurement.sample, opts)
   }
 
   function imu(sample: InertialImuSample) {
@@ -84,28 +85,32 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
     if (index === head && first.imu !== null && measurement.capturedAtUs < first.atUs) return reject('older-than-history', delayUs)
     const entry = history[index]!
     const beforeState = ekf.state()
-    // Rewind, fuse everything at this epoch in capture order, then replay the newer samples.
+    // Rewind, fuse everything at this epoch in capture order, then stage replay of newer samples atomically.
     ekf.restore(entry.predicted)
-    entry.measurements.push(measurement)
-    entry.measurements.sort((a, b) => a.capturedAtUs - b.capturedAtUs || a.sequence - b.sequence)
+    const stagedMeasurements = [...entry.measurements, measurement].sort((a, b) => a.capturedAtUs - b.capturedAtUs || a.sequence - b.sequence)
     let own: InertialUpdateResult | null = null, replayRejected = 0
-    for (const earlier of entry.measurements) {
-      const result = apply(earlier)
+    for (const earlier of stagedMeasurements) {
+      const result = apply(earlier, earlier !== measurement)
       if (earlier === measurement) own = result
       else if (!result.accepted) replayRejected++
     }
     if (!own!.accepted) {
-      entry.measurements.splice(entry.measurements.indexOf(measurement), 1)
       ekf.restore(beforeState)
       return { ...own!, epochUs: entry.atUs, delayUs, replayedSamples: 0, replayRejected: 0 }
     }
+    const stagedPredicted: InertialEkfState[] = []
     for (let i = index + 1; i < history.length; i++) {
       const later = history[i]!
-      const predicted = ekf.predict(later.imu!)
-      if (!predicted.accepted) { invalid = true; return reject('filter-invalid', delayUs) }
-      later.predicted = ekf.state()
-      for (const replay of later.measurements) if (!apply(replay).accepted) replayRejected++
+      const predicted = ekf.predict(later.imu!, { replay: true })
+      if (!predicted.accepted) {
+        ekf.restore(beforeState)
+        return reject('filter-invalid', delayUs)
+      }
+      stagedPredicted.push(ekf.state())
+      for (const replay of later.measurements) if (!apply(replay, true).accepted) replayRejected++
     }
+    entry.measurements = stagedMeasurements
+    for (let i = 0; i < stagedPredicted.length; i++) history[index + 1 + i]!.predicted = stagedPredicted[i]!
     const replayedSamples = history.length - 1 - index
     replayedTotal += replayedSamples
     return { ...own!, epochUs: entry.atUs, delayUs, replayedSamples, replayRejected }

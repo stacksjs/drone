@@ -28,7 +28,10 @@ export interface SerialTelemetryReader {
 
 function terminalSettings(fd: number, args: string[]): string {
   const settings = spawnSync('/usr/bin/stty', args, { stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 1000, killSignal: 'SIGKILL', maxBuffer: 4096 })
-  if (settings.error || settings.status !== 0) throw new Error('Serial port settings unavailable', { cause: settings.error })
+  if (settings.error || settings.status !== 0) {
+    const detail = (settings.stderr ?? '').trim()
+    throw new Error(detail ? `Serial port settings unavailable: ${detail}` : 'Serial port settings unavailable', { cause: settings.error })
+  }
   return settings.stdout.trim()
 }
 

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test } from 'bun:test'
@@ -524,4 +524,99 @@ test('runX500BenchSnapshot and runX500CameraTest verify replay pipelines cleanly
   finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('Chunk 4 X500 hardening: dual-CDC-ACM grouping, env comments/symlinks, readiness redaction, udev ModemManager, and RC PX4 versions', () => {
+  // 1. Dual-CDC-ACM ArduPilot ChibiOS controller on one USB device is grouped as one controller (not ambiguous).
+  const dual = discoverSerialControllers({
+    platform: 'linux',
+    listTtys: () => ['ttyACM0', 'ttyACM1'],
+    realpath: p => p.includes('ttyACM0') ? '/sys/devices/usb1/1-1/1-1:1.0' : '/sys/devices/usb1/1-1/1-1:1.2',
+    readSysfsText: (p) => {
+      if (p === '/sys/devices/usb1/1-1/1-1:1.0/bInterfaceNumber') return '00'
+      if (p === '/sys/devices/usb1/1-1/1-1:1.2/bInterfaceNumber') return '02'
+      if (p === '/sys/devices/usb1/1-1/idVendor') return '1209'
+      if (p === '/sys/devices/usb1/1-1/idProduct') return '5740'
+      if (p === '/sys/devices/usb1/1-1/serial') return '0'
+      return null
+    },
+    listSymlinks: () => [],
+    isReadable: () => true,
+    isModemManagerActive: () => false,
+    isDialoutMember: () => true,
+  })
+  expect(dual.ambiguous).toBe(false)
+  expect(dual.duplicateSerialZero).toBe(false)
+  expect(dual.controllers.length).toBe(1)
+  expect(dual.uniqueController?.ttyName).toBe('ttyACM0')
+
+  // 2. .env strips inline # comments, handles export prefix, and refuses symlinks.
+  const dir = mkdtempSync(join(tmpdir(), 'drone-x500-env-hardening-'))
+  try {
+    writeFileSync(join(dir, '.env'), 'export APP_KEY=base64:1234567890abcdef\nDRONE_CAMERA_TOKEN=short # replace with 32+ char token\n')
+    const inspected = inspectDroneEnv(dir)
+    expect(inspected.hasAppKey).toBe(true)
+    expect(inspected.cameraTokenLength).toBe(5)
+    expect(inspected.cameraTokenValid).toBe(false)
+
+    const linkDir = mkdtempSync(join(tmpdir(), 'drone-x500-symlink-'))
+    try {
+      symlinkSync(join(dir, '.env'), join(linkDir, '.env'))
+      expect(() => inspectDroneEnv(linkDir)).toThrow('symlink')
+      expect(() => bootstrapDroneEnv({ rootDir: linkDir })).toThrow('symlink')
+    }
+    finally {
+      rmSync(linkDir, { recursive: true, force: true })
+    }
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+
+  // 3. publicX500Readiness scrubs /dev/serial/by-id serials, hostnames, paths, and exact token length.
+  const doctorWithLeaks = runX500Doctor({
+    probes: {
+      platform: 'linux',
+      arch: 'arm64',
+      kernel: '6.12.0',
+      bunVersion: '1.4.4',
+      uid: 1000,
+      hostname: 'secret-pi5-host',
+      readText: p => p === '/proc/device-tree/model' ? 'Raspberry Pi 5 Model B Rev 1.0'
+        : p === '/etc/udev/rules.d/99-drone-pixhawk.rules' ? 'SUBSYSTEM=="tty", ATTRS{idVendor}=="3185", ENV{ID_MM_DEVICE_IGNORE}="1"' : null,
+      readBytes: () => null,
+      fileExists: () => false,
+      runCommand: () => ({ ok: true, stdout: 'libcamera notice\nok\n', stderr: '' }),
+      envInspection: () => ({ envPath: '/home/pi/.env', exists: true, hasAppKey: true, hasCameraToken: true, cameraTokenLength: 64, cameraTokenValid: true, port: '3000', apiPort: '3008', permissionsOk: true, modeOctal: '0600' }),
+      usbDiscovery: () => ({
+        kind: 'x500-usb-discovery-v1',
+        platform: 'linux',
+        supported: true,
+        devices: [],
+        usbUartAdapters: [],
+        controllers: [{ ttyName: 'ttyACM0', devPath: '/dev/ttyACM0', preferredPath: '/dev/serial/by-id/usb-Holybro_Pixhawk6C_SN123456-if00', byIdPaths: [], byPathPaths: [], vendorId: '3185', productId: '0038', manufacturer: 'Holybro', product: 'Pixhawk6C', serial: 'SN123456', readable: true, recognized: identifyFlightControllerUsb('3185', '0038') }],
+        uniqueController: { ttyName: 'ttyACM0', devPath: '/dev/ttyACM0', preferredPath: '/dev/serial/by-id/usb-Holybro_Pixhawk6C_SN123456-if00', byIdPaths: [], byPathPaths: [], vendorId: '3185', productId: '0038', manufacturer: 'Holybro', product: 'Pixhawk6C', serial: 'SN123456', readable: true, recognized: identifyFlightControllerUsb('3185', '0038') },
+        ambiguous: false,
+        duplicateSerialZero: false,
+        modemManagerActive: true,
+        dialoutMember: true,
+        warnings: [],
+      }),
+      groups: () => ['pi', 'dialout', 'video'],
+      cameraPython: '/usr/bin/python3',
+    },
+  })
+  // Installed udev ignore rule turns ModemManager check to pass, and noisy Python import stdout still passes.
+  expect(doctorWithLeaks.checks.find(c => c.id === 'usb-modemmanager')?.status).toBe('pass')
+  expect(doctorWithLeaks.checks.find(c => c.id === 'camera-python-packages')?.status).toBe('pass')
+  const pubText = JSON.stringify(publicX500Readiness(doctorWithLeaks))
+  expect(pubText).not.toContain('SN123456')
+  expect(pubText).not.toContain('secret-pi5-host.local')
+  expect(pubText).not.toContain('64 chars')
+  expect(pubText).not.toContain('/usr/bin/python3')
+
+  // 4. PX4 params parser accepts RC/dev versions (flagging review-firmware-version instead of throwing) and rejects >1 MiB input.
+  const rcReview = reviewPx4ParamsText(validPx4Params.replace('1.18.0 Stable', '1.18.0-rc1 (a1b2c3d4)'), { pm02: true })
+  expect(rcReview.concerns).toContain('review-firmware-version')
+  expect(() => reviewPx4ParamsText('a'.repeat(1024 * 1024 + 1))).toThrow(RangeError)
 })

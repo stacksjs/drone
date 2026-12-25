@@ -20,14 +20,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
-      - run: bun install --frozen-lockfile
-      - run: cp .env.example .env
       - id: setup
-        run: ./buddy key:generate
+        uses: ./.github/actions/setup-drone
       - run: ./buddy lint
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: ./buddy lint --stx
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: ./buddy typecheck
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -58,12 +55,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
-      - run: bun install --frozen-lockfile
-      - run: cp .env.example .env
-      - run: ./buddy key:generate
+      - uses: ./.github/actions/setup-drone
       - name: Qualify startup observations with actual exited and live native processes
         env:
           BROWSER_LAUNCH_EVIDENCE: ${{ runner.temp }}/browser-launch-exited
@@ -361,6 +353,7 @@ jobs:
         with:
           name: cargo-fleet-cli-evidence
           if-no-files-found: ignore
+          retention-days: 7
           path: |
             ${{ runner.temp }}/cargo-fleet-cli/*.stdout
             ${{ runner.temp }}/cargo-fleet-cli/*.stderr
@@ -446,6 +439,7 @@ jobs:
         with:
           name: las-stockpile-cli-evidence
           if-no-files-found: ignore
+          retention-days: 7
           path: |
             ${{ runner.temp }}/las-stockpile-cli/*.stdout
             ${{ runner.temp }}/las-stockpile-cli/*.stderr
@@ -620,12 +614,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
-      - run: bun install --frozen-lockfile
-      - run: cp .env.example .env
-      - run: ./buddy key:generate
+      - uses: ./.github/actions/setup-drone
       - name: Read the browser from disk before its startup deadline
         run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Qualify the rendered workspace with real native accounts and routes
@@ -691,12 +680,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
-      - run: bun install --frozen-lockfile
-      - run: cp .env.example .env
-      - run: ./buddy key:generate
+      - uses: ./.github/actions/setup-drone
       - name: Read the browser from disk before its startup deadline
         run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Qualify simulated mapping and agriculture in the native frontend
@@ -741,12 +725,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
-      - run: bun install --frozen-lockfile
-      - run: cp .env.example .env
-      - run: ./buddy key:generate
+      - uses: ./.github/actions/setup-drone
       - name: Read the browser from disk before its startup deadline
         run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Exercise the standalone ${{ matrix.binary }} binary without a source server
@@ -765,12 +744,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
-      - run: bun install --frozen-lockfile
-      - run: cp .env.example .env
-      - run: ./buddy key:generate
+      - uses: ./.github/actions/setup-drone
       - name: Read the browser from disk before its startup deadline
         run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Exercise all nine grower tools from an extracted folder offline
@@ -790,12 +764,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
-      - run: bun install --frozen-lockfile
-      - run: cp .env.example .env
-      - run: ./buddy key:generate
+      - uses: ./.github/actions/setup-drone
       - name: Read the browser from disk before its startup deadline
         run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Qualify rendered execution with native authority and a genuine Worker
@@ -832,12 +801,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
-      - run: bun install --frozen-lockfile
-      - run: cp .env.example .env
-      - run: ./buddy key:generate
+      - uses: ./.github/actions/setup-drone
       - name: Qualify actual zero-byte and partial ENOSPC writes with fresh runtime recovery
         shell: bash
         run: |
@@ -883,12 +847,21 @@ jobs:
           echo "8f6903f8ceb084d9227b9ef991490413014d991874a1e34074443c2a72b14dbd  $RUNNER_TEMP/arm.tar.xz" | sha256sum -c -
           tar -xf "$RUNNER_TEMP/arm.tar.xz" -C "$RUNNER_TEMP"
           git clone --depth 1 --branch 2.3.1 https://github.com/raspberrypi/pico-sdk.git "$RUNNER_TEMP/pico-sdk"
+          test "$(git -C "$RUNNER_TEMP/pico-sdk" rev-parse HEAD)" = "079c6f39023649b154152db30f1d781e884879bc"
+      - name: Run host C++ runtime tests under ASan and UBSan
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S firmware/runtime -B storage/runtime-build/host-asan -DDRONE_PICO2=OFF -DDRONE_HOST_SANITIZERS=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake --build storage/runtime-build/host-asan --parallel 2
+          ctest --test-dir storage/runtime-build/host-asan --output-on-failure
       - name: Cross-compile the neutral-only Pico 2 image
         shell: bash
         run: |
           set -euo pipefail
           export PICO_SDK_PATH="$RUNNER_TEMP/pico-sdk"
           export PICO_TOOLCHAIN_PATH="$RUNNER_TEMP/arm-gnu-toolchain-14.3.rel1-x86_64-arm-none-eabi"
+          test "$(git -C "$PICO_SDK_PATH" rev-parse HEAD)" = "079c6f39023649b154152db30f1d781e884879bc"
           cmake -S firmware/runtime -B storage/runtime-build/pico2 -DDRONE_PICO2=ON -DCMAKE_BUILD_TYPE=Release
           cmake --build storage/runtime-build/pico2 --parallel 2
           "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-size" storage/runtime-build/pico2/drone_runtime.elf
@@ -899,11 +872,11 @@ jobs:
           cmake --build storage/runtime-build/pico2-deltas --parallel 2
           "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-size" storage/runtime-build/pico2-deltas/drone_runtime.elf
           find storage/runtime-build/pico2-deltas -name 'imu_delta*.su' -exec cat {} +
-          # Single-precision only: no soft-double helper may be called from the accumulator.
-          delta_object=$(find storage/runtime-build/pico2-deltas -type f -name 'imu_delta*.o' | head -1)
-          test -n "$delta_object"
-          "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-nm" -u "$delta_object" | tee "$RUNNER_TEMP/delta-symbols.txt"
-          if grep -E '__aeabi_d|malloc|_Znw' "$RUNNER_TEMP/delta-symbols.txt"; then exit 1; fi
+          # Single-precision and allocation-free kernel check across all firmware runtime objects.
+          kernel_objects=$(find storage/runtime-build/pico2-deltas/CMakeFiles/drone_runtime.dir/src -type f -name '*.o')
+          test -n "$kernel_objects"
+          "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-nm" -u $kernel_objects | tee "$RUNNER_TEMP/kernel-symbols.txt"
+          if grep -E '__aeabi_d|malloc|_Znw' "$RUNNER_TEMP/kernel-symbols.txt"; then exit 1; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pico2-neutral-only-bench

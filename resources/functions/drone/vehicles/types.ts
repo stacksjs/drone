@@ -126,7 +126,7 @@ export interface VehicleMissionSnapshot {
   /** Present after entering an explicitly planned hover/landing route. The event is null when no request was pending. */
   recovery?: { failedEventId: string | null, failedTaskId: string, hoverTaskId: string, triggeredAtMs: number, cause: 'timeout' | 'controller-aborted' | 'operator-abort' | 'operator-pause' | 'operator-recover', abortRequestedAtMs?: number }
   /** A declared one-way payload failure route. Landing it does not confirm delivery. */
-  payloadFailure?: { eventId: string, taskId: string, operation: VehiclePayloadOperation, containerId: string | null, reason: 'timeout' | 'rejected' | 'uncertain' | 'scope-mismatch', triggeredAtMs: number, approachTaskId: string, landingTaskId: string }
+  payloadFailure?: { eventId: string, taskId: string, operation: VehiclePayloadOperation, containerId: string | null, reason: 'timeout' | 'rejected' | 'uncertain' | 'scope-mismatch', triggeredAtMs: number, approachTaskId: string, landingTaskId: string, abortRequestedAtMs?: number }
   /** A quadcopter waypoint that failed or was aborted, and the declared landing it left for. */
   diversion?: { failedTaskId: string, cause: 'timeout' | 'abort', triggeredAtMs: number, approachTaskId: string, landingTaskId: string, abortRequestedAtMs?: number }
   /** The last accepted change to the work still ahead, and the task it interrupted. */

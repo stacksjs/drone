@@ -266,12 +266,16 @@ export function validateEnvironmentRun(value: unknown): asserts value is Environ
   const motors = (input: unknown) => denseArray(input, 4, 4).map(n => finite(n, 0, 10))
   motors(run.mission.boardCommandMotorsN)
   const rawTrace = compact(run.trace)
-  rowBytes(run.trace, environmentLimits.traceBytes)
+  if (Buffer.byteLength(rawTrace, 'utf8') + 1 > environmentLimits.traceBytes) return unavailable()
   if (compact(parseMissionTrace(rawTrace)) !== rawTrace || compact(run.trace.plan) !== compact(environmentMission()) || run.trace.rows.length === 0) return unavailable()
   for (const [i, row] of run.trace.rows.entries()) {
     if (row.observation.nowMs !== 600 + i * 20 || ![null, 'start', 'abort'].includes(row.action) || row.result.payload !== null || !/^55:[0-9]+,[0-9]+,[0-9]+,[0-9]+,[0-9]+$/.test(row.observation.reference)) return unavailable()
     if (row.observation.reference.slice(3).split(',').some(part => !Number.isSafeInteger(Number(part)) || Number(part) > 1e6)) return unavailable()
     if (!/^[a-z][a-z0-9-]{0,39}$/.test(row.result.taskId) || !/^[a-z-]{1,96}$/.test(row.result.reason)) return unavailable()
+  }
+  const traceRowAt = (atMs: number | null) => {
+    if (atMs === null || atMs < 600 || (atMs - 600) % 20 !== 0) return undefined
+    return run.trace.rows[(atMs - 600) / 20]
   }
   if (compact(run.mission.result) !== compact(run.trace.rows.at(-1)!.result)) return unavailable()
   denseArray(run.diagnostics, environmentLimits.renders)
@@ -305,8 +309,8 @@ export function validateEnvironmentRun(value: unknown): asserts value is Environ
   if (admitted.length !== run.observations.length) return unavailable()
   for (const [i, row] of run.observations.entries()) {
     wireKeys(row, 'id,sequence,capturedAtMs,receivedAtMs,sourceId,calibrationId,rawSha256,reference,positionM,geodetic,positionSnapshotAtMs,positionMeasurementAtMs,positionPredictedToMs,attitudeMeasurementAtMs,priorMissionObservedAtMs,priorMissionTaskId,valueU,valueAbsBoundU,positionVarianceNedM2,positionClockTravelBoundM,clockUncertaintyMs,band,reviewStatus')
-    const packet = admitted[i]!.packet!, nativeRow = run.trace.rows.find(r => r.observation.nowMs === row.capturedAtMs)
-    const prior = run.trace.rows.find(r => r.observation.nowMs === row.priorMissionObservedAtMs)
+    const packet = admitted[i]!.packet!, nativeRow = traceRowAt(row.capturedAtMs)
+    const prior = traceRowAt(row.priorMissionObservedAtMs)
     if (row.sequence <= sequence || row.sequence !== packet.sequence || row.id !== `observation-${String(row.sequence).padStart(4, '0')}` || row.capturedAtMs !== packet.capturedAtMs || row.receivedAtMs !== packet.receivedAtMs || row.sourceId !== 'environment-detector-1' || row.calibrationId !== 'environment-adc-synthetic-v1' || row.rawSha256 !== sha256(compact(packet)) || !nativeRow || row.reference !== nativeRow.observation.reference || compact(row.positionM) !== compact(nativeRow.observation.positionM) || compact(row.geodetic) !== compact(nedToGeodetic(row.positionM, run.model.origin)) || row.positionSnapshotAtMs !== row.capturedAtMs || row.positionPredictedToMs !== row.capturedAtMs || row.priorMissionObservedAtMs !== row.capturedAtMs - 20 || !prior || prior.result.state !== 'running' || row.priorMissionTaskId !== prior.result.taskId) return unavailable()
     finite(row.positionMeasurementAtMs, 0, row.capturedAtMs); finite(row.attitudeMeasurementAtMs, 0, row.capturedAtMs)
     if (row.capturedAtMs - row.positionMeasurementAtMs > 200 || row.capturedAtMs - row.attitudeMeasurementAtMs > 60 || row.positionM[2] > -0.7 || row.valueU !== reduceEnvironmentCount(packet.counts, run.calibration) || row.valueAbsBoundU !== 0.01 + 0.5 / 103 + 0.25 || row.positionVarianceNedM2.some(n => n <= 0) || row.positionClockTravelBoundM !== 0.003 || row.clockUncertaintyMs !== 1 || row.reviewStatus !== 'required' || row.band !== (Math.abs(row.positionM[2] + 1) <= 0.2 ? 'low' : Math.abs(row.positionM[2] + 2) <= 0.2 ? 'high' : 'transit')) return unavailable()
@@ -336,7 +340,7 @@ export function validateEnvironmentRun(value: unknown): asserts value is Environ
   const f = run.fault, expectedAt = run.profile === 'sensor-loss' ? 5060 : run.profile === 'site-closure' || run.profile === 'wildlife-sighting' ? 8000 : null
   if (f.kind !== (run.profile === 'nominal' ? 'none' : run.profile) || f.scheduledCaptureAtMs !== (run.profile === 'sensor-loss' ? 5000 : null) || f.scheduledDecisionAtMs !== expectedAt) return unavailable()
   if (f.observedAtMs === null && [f.priorMissionState, f.priorMissionObservedAtMs, f.priorMissionTaskId, f.nativeDecisionAtMs, f.nativeState].some(v => v !== null)) return unavailable()
-  const faultRow = run.trace.rows.find(row => row.observation.nowMs === f.observedAtMs), priorFault = run.trace.rows.find(row => row.observation.nowMs === f.priorMissionObservedAtMs)
+  const faultRow = traceRowAt(f.observedAtMs), priorFault = traceRowAt(f.priorMissionObservedAtMs)
   if (f.observedAtMs !== null && (!faultRow || !priorFault || f.priorMissionState !== priorFault.result.state || f.priorMissionTaskId !== priorFault.result.taskId || f.priorMissionObservedAtMs !== f.observedAtMs - 20 || f.nativeDecisionAtMs !== faultRow.observation.nowMs || f.nativeState !== faultRow.result.state)) return unavailable()
   const earlier = f.observedAtMs === null ? 0 : run.observations.filter(row => row.receivedAtMs < f.observedAtMs!).length
   const neutral = run.mission.boardCommandMotorsN.every(n => n === 0)

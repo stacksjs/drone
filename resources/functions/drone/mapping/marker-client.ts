@@ -18,6 +18,7 @@ export async function openLabelPhoto(files: File[]) {
   const saved = JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(bytes))
   check(saved.profile === 'brown5-nearest-v1' && saved.width === fullStill.width && saved.height === fullStill.height)
   const png = await photo.arrayBuffer()
+  check(png.byteLength >= 24)
   const header = new DataView(png)
   check(header.getUint32(0) === 0x89504e47 && header.getUint32(4) === 0x0d0a1a0a && header.getUint32(8) === 13
     && header.getUint32(12) === 0x49484452 && header.getUint32(16) === fullStill.width && header.getUint32(20) === fullStill.height)
@@ -43,8 +44,10 @@ export function markerDetail(url: string, event: MouseEvent) {
   canvas.width = canvas.height = 384
   const ctx = canvas.getContext('2d')
   check(ctx)
+  const target = event.target
+  check(target instanceof HTMLImageElement)
   ctx.imageSmoothingEnabled = false
-  ctx.drawImage(event.target as HTMLImageElement, left, top, 96, 96, 0, 0, 384, 384)
+  ctx.drawImage(target, left, top, 96, 96, 0, 0, 384, 384)
   return { left, top, url: canvas.toDataURL() }
 }
 

@@ -19,9 +19,12 @@ export function diagnosticTime(value: unknown): number {
   return value
 }
 const hashPattern = /^[a-f\d]{64}$/
+const utf8Encoder = new TextEncoder()
 export function diagnosticHash(value: unknown): string { if (typeof value !== 'string' || !hashPattern.test(value)) throw new TypeError('Invalid diagnostic digest'); return value }
 export async function hashDiagnostic(value: string | Uint8Array): Promise<string> {
-  const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : Uint8Array.from(value)
+  const bytes = typeof value === 'string'
+    ? utf8Encoder.encode(value)
+    : (value.buffer instanceof ArrayBuffer ? value as Uint8Array<ArrayBuffer> : new Uint8Array(value))
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2, '0')).join('')
 }
 export function validateDiagnosticProvenance(input: unknown): DiagnosticProvenance {

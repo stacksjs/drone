@@ -1,3 +1,4 @@
+import { parseStrictUtcIso, readBoundedUtf8File } from '../shared/browser-files'
 import { canopyByteLimit, id, invalid, numeric, record, time } from './canopy-input'
 import { soilCentre, soilDecimal, soilPosition, soilReading } from './soil-reading'
 import { teamWalkFiles } from './team-walk'
@@ -41,12 +42,7 @@ function samplesFor(walk: SoilWalk, rows: unknown[]) {
 }
 
 export async function openSoilWalk(files: File[]) {
-  async function read(file: File) {
-    if (file.size < 1 || file.size > canopyByteLimit) invalid()
-    const bytes = await file.arrayBuffer()
-    if (bytes.byteLength !== file.size) invalid()
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes))
-  }
+  const read = async (file: File) => JSON.parse(await readBoundedUtf8File(file, canopyByteLimit, invalid))
   const roster = files.find(file => file.name === 'soil-walk.json')
   if (!roster || files.length > 33) invalid()
   const walk = parseSoilWalk(await read(roster))
@@ -99,10 +95,8 @@ export function checkSoilCell(walk: SoilWalk, form: HTMLFormElement) {
 
 export function recordSoilSample(walk: SoilWalk, samples: SoilSample[], form: HTMLFormElement) {
   const { text, number, ppm } = soilFields(form)
-  const utc = text('utc')
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?Z$/.test(utc)) invalid()
-  const measuredAtMs = Date.parse(utc)
-  if (!Number.isFinite(measuredAtMs) || new Date(measuredAtMs).toISOString() !== (utc.includes('.') ? utc : utc.replace('Z', '.000Z'))) invalid()
+  const measuredAtMs = parseStrictUtcIso(text('utc'))
+  if (measuredAtMs === null) invalid()
   return samplesFor(walk, [...samples, {
     index: number('index'), readingId: text('readingId'), probeId: text('probeId'), calibrationId: text('calibrationId'),
     depthMm: number('depthMm'), eastM: number('eastM'), northM: number('northM'), positionBoundM: number('positionBoundM'),

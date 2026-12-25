@@ -1,5 +1,6 @@
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { qualifySurfaceMeasurement } from './sensors'
+import { createVehicleControllerClock } from '../clock'
 import { surfaceHull, surfaceHullMotion } from './plant'
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
 /**
@@ -9,11 +10,11 @@ const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
  */
 export const surfaceControlEnvelope = Object.freeze({ maxRollRad: 0.35, maxPitchRad: 0.3, minUnderKeelM: 0.4 })
 export function createSurfaceController(): VehicleController {
-  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, now = -Infinity, latched = ''
+  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, latched = ''
+  const clock = createVehicleControllerClock(60)
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'surface', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
   return { step(c) {
-    if (!Number.isFinite(c.nowMs) || c.nowMs < now || now !== -Infinity && c.nowMs - now > 60) latched ||= 'surface-control-clock-gap'
-    now = c.nowMs
+    if (!clock.step(c.nowMs, c.enabled).ok) latched ||= 'surface-control-clock-gap'
     if (!c.enabled) return result(c, [0, 0, 0], latched || 'surface-authority-inhibited', true)
     if (latched) return result(c, [0, 0, 0], latched, true)
     const e = c.estimate, p = e.localPosition, a = e.attitude

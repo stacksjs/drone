@@ -1,5 +1,12 @@
 import type { CameraSnapshot } from './types'
 
+export class CameraRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+    this.name = 'CameraRequestError'
+  }
+}
+
 export async function cameraRequest(token: string, command?: Record<string, unknown>, signal?: AbortSignal): Promise<CameraSnapshot> {
   const timeout = AbortSignal.timeout(10000)
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
@@ -15,7 +22,7 @@ export async function cameraRequest(token: string, command?: Record<string, unkn
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) payload = parsed as Record<string, unknown>
   }
   catch { /* Non-JSON proxy or server error body handled below. */ }
-  if (!response.ok) throw new Error(typeof payload?.error === 'string' ? payload.error : `Camera request failed (${response.status})`)
+  if (!response.ok) throw new CameraRequestError(typeof payload?.error === 'string' ? payload.error : `Camera request failed (${response.status})`, response.status)
   if (!payload) throw new Error('Invalid camera response')
   return payload as unknown as CameraSnapshot
 }

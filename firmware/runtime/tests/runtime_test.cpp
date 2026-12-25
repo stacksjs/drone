@@ -125,6 +125,22 @@ int main() {
         uart.read_at = 0;
         wire.poll(r, 1000, uart); wire.poll(r, 1000, uart);
         CHECK(!wire.response);
+        // Resynchronized partial frame resets rx_start_us so a frame arriving >20 ms later is accepted.
+        drone::Runtime r2(123); CHECK(r2.tick(1000, 1000));
+        drone::Wire w2; TestUART u2;
+        auto h2 = command(drone::Kind::hello, 1, 0); h2.boot = 0;
+        uint8_t valid[drone::frame_size]; drone::encode(h2, valid);
+        u2.input[0] = 'D'; u2.input[1] = 'R';
+        std::memset(u2.input + 2, 0, 58); // Corrupt prefix bytes
+        std::memcpy(u2.input + 60, valid, 4); // Start of valid frame inside corrupt 64-byte window
+        u2.size = 64; u2.read_at = 0;
+        w2.poll(r2, 1000, u2); // Receives bytes 0..31 at t=1000
+        w2.poll(r2, 20500, u2); // Receives bytes 32..63 at t=20500 -> decode fails -> resyncs 'DR' + 2 bytes with rx_start_us=20500
+        CHECK(w2.received == 4 && w2.rx_start_us == 20500);
+        // Remaining 60 bytes arrive at t=25000 (24 ms after original t=1000, but only 4.5 ms after resync).
+        std::memcpy(u2.input, valid + 4, 60); u2.size = 60; u2.read_at = 0;
+        w2.poll(r2, 25000, u2); w2.poll(r2, 25500, u2);
+        CHECK(r2.status(25500).session == 456);
     }
     {
         // Hello between 1 kHz ticks allows immediate lease echoing sample_time_us.

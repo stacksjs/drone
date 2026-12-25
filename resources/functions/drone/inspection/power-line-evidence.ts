@@ -25,22 +25,47 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function powerLineRecordingJson(flight: PowerLineFlight) {
   return JSON.stringify({ ...flight, captures: flight.captures.map(({ rgba, thermalCentiKelvin, ...c }) => ({ ...c, rgbaBase64: base64(rgba), thermalUint16leBase64: base64(thermalBytes(thermalCentiKelvin)) })) })
 }
+const utf8Encoder = new TextEncoder()
+const recordingKeys = new Set([
+  'version', 'evidence', 'physicalFlightEnabled', 'physicalInspectionVerified',
+  'visitId', 'scenario', 'config', 'plan', 'mission', 'status', 'reason',
+  'captures', 'missingStations', 'minimumConductorM', 'minimumTowerM',
+  'approachDistanceKept', 'boardNeutral', 'maximumRouteErrorM', 'positionBoundKept', 'path',
+])
+const pathKeys = new Set(['atMs', 'positionM', 'taskId', 'conductorM'])
+const captureKeys = new Set([
+  'id', 'stationId', 'capturedAtMs', 'acknowledgedAtMs', 'positionM',
+  'yawRad', 'pitchRad', 'velocityMps', 'width', 'height',
+  'rgbaBase64', 'thermalUint16leBase64', 'quality',
+])
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
+}
+function hasOnlyKeys(value: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
+  const keys = Object.keys(value)
+  return keys.length === allowed.size && keys.every(key => allowed.has(key))
+}
+
 export function parsePowerLineRecording(text: string): PowerLineFlight {
-  if (typeof text !== 'string' || text.length > powerLineRecordingBytes) failPowerLineFlight('recording exceeds 8 MiB')
-  let r: any
-  try { r = JSON.parse(text) }
+  if (typeof text !== 'string' || text.length > powerLineRecordingBytes || utf8Encoder.encode(text).byteLength > powerLineRecordingBytes) failPowerLineFlight('recording exceeds 8 MiB')
+  let parsed: unknown
+  try { parsed = JSON.parse(text) }
   catch { throw new TypeError('Invalid power-line recording JSON') }
-  if (!r || r.version !== 1 || r.evidence !== 'owned-power-line-physics-simulation' || r.physicalFlightEnabled !== false || r.physicalInspectionVerified !== false || !/^[a-z][a-z0-9-]{0,63}$/.test(r.visitId) || !powerLineScenarios.includes(r.scenario)) failPowerLineFlight('recording scope')
+  if (!isPlainObject(parsed) || !hasOnlyKeys(parsed, recordingKeys)) failPowerLineFlight('recording scope')
+  const r = parsed as any
+  if (r.version !== 1 || r.evidence !== 'owned-power-line-physics-simulation' || r.physicalFlightEnabled !== false || r.physicalInspectionVerified !== false || typeof r.visitId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(r.visitId) || !powerLineScenarios.includes(r.scenario)) failPowerLineFlight('recording scope')
   const { config, plan } = validatePowerLineFlightConfig(r.config), { mission } = compilePowerLineMission(config, plan)
   if (!same(r.plan, plan) || !same(r.mission, mission)) failPowerLineFlight('recorded plan does not match its configuration')
   const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n), point = (p: unknown) => Array.isArray(p) && p.length === 3 && p.every(finite), epoch = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= 183000
   if (!['completed', 'diverted', 'blocked', 'incomplete'].includes(r.status) || typeof r.reason !== 'string' || r.reason.length > 200 || typeof r.boardNeutral !== 'boolean' || !finite(r.maximumRouteErrorM) || ![r.minimumConductorM, r.minimumTowerM].every((n: unknown) => n === null || finite(n))) failPowerLineFlight('recorded result')
-  if (!Array.isArray(r.path) || r.path.length > 1000 || !r.path.every((p: any) => p && epoch(p.atMs) && point(p.positionM) && typeof p.taskId === 'string' && p.taskId.length <= 64 && finite(p.conductorM))) failPowerLineFlight('recorded path')
+  if (!Array.isArray(r.path) || r.path.length > 1000 || !r.path.every((p: unknown) => isPlainObject(p) && hasOnlyKeys(p, pathKeys) && epoch(p.atMs) && point(p.positionM) && typeof p.taskId === 'string' && p.taskId.length <= 64 && finite(p.conductorM))) failPowerLineFlight('recorded path')
   if (!Array.isArray(r.captures) || r.captures.length > plan.stations.length) failPowerLineFlight('recorded captures')
   const pixels = powerLineRaster.width * powerLineRaster.height
-  const captures = r.captures.map((c: any, i: number): PowerLineCapture => {
+  const captures = r.captures.map((rawCapture: unknown, i: number): PowerLineCapture => {
     // Photos are taken in station order, one each, so position in the list fixes both identities.
-    if (!c || c.id !== `capture-${i + 1}` || c.stationId !== plan.stations[i]!.id || !epoch(c.capturedAtMs) || c.acknowledgedAtMs !== c.capturedAtMs + 40 || i > 0 && c.capturedAtMs <= r.captures[i - 1].acknowledgedAtMs || !point(c.positionM) || ![c.yawRad, c.pitchRad, c.velocityMps].every(finite) || c.velocityMps < 0 || c.width !== powerLineRaster.width || c.height !== powerLineRaster.height) failPowerLineFlight('recorded capture')
+    if (!isPlainObject(rawCapture) || !hasOnlyKeys(rawCapture, captureKeys)) failPowerLineFlight('recorded capture')
+    const c = rawCapture as any
+    if (c.id !== `capture-${i + 1}` || c.stationId !== plan.stations[i]!.id || !epoch(c.capturedAtMs) || c.acknowledgedAtMs !== c.capturedAtMs + 40 || i > 0 && c.capturedAtMs <= r.captures[i - 1].acknowledgedAtMs || !point(c.positionM) || ![c.yawRad, c.pitchRad, c.velocityMps].every(finite) || c.velocityMps < 0 || c.width !== powerLineRaster.width || c.height !== powerLineRaster.height) failPowerLineFlight('recorded capture')
     const rgba = decoded(c.rgbaBase64, pixels * 4), counts = decoded(c.thermalUint16leBase64, pixels * 2), view = new DataView(counts.buffer)
     const capture = { id: c.id, stationId: c.stationId, capturedAtMs: c.capturedAtMs, acknowledgedAtMs: c.acknowledgedAtMs, positionM: c.positionM, yawRad: c.yawRad, pitchRad: c.pitchRad, velocityMps: c.velocityMps, ...powerLineRaster, rgba, thermalCentiKelvin: Uint16Array.from({ length: pixels }, (_, k) => view.getUint16(k * 2, true)) }
     const quality = powerLineCaptureQuality(config, plan, capture)
@@ -98,14 +123,19 @@ async function captureDigest(flight: PowerLineFlight, capture: PowerLineCapture)
 }
 /** A person's own judgement about one pixel, tied to the exact image bytes. The person names the conductor. */
 export async function createPowerLineReview(flight: PowerLineFlight, input: PowerLineReviewInput): Promise<PowerLineReview> {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) failPowerLineFlight('review')
-  const r = structuredClone(input), named = (v: unknown) => typeof v === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(v)
-  if (![r.id, r.reviewerId].every(named) || !['suspected-defect', 'no-defect-observed', 'needs-follow-up'].includes(r.decision) || !['visible', 'thermal'].includes(r.modality) || typeof r.note !== 'string' || r.note.trim().length < 1 || r.note.length > 1000) failPowerLineFlight('review')
-  if (typeof r.reviewedAt !== 'string' || !Number.isFinite(Date.parse(r.reviewedAt)) || new Date(r.reviewedAt).toISOString() !== r.reviewedAt) failPowerLineFlight('review time')
-  const match = locatePowerLinePixel(flight, r.captureId, r.pixel).find(c => c.conductorId === r.conductorId)
+  if (!isPlainObject(input)) failPowerLineFlight('review')
+  const named = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(v)
+  const { id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel, note } = input
+  if (!named(id) || !named(reviewerId) || typeof captureId !== 'string' || captureId.length > 64 || typeof conductorId !== 'string' || conductorId.length > 64) failPowerLineFlight('review')
+  if (decision !== 'suspected-defect' && decision !== 'no-defect-observed' && decision !== 'needs-follow-up') failPowerLineFlight('review')
+  if (modality !== 'visible' && modality !== 'thermal') failPowerLineFlight('review')
+  if (typeof note !== 'string' || note.trim().length < 1 || note.length > 1000) failPowerLineFlight('review')
+  if (!Array.isArray(pixel) || pixel.length !== 2 || !Number.isInteger(pixel[0]) || !Number.isInteger(pixel[1])) failPowerLineFlight('review')
+  if (typeof reviewedAt !== 'string' || reviewedAt.length > 64 || !Number.isFinite(Date.parse(reviewedAt)) || new Date(reviewedAt).toISOString() !== reviewedAt) failPowerLineFlight('review time')
+  const pixelCopy: [number, number] = [pixel[0], pixel[1]]
+  const match = locatePowerLinePixel(flight, captureId, pixelCopy).find(c => c.conductorId === conductorId)
   if (!match) failPowerLineFlight('the named conductor is not at that pixel')
-  const { id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel, note } = r
-  return { version: 1, id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel, note, visitId: flight.visitId, lineId: flight.config.line.id, captureSha256: await captureDigest(flight, flight.captures.find(c => c.id === captureId)!), alongM: match.alongM, missM: match.missM, identityAuthenticated: false, physicalDefectVerified: false }
+  return { version: 1, id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel: pixelCopy, note, visitId: flight.visitId, lineId: flight.config.line.id, captureSha256: await captureDigest(flight, flight.captures.find(c => c.id === captureId)!), alongM: match.alongM, missM: match.missM, identityAuthenticated: false, physicalDefectVerified: false }
 }
 
 /** Accept a retained review only if this recording still produces it exactly. */

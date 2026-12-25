@@ -3,7 +3,7 @@ import { PatrolReviewError, routeDue, isPatrolDatabaseBusy } from './contract'
 import { authorizePatrol } from './policy'
 import { createPatrolReviewSchedule, readPatrolReviewSchedule, decidePatrolReview, consumePatrolReview } from './service'
 
-const headers = { 'Cache-Control': 'private, no-store', Vary: 'Authorization, Cookie', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'application/json; charset=utf-8' }
+const headers = { 'Cache-Control': 'private, no-store', 'Cross-Origin-Resource-Policy': 'same-origin', Vary: 'Authorization, Cookie', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'application/json; charset=utf-8' }
 const messages: Record<number, string> = { 401: 'A valid patrol access token is required', 403: 'This patrol action is not permitted', 404: 'Patrol review is unavailable', 409: 'Patrol review conflicts with this request', 413: 'Request body is too large', 415: 'Content-Type must be application/json', 400: 'Invalid patrol JSON', 422: 'Invalid patrol request', 429: 'Too many patrol requests', 503: 'Patrol review is temporarily unavailable', 500: 'Patrol request failed' }
 const failure = (status: number) => new Response(`${JSON.stringify({ error: messages[status] ?? messages[500] })}\n`, { status: messages[status] ? status : 500, headers })
 type WireRequest = { url: string, method: string, headers: Headers, body?: ReadableStream<Uint8Array> | null, getParam: (name: string) => string | undefined }

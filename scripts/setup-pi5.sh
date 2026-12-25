@@ -93,14 +93,15 @@ fi
 
 # 2. Linux groups: dialout (Pixhawk USB serial) and video (vcgencmd + camera)
 printf '[2/5] Checking dialout and video group memberships...\n'
+CURRENT_USER="$(id -un)"
 CURRENT_GROUPS=" $(id -Gn) "
 for grp in dialout video; do
   if getent group "$grp" >/dev/null 2>&1; then
     case "$CURRENT_GROUPS" in
       *" $grp "*) printf '  Already in group: %s\n' "$grp" ;;
       *)
-        printf '  Adding %s to group: %s\n' "$USER" "$grp"
-        run sudo usermod -aG "$grp" "$USER"
+        printf '  Adding %s to group: %s\n' "$CURRENT_USER" "$grp"
+        run sudo usermod -aG "$grp" "$CURRENT_USER"
         NEEDS_RELOGIN=1
         ;;
     esac
@@ -118,6 +119,8 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="3185", GROUP="dialout", MODE="0660", ENV{ID_
 SUBSYSTEM=="tty", ATTRS{idVendor}=="2dae", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
 SUBSYSTEM=="tty", ATTRS{idVendor}=="26ac", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
 SUBSYSTEM=="tty", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5740", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5741", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
 '
   if [ "$DRY_RUN" -eq 1 ]; then
     printf '[dry-run] write /etc/udev/rules.d/99-drone-pixhawk.rules and reload udev\n'
@@ -131,16 +134,26 @@ else
 fi
 
 if [ "$DISABLE_MM" -eq 1 ] && command -v systemctl >/dev/null 2>&1; then
-  if systemctl is-active --quiet ModemManager 2>/dev/null; then
+  if systemctl is-active --quiet ModemManager 2>/dev/null || systemctl is-enabled --quiet ModemManager 2>/dev/null; then
     printf '  Disabling ModemManager service (--disable-modemmanager)...\n'
     run sudo systemctl disable --now ModemManager
   fi
 fi
 
-# 4. Bun runtime (pinned to BUN_VERSION=1.4.4 if missing) + repo dependencies
+# 4. Bun runtime (pinned to BUN_VERSION=1.4.4 if missing or outdated) + repo dependencies
 printf '[4/5] Checking Bun runtime and installing dependencies...\n'
 export PATH="$HOME/.bun/bin:$PATH"
+INSTALL_BUN=0
 if ! command -v bun >/dev/null 2>&1; then
+  INSTALL_BUN=1
+else
+  INSTALLED_BUN="$(bun --version 2>/dev/null || echo '0.0.0')"
+  if [ "$(printf '%s\n%s\n' "$BUN_VERSION" "$INSTALLED_BUN" | sort -V | head -n 1)" != "$BUN_VERSION" ]; then
+    printf '  Existing Bun v%s is below required v%s; upgrading...\n' "$INSTALLED_BUN" "$BUN_VERSION"
+    INSTALL_BUN=1
+  fi
+fi
+if [ "$INSTALL_BUN" -eq 1 ]; then
   printf '  Installing Bun v%s...\n' "$BUN_VERSION"
   if [ "$DRY_RUN" -eq 1 ]; then
     printf '[dry-run] curl -fsSL https://bun.sh/install | bash -s "bun-v%s"\n' "$BUN_VERSION"
@@ -150,7 +163,7 @@ if ! command -v bun >/dev/null 2>&1; then
   fi
 fi
 
-# Ensure non-interactive SSH shells find ~/.bun/bin
+# Ensure login shells find ~/.bun/bin
 if [ "$DRY_RUN" -eq 0 ] && [ -d "$HOME/.bun/bin" ]; then
   if [ ! -f "$HOME/.profile" ] || ! grep -q '\.bun/bin' "$HOME/.profile" 2>/dev/null; then
     printf '\nexport PATH="$HOME/.bun/bin:$PATH"\n' >> "$HOME/.profile"
@@ -165,7 +178,11 @@ printf '[5/5] Initializing .env and running X500 + Pi 5 readiness doctor...\n'
 if [ "$DRY_RUN" -eq 1 ]; then
   printf '[dry-run] ./buddy x500:setup\n'
 else
-  ./buddy x500:setup || true
+  SETUP_STATUS=0
+  ./buddy x500:setup || SETUP_STATUS=$?
+  if [ "$SETUP_STATUS" -ne 0 ] && [ "$SETUP_STATUS" -ne 2 ]; then
+    fail "./buddy x500:setup failed with exit code $SETUP_STATUS"
+  fi
 fi
 
 if [ "$INSTALL_SERVICE" -eq 1 ]; then
@@ -176,9 +193,16 @@ if [ "$INSTALL_SERVICE" -eq 1 ]; then
     printf '[dry-run] ./buddy x500:setup --print-service > %s\n' "$SERVICE_FILE"
   else
     mkdir -p "$SERVICE_DIR"
-    ./buddy x500:setup --print-service > "$SERVICE_FILE"
+    TMP_SERVICE="$(mktemp "$SERVICE_DIR/drone-companion.service.XXXXXX")"
+    if ./buddy x500:setup --print-service > "$TMP_SERVICE"; then
+      mv "$TMP_SERVICE" "$SERVICE_FILE"
+    else
+      rm -f "$TMP_SERVICE"
+      fail "Failed to generate systemd service unit"
+    fi
     printf 'Service file written (not auto-started). Enable when ready with:\n'
     printf '  systemctl --user daemon-reload && systemctl --user enable --now drone-companion.service\n'
+    printf '  # For headless boot without an active login session, also run: sudo loginctl enable-linger %s\n' "$CURRENT_USER"
   fi
 fi
 

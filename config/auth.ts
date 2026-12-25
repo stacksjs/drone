@@ -126,7 +126,7 @@ export default {
     path: '/',
     sameSite: 'Lax',
     // domain: '.example.com',
-    // secure: true,
+    secure: env.APP_ENV === 'prod' || env.APP_ENV === 'production' || env.APP_ENV === 'stage' || env.APP_ENV === 'staging',
   },
 
   /**
