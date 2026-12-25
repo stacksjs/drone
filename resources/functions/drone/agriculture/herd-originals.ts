@@ -33,10 +33,16 @@ export async function auditHerdOriginals(directory: string, protocolSha256: stri
   const criteria = requiresCriteria ? readHerdCriteria(protocol) : undefined
   const seen = new Set<string>()
   const rows = []
+  let decodedBytesSinceGc = 0
+  const gcBudgetBytes = 64 * 1024 * 1024
   for (const original of originals) {
     const digest = await pixelDigest(directory, original)
-    // Release the previous large decoder working set before opening another original.
-    if (original.width * original.height >= 1000000) Bun.gc(true)
+    // Budget synchronous GC sweeps instead of triggering stop-the-world GC on every photo.
+    decodedBytesSinceGc += original.width * original.height * 4
+    if (decodedBytesSinceGc >= gcBudgetBytes) {
+      Bun.gc(true)
+      decodedBytesSinceGc = 0
+    }
     seen.add([original.width, original.height, digest].join(','))
     rows.push([original.photo, original.width, original.height, digest].join(','))
   }

@@ -74,18 +74,17 @@ function raster(visit: Visit, values: Buffer) {
     cellMm: pitchM * 1000, rowMm: visit.rowPitchM * 1000, crs }, values)
 }
 
-function compare(current: Visit, previous: Visit) {
+function compareInPlace(current: Visit, previous: Visit) {
   const { grid, rowPitchM, values } = current
   if (grid.visit === previous.grid.visit || (current.red === previous.red && current.nir === previous.nir)
     || rowPitchM !== previous.rowPitchM || (['source', 'crs', 'width', 'height', 'pitchM', 'westM', 'northM'] as const)
       .some(key => grid[key] !== previous.grid[key])) invalid()
   let observed = 0, baselineOnly = 0, currentOnly = 0, neither = 0
   let before = 0, after = 0, sum = 0, min = Infinity, max = -Infinity
-  const change = Buffer.alloc(values.length)
   for (let i = 0; i < values.length; i += 4) {
     const a = previous.values.readFloatLE(i), b = values.readFloatLE(i)
     const difference = Math.fround(b - a)
-    change.writeFloatLE(difference, i)
+    values.writeFloatLE(difference, i)
     if (Number.isNaN(a)) {
       if (Number.isNaN(b)) neither++
       else currentOnly++
@@ -101,7 +100,7 @@ function compare(current: Visit, previous: Visit) {
     }
   }
   if (!observed) invalid()
-  return { values: change, stats: {
+  return { values, stats: {
     observed, unknown: baselineOnly + currentOnly + neither, baselineOnly, currentOnly, neither,
     observedM2: observed * (grid.pitchM * rowPitchM), min, max, mean: sum / observed,
     baselineMean: before / observed, currentMean: after / observed, baselineVisit: previous.grid.visit,
@@ -112,7 +111,8 @@ function compare(current: Visit, previous: Visit) {
 export async function writeIndexMap(metadata: string, destination: string, blocks?: string, baseline?: string) {
   const current = await readIndex(metadata)
   const previous = baseline === undefined ? undefined : await readIndex(baseline)
-  const delta = previous ? compare(current, previous) : undefined
+  const baselineInput = previous?.input
+  const delta = previous ? compareInPlace(current, previous) : undefined
   const { input, grid } = current
   const values = delta?.values ?? current.values
   const preview = createImageData(grid.width, grid.height, { hasAlpha: true, bitDepth: 8 })
@@ -123,11 +123,12 @@ export async function writeIndexMap(metadata: string, destination: string, block
   else {
     for (let i = 0; i < values.length; i += 4) writeIndexColour(out, i, values.readFloatLE(i))
   }
+  const pngBytes = await encode(preview, 'png')
   const entries = [
     { path: 'input.json', contents: input }, { path: delta ? 'change.tif' : 'index.tif', contents: raster(current, values) },
-    { path: 'preview.png', contents: await encode(preview, 'png') },
+    { path: 'preview.png', contents: pngBytes },
   ]
-  if (previous) entries.push({ path: 'baseline.json', contents: previous.input })
+  if (baselineInput) entries.push({ path: 'baseline.json', contents: baselineInput })
   const partition = blocks === undefined ? undefined : indexBlocks(blocks, values, {
     ...grid, inputSha256: pestHash(input),
     change: delta?.stats,

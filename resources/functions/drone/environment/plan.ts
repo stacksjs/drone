@@ -16,9 +16,13 @@ export function dataRecord(value: unknown, fields: readonly string[], optional: 
 }
 export function denseArray(value: unknown, max: number, exact?: number): unknown[] {
   if (!Array.isArray(value) || value.length > max || exact !== undefined && value.length !== exact || Object.getPrototypeOf(value) !== Array.prototype) return unavailable()
-  const d = Object.getOwnPropertyDescriptors(value) as unknown as Record<string, PropertyDescriptor>
-  if (Reflect.ownKeys(d).length !== value.length + 1 || !d.length || !('value' in d.length)) return unavailable()
-  for (let i = 0; i < value.length; i++) if (!d[i]?.enumerable || !('value' in d[i]!)) return unavailable()
+  if (Reflect.ownKeys(value).length !== value.length + 1) return unavailable()
+  const len = Object.getOwnPropertyDescriptor(value, 'length')
+  if (!len || !('value' in len)) return unavailable()
+  for (let i = 0; i < value.length; i++) {
+    const desc = Object.getOwnPropertyDescriptor(value, i)
+    if (!desc?.enumerable || !('value' in desc)) return unavailable()
+  }
   return value
 }
 export function finite(value: unknown, min = -1e6, max = 1e6): number {

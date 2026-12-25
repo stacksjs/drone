@@ -17,6 +17,8 @@ const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(h
 const wrap = (n: number) => Math.atan2(Math.sin(n), Math.cos(n))
 const pauseLoiterRadiusM = 60
 const velocityProportionalGain = 1.6
+const brakingPitchesDefault = Object.freeze(Array.from({ length: 41 }, (_, i) => -0.08 + (0.3 + 0.08) * i / 40))
+const brakingPitchesPlanned = Object.freeze(Array.from({ length: 41 }, (_, i) => -0.08 + (vtolBackCaptureModel.maximumBrakingPitchRad + 0.08) * i / 40))
 
 /** Declared limits of the modeled winged phases. Airflow angles mean little below `airflowMps`. */
 export const vtolEnvelope = Object.freeze({ airspeedMps: 22, rollRad: 0.6, pitchRad: 0.5, airflowMps: 8, alphaRad: 0.32, betaRad: 0.4, altitudeErrorM: 2 })
@@ -248,8 +250,9 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
           // Planned captures can use the existing rotor-position tilt range below
           // the low-speed air envelope. The original alpha and attitude guards stay
           // active. A 0.3 rad ceiling can strand an updraft in a high-lift glide.
-          const maximumBrakingPitch = request!.planning ? vtolBackCaptureModel.maximumBrakingPitchRad : 0.3
-          for (const candidate of [pitchTarget, ...Array.from({ length: 41 }, (_, i) => -0.08 + (maximumBrakingPitch + 0.08) * i / 40)]) {
+          const pitchGrid = request!.planning ? brakingPitchesPlanned : brakingPitchesDefault
+          for (let ci = -1; ci < pitchGrid.length; ci++) {
+            const candidate = ci < 0 ? pitchTarget : pitchGrid[ci]!
             const pose = multiplyQuaternion([Math.cos(heading / 2), 0, 0, Math.sin(heading / 2)], quaternionFromTilt(0, candidate))
             const body = rotateNedToBody(pose, airNed)
             const wing = vtolAerodynamics(body, [0, 0, 0], [0, 0, 0, 0, 0])

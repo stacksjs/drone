@@ -1,7 +1,7 @@
 import type { SensorVector } from '../../sensors/types'
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { vehicleReference } from '../measurements'
-import { bladeElementRotor, collectiveForThrust, helicopterModel } from './plant'
+import { bladeElementRotor, collectiveForThrust, empiricalInducedRatio, empiricalInflowMaximumAdvance, helicopterModel } from './plant'
 import type { RotorInflowModel } from './plant'
 import { qualifyHelicopterMeasurement } from './sensors'
 import type { SwashplateProfile } from './swashplate'
@@ -56,10 +56,36 @@ export const helicopterAutorotation = Object.freeze({
   flareVerticalGain: 3,
 })
 
-/** Blade pitch that produces a thrust on the empirical inflow model, by bisection over the collective range. */
+/** Blade pitch that produces a thrust on the empirical inflow model; algebraic inversion with bisection fallback. */
 export function collectiveForThrustInDescent(thrustN: number, speedRadS: number, axialMps: number, inPlaneMps: number, inflow: RotorInflowModel = 'empirical-descent-v1') {
   const m = helicopterModel
-  let lo: number = m.collectiveRad[0], hi: number = m.collectiveRad[1]
+  const loInit: number = m.collectiveRad[0], hiInit: number = m.collectiveRad[1]
+  const tip = speedRadS * m.rotorRadiusM
+  if (Number.isFinite(thrustN) && Number.isFinite(tip) && tip >= 1 && Number.isFinite(axialMps) && Number.isFinite(inPlaneMps)) {
+    const area = Math.PI * m.rotorRadiusM * m.rotorRadiusM
+    const dynamic = m.airDensityKgM3 * area * tip * tip
+    const ct = thrustN / dynamic
+    const mu = Math.min(0.5, Math.abs(inPlaneMps) / tip)
+    const k = m.rotorSolidity * m.liftSlopePerRad / 2
+    if (inflow === 'empirical-descent-v1' && mu < empiricalInflowMaximumAdvance) {
+      const climb = axialMps / tip
+      const hover = Math.sqrt(Math.abs(ct) / 2)
+      const lambda = hover < 1e-9 ? climb : climb + Math.sign(ct) * hover * empiricalInducedRatio(Math.sign(ct) * climb / hover)
+      const direct = (ct / k + lambda / 2) / (1 / 3 + mu * mu / 2)
+      if (Number.isFinite(direct)) {
+        if (direct <= loInit && bladeElementRotor(loInit, speedRadS, m.rotorRadiusM, m.rotorSolidity, axialMps, inPlaneMps, inflow).thrustN >= thrustN) return loInit
+        if (direct >= hiInit && bladeElementRotor(hiInit, speedRadS, m.rotorRadiusM, m.rotorSolidity, axialMps, inPlaneMps, inflow).thrustN <= thrustN) return hiInit
+        if (direct > loInit && direct < hiInit) {
+          const check = bladeElementRotor(direct, speedRadS, m.rotorRadiusM, m.rotorSolidity, axialMps, inPlaneMps, inflow).thrustN
+          if (Math.abs(check - thrustN) <= 1e-4 * Math.max(1, Math.abs(thrustN))) return direct
+        }
+      }
+    }
+    else {
+      return clamp(collectiveForThrust(thrustN, speedRadS, axialMps, inPlaneMps), loInit, hiInit)
+    }
+  }
+  let lo: number = loInit, hi: number = hiInit
   const thrust = (pitch: number) => bladeElementRotor(pitch, speedRadS, m.rotorRadiusM, m.rotorSolidity, axialMps, inPlaneMps, inflow).thrustN
   if (thrust(lo) >= thrustN) return lo
   if (thrust(hi) <= thrustN) return hi
@@ -81,7 +107,7 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
   const autorotationEnabled = options.powerLossResponse === 'autorotation-v1'
   const servos = options.swashplate ? createSwashplateServos(options.swashplate) : null
   let autorotating = false, flaring = false, lowTorqueSinceMs: number | null = null, autoCollective: number = k.flatPitchRad
-  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, latched = ''
+  let reference: string | null = null, sequence = 0, lastMeasurement: unknown = null, signature: string | null = null, capture = -Infinity, latched = ''
   const clock = createVehicleControllerClock(60)
   let spoolTarget = 0, governor = 0, throttle = 0, airborne = false, heading: number | null = null
   const approach = { key: '', downM: 0 }
@@ -148,10 +174,19 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
       if (e.nowMs !== c.nowMs || !fresh(a.capturedAtMs, 60) || !fresh(p.capturedAtMs, 200) || !fresh(p.predictedToMs, 40) || [...p.positionM, ...p.velocityMps, ...a.eulerRad].some(v => !Number.isFinite(v))) throw new Error('helicopter-estimate-epoch')
       const estimateReference = vehicleReference(e)
       if (!rate || rate.evidence !== 'modeled-qualified-imu' || rate.reference !== estimateReference || !fresh(rate.capturedAtMs, 40) || !rate.angularRateRadS.every(Number.isFinite)) throw new Error('helicopter-rate-unavailable')
-      const measurement = qualifyHelicopterMeasurement(c.measurement, c.nowMs, estimateReference), encoded = JSON.stringify(measurement)
+      const measurement = qualifyHelicopterMeasurement(c.measurement, c.nowMs, estimateReference)
       if (reference !== null && reference !== estimateReference) throw new Error('helicopter-estimate-reference-changed')
-      if (reference !== null && (measurement.sequence < sequence || (measurement.sequence === sequence && encoded !== signature) || (measurement.sequence > sequence && measurement.capturedAtMs <= capture))) throw new Error('helicopter-sensor-replay')
-      reference = measurement.reference; sequence = measurement.sequence; signature = encoded; capture = measurement.capturedAtMs
+      if (reference !== null) {
+        if (measurement.sequence < sequence) throw new Error('helicopter-sensor-replay')
+        if (measurement.sequence === sequence) {
+          signature ??= JSON.stringify(lastMeasurement)
+          if (JSON.stringify(measurement) !== signature) throw new Error('helicopter-sensor-replay')
+        }
+        else if (measurement.capturedAtMs <= capture) throw new Error('helicopter-sensor-replay')
+      }
+      if (measurement.sequence !== sequence || reference === null) {
+        reference = measurement.reference; sequence = measurement.sequence; lastMeasurement = measurement; signature = null; capture = measurement.capturedAtMs
+      }
       const omega = Number(measurement.values.rotorSpeedRadS), grounded = measurement.values.onSurface === true
       const [pn, pe, pd] = p.positionM as SensorVector, [vn, ve, vd] = p.velocityMps as SensorVector, [roll, pitch, yaw] = a.eulerRad
       const [wx, wy, wz] = rate.angularRateRadS

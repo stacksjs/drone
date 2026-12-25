@@ -194,8 +194,8 @@ function identity(size: number): number[] {
   return out
 }
 
-function multiply(a: number[], b: number[], rows: number, inner: number, columns: number): number[] {
-  const out = Array.from({ length: rows * columns }, () => 0)
+function multiply(a: ArrayLike<number>, b: ArrayLike<number>, rows: number, inner: number, columns: number): number[] {
+  const out = new Array<number>(rows * columns).fill(0)
   for (let i = 0; i < rows; i++) {
     for (let k = 0; k < inner; k++) {
       const value = a[i * inner + k]!
@@ -206,13 +206,13 @@ function multiply(a: number[], b: number[], rows: number, inner: number, columns
   return out
 }
 
-function transpose(a: number[], rows: number, columns: number): number[] {
-  const out = Array.from({ length: rows * columns }, () => 0)
+function transpose(a: ArrayLike<number>, rows: number, columns: number): number[] {
+  const out = new Array<number>(rows * columns).fill(0)
   for (let i = 0; i < rows; i++) for (let j = 0; j < columns; j++) out[j * rows + i] = a[i * columns + j]!
   return out
 }
 
-function symmetrize(a: number[], size: number) {
+function symmetrize(a: Float64Array | number[], size: number) {
   for (let i = 0; i < size; i++) {
     for (let j = i + 1; j < size; j++) {
       const mean = (a[i * size + j]! + a[j * size + i]!) / 2
@@ -223,7 +223,7 @@ function symmetrize(a: number[], size: number) {
 }
 
 /** Lower Cholesky factor, or null when the matrix is not numerically positive definite. */
-export function cholesky(a: number[], size: number): number[] | null {
+export function cholesky(a: ArrayLike<number>, size: number): number[] | null {
   const l = Array.from({ length: size * size }, () => 0)
   for (let i = 0; i < size; i++) {
     for (let j = 0; j <= i; j++) {
@@ -395,7 +395,9 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   let q = normalizeQuaternion([...initial.quaternionWxyz] as Quaternion)
   let bg: SensorVector = initial.gyroBiasRadS ? [...initial.gyroBiasRadS] : [0, 0, 0]
   let ba: SensorVector = initial.accelBiasMps2 ? [...initial.accelBiasMps2] : [0, 0, 0]
-  let cov = Array.from({ length: n * n }, () => 0)
+  const cov = new Float64Array(n * n)
+  const fpScratch = new Float64Array(n * n)
+  const covScratch = new Float64Array(n * n)
   const diagonal = [s.positionM, s.positionM, s.positionM, s.velocityMps, s.velocityMps, s.velocityMps, ...s.attitudeRad, s.gyroBiasRadS, s.gyroBiasRadS, s.gyroBiasRadS, s.accelBiasMps2, s.accelBiasMps2, s.accelBiasMps2]
   if (baro) diagonal.push(baro.offsetSigmaM)
   diagonal.forEach((sigma, i) => { cov[i * n + i] = sigma * sigma })
@@ -468,7 +470,8 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const kh = multiply(gain, h, n, m, n)
     for (let i = 0; i < n * n; i++) ikh[i]! -= kh[i]!
     const krk = multiply(multiply(gain, r, n, m, m), transpose(gain, n, m), n, m, n)
-    cov = multiply(multiply(ikh, cov, n, n, n), transpose(ikh, n, n), n, n, n).map((value, i) => value + krk[i]!)
+    const updated = multiply(multiply(ikh, cov, n, n, n), transpose(ikh, n, n), n, n, n)
+    for (let i = 0; i < n * n; i++) cov[i] = updated[i]! + krk[i]!
     symmetrize(cov, n)
     inject(dx)
     if (!cholesky(cov, n)) fail('covariance-not-positive-definite')
@@ -541,14 +544,65 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const deltaQ = rotationQuaternion(angle)
     q = normalizeQuaternion(multiplyQuaternion(q, deltaQ))
     // Discrete error-state transition (Sola 2017, eq. 269), local attitude error.
-    const f = identity(n)
-    setBlock(f, n, P, V, identity(3), dt)
-    setBlock(f, n, V, TH, multiply(r, skew(force), 3, 3, 3), -dt)
-    setBlock(f, n, V, BA, r, -dt)
-    setBlock(f, n, TH, TH, transpose(quaternionMatrix(deltaQ), 3, 3))
-    setBlock(f, n, TH, BG, identity(3), -dt)
-    // P is symmetric, so F (F P)^T = F P F^T; both products skip the zeros of the sparse F.
-    cov = multiply(f, transpose(multiply(f, cov, n, n, n), n, n), n, n, n)
+    // Exploit the exact block sparsity of F to compute F * P * F^T without allocating n x n matrices.
+    const fx = force[0], fy = force[1], fz = force[2]
+    const r00 = r[0]!, r01 = r[1]!, r02 = r[2]!
+    const r10 = r[3]!, r11 = r[4]!, r12 = r[5]!
+    const r20 = r[6]!, r21 = r[7]!, r22 = r[8]!
+    // F_v_th = -dt * R * [force]_x
+    const fvth00 = -dt * (r01 * fz - r02 * fy), fvth01 = -dt * (r02 * fx - r00 * fz), fvth02 = -dt * (r00 * fy - r01 * fx)
+    const fvth10 = -dt * (r11 * fz - r12 * fy), fvth11 = -dt * (r12 * fx - r10 * fz), fvth12 = -dt * (r10 * fy - r11 * fx)
+    const fvth20 = -dt * (r21 * fz - r22 * fy), fvth21 = -dt * (r22 * fx - r20 * fz), fvth22 = -dt * (r20 * fy - r21 * fx)
+    // F_v_ba = -dt * R
+    const fvba00 = -dt * r00, fvba01 = -dt * r01, fvba02 = -dt * r02
+    const fvba10 = -dt * r10, fvba11 = -dt * r11, fvba12 = -dt * r12
+    const fvba20 = -dt * r20, fvba21 = -dt * r21, fvba22 = -dt * r22
+    // F_th_th = R(deltaQ)^T
+    const rdq = quaternionMatrix(deltaQ)
+    const ft00 = rdq[0]!, ft01 = rdq[3]!, ft02 = rdq[6]!
+    const ft10 = rdq[1]!, ft11 = rdq[4]!, ft12 = rdq[7]!
+    const ft20 = rdq[2]!, ft21 = rdq[5]!, ft22 = rdq[8]!
+
+    // Step 1: fpScratch = F * cov
+    for (let j = 0; j < n; j++) {
+      // P rows: P + dt * V
+      fpScratch[0 * n + j] = cov[0 * n + j]! + dt * cov[3 * n + j]!
+      fpScratch[1 * n + j] = cov[1 * n + j]! + dt * cov[4 * n + j]!
+      fpScratch[2 * n + j] = cov[2 * n + j]! + dt * cov[5 * n + j]!
+      // V rows: V + F_v_th * TH + F_v_ba * BA
+      const t0 = cov[6 * n + j]!, t1 = cov[7 * n + j]!, t2 = cov[8 * n + j]!
+      const a0 = cov[12 * n + j]!, a1 = cov[13 * n + j]!, a2 = cov[14 * n + j]!
+      fpScratch[3 * n + j] = cov[3 * n + j]! + fvth00 * t0 + fvth01 * t1 + fvth02 * t2 + fvba00 * a0 + fvba01 * a1 + fvba02 * a2
+      fpScratch[4 * n + j] = cov[4 * n + j]! + fvth10 * t0 + fvth11 * t1 + fvth12 * t2 + fvba10 * a0 + fvba11 * a1 + fvba12 * a2
+      fpScratch[5 * n + j] = cov[5 * n + j]! + fvth20 * t0 + fvth21 * t1 + fvth22 * t2 + fvba20 * a0 + fvba21 * a1 + fvba22 * a2
+      // TH rows: F_th_th * TH - dt * BG
+      fpScratch[6 * n + j] = ft00 * t0 + ft01 * t1 + ft02 * t2 - dt * cov[9 * n + j]!
+      fpScratch[7 * n + j] = ft10 * t0 + ft11 * t1 + ft12 * t2 - dt * cov[10 * n + j]!
+      fpScratch[8 * n + j] = ft20 * t0 + ft21 * t1 + ft22 * t2 - dt * cov[11 * n + j]!
+      // BG, BA, and optional BO rows are identity
+      for (let i = BG; i < n; i++) fpScratch[i * n + j] = cov[i * n + j]!
+    }
+    // Step 2: covScratch = fpScratch * F^T
+    for (let i = 0; i < n; i++) {
+      const row = i * n
+      // P cols
+      covScratch[row + 0] = fpScratch[row + 0]! + dt * fpScratch[row + 3]!
+      covScratch[row + 1] = fpScratch[row + 1]! + dt * fpScratch[row + 4]!
+      covScratch[row + 2] = fpScratch[row + 2]! + dt * fpScratch[row + 5]!
+      // V cols
+      const t0 = fpScratch[row + 6]!, t1 = fpScratch[row + 7]!, t2 = fpScratch[row + 8]!
+      const a0 = fpScratch[row + 12]!, a1 = fpScratch[row + 13]!, a2 = fpScratch[row + 14]!
+      covScratch[row + 3] = fpScratch[row + 3]! + fvth00 * t0 + fvth01 * t1 + fvth02 * t2 + fvba00 * a0 + fvba01 * a1 + fvba02 * a2
+      covScratch[row + 4] = fpScratch[row + 4]! + fvth10 * t0 + fvth11 * t1 + fvth12 * t2 + fvba10 * a0 + fvba11 * a1 + fvba12 * a2
+      covScratch[row + 5] = fpScratch[row + 5]! + fvth20 * t0 + fvth21 * t1 + fvth22 * t2 + fvba20 * a0 + fvba21 * a1 + fvba22 * a2
+      // TH cols
+      covScratch[row + 6] = ft00 * t0 + ft01 * t1 + ft02 * t2 - dt * fpScratch[row + 9]!
+      covScratch[row + 7] = ft10 * t0 + ft11 * t1 + ft12 * t2 - dt * fpScratch[row + 10]!
+      covScratch[row + 8] = ft20 * t0 + ft21 * t1 + ft22 * t2 - dt * fpScratch[row + 11]!
+      // BG, BA, and optional BO cols are identity
+      for (let j = BG; j < n; j++) covScratch[row + j] = fpScratch[row + j]!
+    }
+    cov.set(covScratch)
     const qv = noise.accelDensity ** 2 * dt, qt = noise.gyroDensity ** 2 * dt
     const qbg = noise.gyroBiasWalk ** 2 * dt, qba = noise.accelBiasWalk ** 2 * dt
     for (let i = 0; i < 3; i++) {
@@ -688,7 +742,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     global = multiply(multiply(fromGlobal, global, n, n, n), transpose(fromGlobal, n, n), n, n, n)
     symmetrize(global, n)
     if (!cholesky(global, n)) { fail('covariance-not-positive-definite'); return { accepted: false as const, reason: 'filter-invalid' as const } }
-    cov = global
+    cov.set(global)
     yawResets++
     headingRejections = 0
     headingAtUs = atUs
@@ -830,7 +884,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     catch { throw new TypeError('Invalid inertial EKF state') }
     atUs = saved.atUs
     p = [...saved.positionM]; v = [...saved.velocityMps]; q = nextQ
-    bg = [...saved.gyroBiasRadS]; ba = [...saved.accelBiasMps2]; cov = [...saved.covariance]
+    bg = [...saved.gyroBiasRadS]; ba = [...saved.accelBiasMps2]; cov.set(saved.covariance)
     rate = [...saved.rateRadS]; headingAtUs = saved.headingAtUs
     headingRejections = saved.consecutiveHeadingRejections; yawResets = saved.yawResets
     if (baro) offset = saved.barometerOffsetM!

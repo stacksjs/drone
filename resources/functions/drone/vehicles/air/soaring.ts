@@ -77,14 +77,30 @@ export interface ThermalCentringInput {
 }
 export interface ThermalCentringState { mode: 'search' | 'climb', centreM: [number, number] | null, averageLiftMps: number, reason: string }
 
+const maxSoaringBuffer = 4096
+
 export function createThermalCentring(config: AirSoaringConfig = airSoaringConfig) {
+  if (!config || !Number.isFinite(config.speedMps) || config.speedMps <= 0
+    || !Number.isFinite(config.orbitRadiusM) || config.orbitRadiusM <= 0
+    || !Number.isFinite(config.peakWindowS) || config.peakWindowS <= 0
+    || !Number.isFinite(config.averagingS) || config.averagingS <= 0
+    || !Number.isFinite(config.centreSlewMps) || config.centreSlewMps < 0
+    || !Number.isFinite(config.estimateLagS) || config.estimateLagS < 0) {
+    throw new RangeError('Invalid thermal centring config')
+  }
   const circleS = 2 * Math.PI * config.orbitRadiusM / config.speedMps
   let samples: { atS: number, x: number, y: number, lift: number }[] = []
   let positions: { atS: number, x: number, y: number }[] = []
   let mode: 'search' | 'climb' = 'search', centre: [number, number] | null = null, enteredAtS = 0, lastAtS: number | null = null, reason = 'searching'
   const average = (fromS: number) => {
-    const recent = samples.filter(s => s.atS >= fromS)
-    return recent.length ? recent.reduce((t, s) => t + s.lift, 0) / recent.length : 0
+    let total = 0, count = 0
+    for (let i = samples.length - 1; i >= 0; i--) {
+      const s = samples[i]!
+      if (s.atS < fromS) break
+      total += s.lift
+      count++
+    }
+    return count ? total / count : 0
   }
   return {
     reset() {
@@ -95,14 +111,25 @@ export function createThermalCentring(config: AirSoaringConfig = airSoaringConfi
       const dtS = lastAtS === null ? 0 : input.atS - lastAtS
       lastAtS = input.atS
       samples.push({ atS: input.atS, x: input.positionM[0], y: input.positionM[1], lift: input.liftMps })
-      samples = samples.filter(s => s.atS >= input.atS - circleS)
+      const sampleCutoff = input.atS - circleS
+      let dropSamples = 0
+      while (dropSamples < samples.length && (samples[dropSamples]!.atS < sampleCutoff || samples.length - dropSamples > maxSoaringBuffer)) dropSamples++
+      if (dropSamples > 0) samples.splice(0, dropSamples)
       positions.push({ atS: input.atS, x: input.positionM[0], y: input.positionM[1] })
-      positions = positions.filter(s => s.atS >= input.atS - config.peakWindowS - config.estimateLagS - 1)
+      const positionCutoff = input.atS - config.peakWindowS - config.estimateLagS - 1
+      let dropPositions = 0
+      while (dropPositions < positions.length && (positions[dropPositions]!.atS < positionCutoff || positions.length - dropPositions > maxSoaringBuffer)) dropPositions++
+      if (dropPositions > 0) positions.splice(0, dropPositions)
       const shortLift = average(input.atS - config.averagingS)
       if (mode === 'search') {
-        const window = samples.filter(sample => sample.atS >= input.atS - config.peakWindowS)
-        const peak = window.reduce((best, sample) => sample.lift > best.lift ? sample : best, window[0]!)
-        const passedPeak = peak !== window.at(-1) && input.liftMps < peak.lift - config.peakDropMps
+        const peakCutoff = input.atS - config.peakWindowS
+        let peak = samples[samples.length - 1]!
+        for (let i = 0; i < samples.length; i++) {
+          const sample = samples[i]!
+          if (sample.atS < peakCutoff) continue
+          if (sample.lift > peak.lift || (sample.atS >= peakCutoff && peak.atS < peakCutoff)) peak = sample
+        }
+        const passedPeak = peak !== samples[samples.length - 1] && input.liftMps < peak.lift - config.peakDropMps
         if (input.steady && shortLift >= config.entryLiftMps && passedPeak && input.heightM < config.ceilingM - config.reentryMarginM && input.heightM >= input.floorHeightM + config.floorMarginM) {
           const core = positions.find(sample => sample.atS >= peak.atS - config.estimateLagS) ?? peak
           mode = 'climb'; centre = [core.x, core.y]; enteredAtS = input.atS; reason = 'lift-entered'
@@ -115,10 +142,18 @@ export function createThermalCentring(config: AirSoaringConfig = airSoaringConfi
         else if (input.atS - enteredAtS >= config.minimumClimbS && circleLift < config.exitLiftMps) { mode = 'search'; centre = null; reason = 'lift-lost' }
         else if (input.atS - enteredAtS >= circleS && centre) {
           // Lift-weighted centroid of the last circle; the floor keeps even lift from moving it.
-          const floor = Math.min(...samples.map(s => s.lift)) - 0.1
-          const weight = samples.reduce((t, s) => t + s.lift - floor, 0)
-          const target = [samples.reduce((t, s) => t + (s.lift - floor) * s.x, 0) / weight, samples.reduce((t, s) => t + (s.lift - floor) * s.y, 0) / weight]
-          const dx = target[0]! - centre[0], dy = target[1]! - centre[1], distance = Math.hypot(dx, dy), limit = config.centreSlewMps * dtS
+          let minLift = Infinity
+          for (let i = 0; i < samples.length; i++) {
+            const lift = samples[i]!.lift
+            if (lift < minLift) minLift = lift
+          }
+          const floor = minLift - 0.1
+          let weight = 0, weightedX = 0, weightedY = 0
+          for (let i = 0; i < samples.length; i++) {
+            const s = samples[i]!, w = s.lift - floor
+            weight += w; weightedX += w * s.x; weightedY += w * s.y
+          }
+          const dx = weightedX / weight - centre[0], dy = weightedY / weight - centre[1], distance = Math.hypot(dx, dy), limit = config.centreSlewMps * dtS
           const scale = distance > limit ? limit / distance : 1
           centre = [centre[0] + dx * scale, centre[1] + dy * scale]
           reason = 'centring'

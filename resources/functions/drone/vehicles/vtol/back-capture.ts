@@ -114,6 +114,7 @@ export function forecastVtolBackCapture(c: VehicleControllerContext, request: Ve
     const prediction: VehicleVtolBackCapturePrediction = { role, waitMs, windMps: [...predictedWind], status: 'expired', reason: 'forecast-hover-deadline', rotaryAtMs: null, rotaryPositionM: null, confirmedAtMs: null, requiredWh: null }
     report.predictions.push(prediction)
     let state = model.snapshot(), actuators = Array(8).fill(0), measurement = structuredClone(m), measurementPose = structuredClone(pose)
+    const baseEstimate = structuredClone(c.estimate), covCopy = structuredClone(cov)
     const history = new Map<number, typeof state>([[c.nowMs, state]])
     let sequence = m.sequence
     for (let elapsed = 0; elapsed <= horizonMs; elapsed += 4) {
@@ -127,13 +128,15 @@ export function forecastVtolBackCapture(c: VehicleControllerContext, request: Ve
         const speed = Math.hypot(...relative)
         measurement = { version: 1, vehicle: 'vtol', evidence: 'modeled-vehicle-sensors', reference: request.reference, sequence: ++sequence, capturedAtMs: now - 60, receivedAtMs: now,
           values: { onSurface: captured.onSurface, stopped: Math.hypot(...captured.velocityMps) <= 0.2, airspeedMps: speed, differentialPressurePa: 0.5 * vtolModel.wing.densityKgM3 * speed ** 2, alphaRad: Math.atan2(relative[2], relative[0]), betaRad: Math.atan2(relative[1], Math.hypot(relative[0], relative[2])), rotorThrustN: captured.details.rotorThrustN as number, pusherThrustN: captured.details.pusherThrustN as number, ...renderVtolElectricalMeasurement(captured) } }
-        measurementPose = { capturedAtMs: now - 60, reference: request.reference, positionM: [...captured.positionM], velocityMps: [...captured.velocityMps], covarianceBlocks: structuredClone(cov), quaternionWxyz: [...captured.quaternionWxyz], positionCapturedAtMs: now - 60, positionPredictedToMs: now - 60, attitudeCapturedAtMs: now - 60, attitudePredictedToMs: now - 60, gyroCapturedAtMs: now - 60, attitudePrediction: 'qualified-gyro-hold' }
+        measurementPose = { capturedAtMs: now - 60, reference: request.reference, positionM: [...captured.positionM], velocityMps: [...captured.velocityMps], covarianceBlocks: covCopy, quaternionWxyz: [...captured.quaternionWxyz], positionCapturedAtMs: now - 60, positionPredictedToMs: now - 60, attitudeCapturedAtMs: now - 60, attitudePredictedToMs: now - 60, gyroCapturedAtMs: now - 60, attitudePrediction: 'qualified-gyro-hold' }
       }
       const previous = history.get(now - 20) ?? state
-      const estimate = structuredClone(c.estimate)
-      estimate.nowMs = now
-      estimate.localPosition = { ...estimate.localPosition!, positionM: [...state.positionM], velocityMps: [...state.velocityMps], capturedAtMs: now, predictedToMs: now }
-      estimate.attitude = { ...estimate.attitude!, quaternionWxyz: [...previous.quaternionWxyz], capturedAtMs: now - 20 }
+      const estimate = {
+        ...baseEstimate,
+        nowMs: now,
+        localPosition: { ...baseEstimate.localPosition!, positionM: [...state.positionM] as SensorVector, velocityMps: [...state.velocityMps] as SensorVector, capturedAtMs: now, predictedToMs: now },
+        attitude: { ...baseEstimate.attitude!, quaternionWxyz: [...previous.quaternionWxyz] as Quaternion, capturedAtMs: now - 20 },
+      }
       const context: VehicleControllerContext = { ...c, nowMs: now, estimate, measurement, measurementPose, controlRate: { evidence: 'modeled-qualified-imu', reference: request.reference, capturedAtMs: now - 20, angularRateRadS: [...previous.angularRateRadS] }, mission: { ...c.mission, elapsedMs: c.mission.elapsedMs + elapsed } }
       let output
       try { output = control.step(context) }
