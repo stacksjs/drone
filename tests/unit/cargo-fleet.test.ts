@@ -261,6 +261,33 @@ test('the receiver flies round a source that stands in its route, there and back
   for (const trace of [runtime.trace, source.trace]) expect(parseVehicleMissionTrace(JSON.stringify(trace))).toEqual(trace)
 })
 
+test('a loaded receiver already on its way holds in the air, then flies round the source and still delivers', () => {
+  const run = simulateCargoFleet({ scenario: 'source-blocks-route-in-flight' }), { runtime } = run.receiver, source = run.source.runtime
+  expect(run.status).toBe('completed')
+  expect(source.status).toBe('completed')
+  const siteFrom = runtime.transitions.find(row => row.taskId === 'site')!.atMs, held = runtime.transitions.find(row => row.taskId === 'site' && row.state === 'paused')!.atMs
+  const blockedFrom = source.transitions.find(row => row.taskId === 'block' && row.state === 'paused')!.atMs, blockedUntil = source.transitions.find(row => row.taskId === 'block' && row.state === 'running' && row.atMs > blockedFrom)!.atMs
+  // The source moved into the route only after the receiver had started its delivery leg.
+  expect(source.transitions.find(row => row.taskId === 'block')!.atMs).toBeGreaterThan(siteFrom)
+  const revision = runtime.mission.revision!
+  expect(revision).toMatchObject({ count: 1, interruptedTaskId: 'site' })
+  expect(revision.acceptedAtMs).toBeGreaterThanOrEqual(blockedFrom + cargoFleetSeparation.rerouteAfterMs - 500)
+  // It stayed in the air with the parcel from the hold until the drop.
+  const waiting = runtime.path.filter(row => row.atMs >= held && row.atMs <= revision.acceptedAtMs)
+  expect(waiting.length).toBeGreaterThan(10)
+  expect(waiting.every(row => row.truthPositionM[2] < -.7)).toBe(true)
+  const flown = runtime.transitions.map(row => row.taskId)
+  for (const taskId of ['detour-start', 'detour-out-1', 'detour-release', 'detour-back-1', 'home', 'land']) expect(flown).toContain(taskId)
+  for (const taskId of ['detour-depart', 'release', 'alternate-approach']) expect(flown).not.toContain(taskId)
+  expect(runtime.transitions.at(-1)!.atMs).toBeLessThan(blockedUntil)
+  expect(run.separation.nearestFlying.distanceM!).toBeGreaterThan(cargoFleetSeparation.protectedM)
+  expect(run.separation.traffic.diverted).toBe(false)
+  expect(run.receiver.delivery.outcome).toBe('received')
+  expect(run.ownership.owner).toBe('final-parcel-actor')
+  expect(run.ownership.maximumMassErrorKg).toBeLessThan(1e-12)
+  for (const trace of [runtime.trace, source.trace]) expect(parseVehicleMissionTrace(JSON.stringify(trace))).toEqual(trace)
+})
+
 test('a carrier that loses the other in flight holds, then lands at its alternate with the parcel', () => {
   const run = simulateCargoFleet({ scenario: 'source-silent-after-receiver-departs' })
   expect(run.status).toBe('unqualified')

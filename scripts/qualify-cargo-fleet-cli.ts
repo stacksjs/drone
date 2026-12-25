@@ -26,6 +26,7 @@ for (const [scenario, status, owner, massKg, custody] of [
   ['source-holds-after-delivery', 'completed', 'final-parcel-actor', 1.5, 'received'],
   ['source-silent-after-receiver-departs', 'unqualified', 'receiver-body', 1.6, 'received'],
   ['source-blocks-delivery-route', 'completed', 'final-parcel-actor', 1.5, 'received'],
+  ['source-blocks-route-in-flight', 'completed', 'final-parcel-actor', 1.5, 'received'],
 ] as const) {
   const r = await runBoundedHostProcess([binary, 'cargo:fleet', '--scenario', scenario], { cwd: output, timeoutMs: 30000, stdoutBytes: 16384, stderrBytes: 1024, strictUtf8: true, label: 'Compiled cargo fleet ' + scenario })
   const bytes = Buffer.from(r.stdout, 'utf8')
@@ -47,7 +48,7 @@ for (const [scenario, status, owner, massKg, custody] of [
   if (scenario === 'source-kill-after-station-receipt' && (s.receiver.missionState !== 'aborted' || s.separation.actions.map((row: { action: string }) => row.action).join() !== 'pause,abort' || s.transfer.finalRelease !== null || s.faultInjection.anchoredAtMs !== s.source.delivery.acknowledgedAtMs || s.faultInjection.triggeredAtMs !== s.faultInjection.anchoredAtMs + 4 || s.transfer.intake.atMs <= s.faultInjection.triggeredAtMs)) throw new Error('Unqualified copied source kill')
   if (status === 'completed' && s.separation.nearestFlying.distanceM !== null && s.separation.nearestFlying.distanceM < s.separation.protectedM) throw new Error('Unqualified copied carrier separation: ' + scenario)
   if (scenario === 'source-silent-after-receiver-departs' && (s.receiver.missionReason !== 'abort-landed' || s.separation.reports.lost < 1 || s.transfer.finalRelease !== null)) throw new Error('Unqualified copied silent source')
-  if ((s.receiver.revision?.count ?? 0) !== (scenario === 'source-blocks-delivery-route' ? 1 : 0)) throw new Error('Unqualified copied carrier route change: ' + scenario)
+  if ((s.receiver.revision?.count ?? 0) !== (scenario === 'source-blocks-delivery-route' || scenario === 'source-blocks-route-in-flight' ? 1 : 0)) throw new Error('Unqualified copied carrier route change: ' + scenario)
   if (scenario === 'receiver-kill-after-intake' && (s.transfer.intake.outcome !== 'attached' || s.faultInjection.anchoredAtMs !== s.transfer.intake.atMs || s.faultInjection.triggeredAtMs !== s.transfer.intake.atMs + 4 || s.receiver.intake.receiptCapturedAtMs !== null || s.receiver.intake.acknowledgedAtMs !== null || s.transfer.finalRelease !== null)) throw new Error('Unqualified copied receiver kill')
   if (scenario === 'receiver-pad-motion-during-rail' && (s.receiver.fault !== 'material-receive-interlocks' || s.station.phase !== 'cancelled' || s.station.ownedMassKg !== .1 || s.transfer.intake !== null || JSON.stringify(s.faultInjection.forceN) !== '[4,0,0]')) throw new Error('Unqualified copied pad motion')
   if (scenario === 'receiver-containment-breach-after-intake-receipt' && (s.receiver.fault !== 'mission-fence-breach' || Math.hypot(s.receiver.finalPositionM[0], s.receiver.finalPositionM[1]) <= 12 || s.faultInjection.anchoredAtMs !== s.receiver.intake.acknowledgedAtMs || s.faultInjection.triggeredAtMs !== s.faultInjection.anchoredAtMs + 4 || JSON.stringify(s.faultInjection.forceN) !== '[8,0,0]' || s.faultInjection.forceRampMs !== 2000 || s.transfer.finalRelease !== null)) throw new Error('Unqualified copied containment')

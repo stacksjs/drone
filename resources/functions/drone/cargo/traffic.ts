@@ -141,8 +141,9 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     let from: SensorVector = own.positionM
     for (const stop of stopsM) {
       const startM: SensorVector = [from[0], from[1], stop[2]]
+      // A carrier that stopped in the air can hold inside the margin. Its first leg then never gets closer than it is.
       // Every waypoint is a full stop, so a wider turn with fewer of them is quicker.
-      const route = planColumnRoute({ columns, startM, goalM: stop, marginM, within: p => Math.hypot(p[0], p[1]) <= areaRadiusM, ringScales: [1, 1.25, 1.5, 2], stopCostM: 2 })
+      const route = planColumnRoute({ columns, startM, goalM: stop, marginM, startMarginM: from === own.positionM && !own.grounded ? 0 : marginM, within: p => Math.hypot(p[0], p[1]) <= areaRadiusM, ringScales: [1, 1.25, 1.5, 2], stopCostM: 2 })
       if (!route) return null
       legs.push(route.slice(1)); from = stop
     }

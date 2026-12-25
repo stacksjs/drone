@@ -27,6 +27,7 @@ The [single-carrier guide](cargo-delivery.md) retains the wider operations evide
 ./buddy cargo:fleet --scenario source-holds-after-delivery
 ./buddy cargo:fleet --scenario source-silent-after-receiver-departs
 ./buddy cargo:fleet --scenario source-blocks-delivery-route
+./buddy cargo:fleet --scenario source-blocks-route-in-flight
 ./buddy cargo:fleet --scenario intake-receipt-loss --inspect
 ```
 
@@ -49,7 +50,7 @@ controller, output watchdog and primary/backup radio observer.
 
 A begins at [0, 0, -0.1] m with a 0.1 kg body-forward point at 0.08 m. B begins at
 [3, 2, -0.1] m with a declared empty joint. The first site is [3, 0, 0] m and the final
-recipient site is [6, 2, 0] m, or [10, 2, 0] m in `source-blocks-delivery-route`, each with a 0.35 m horizontal acceptance disc. Both bodies
+recipient site is [6, 2, 0] m, or [10, 2, 0] m in the two `source-blocks` scenarios, each with a 0.35 m horizontal acceptance disc. Both bodies
 use the declared flat -0.1 m ground datum; the parcel capture plane is down 0. No landing
 gear, collision/contact geometry, wind/weather envelope or surveyed field is inferred.
 
@@ -142,10 +143,11 @@ B uses the [crossing rule](cargo-crossing.md#the-rule) against A's delayed repor
   silent. After 25 s it ends its mission there and keeps the parcel. This also covers leaving empty for the alternate.
 - **On the way to the site:** B holds in the air for the same reasons. After 25 s it lands at its alternate with
   the parcel.
-- **Before takeoff, with A standing still in the way:** B plans [a way round](cargo-crossing.md#going-round), to the
+- **Before takeoff or on the way to the site, with A standing still in the way:** B plans [a way round](cargo-crossing.md#going-round), to the
   site and back, after A has stood still for 3 s. The route keeps 1 m more than the rule asks for, because a carrier
   bows about half a meter off its longest legs in this model. If A stands too close to the pad, as in
-  `source-holds-after-delivery`, there is no way round and B waits.
+  `source-holds-after-delivery`, there is no way round and B waits. B plans once per flight, so if A blocks the
+  new route too, B holds and then lands at its alternate.
 - **On the detour, out and back:** B can still hold in the air as on the way to the site.
 - **On the last leg home, and to the alternate:** B does not hold. It has no better place to wait.
 

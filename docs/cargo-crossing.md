@@ -65,7 +65,8 @@ The distance is horizontal and comes from the physics, not from the reports.
 
 - B is holding because of this rule, and the last report still shows a conflict.
 - A has reported standing still for 3 s, without a gap in its reports. A parked carrier counts too.
-- There is enough room around A, at B's own position and at every stop.
+- There is enough room around A, at B's own position and at every stop. In the air, B may have stopped inside the
+  extra margin. It can still leave, on a first leg that never gets closer to A than it already is.
 
 The search is the one from [range-backed navigation](navigation.md), with A's reported place as the only obstacle.
 B stops at every waypoint, so a wider turn with fewer of them wins over a tight one. The new legs replace the

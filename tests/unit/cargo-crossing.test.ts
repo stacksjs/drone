@@ -217,6 +217,10 @@ test('a held carrier plans round one that stands still, and only then', () => {
   refused(held(4000, () => ({}), { positionM: [0, -1.8, -1], grounded: true }))
   expect(t.wayRound(last, [[0, 1.8, -1]], options)).toBeNull()
   expect(t.wayRound(last, [stop], { ...options, marginM: 3.48, areaRadiusM: 5.1 })).toBeNull()
+  // One in the air can have stopped inside the margin. It may still leave, never closer than it already is.
+  const near = held(4000, () => ({}), { positionM: [0, -1.8, -1] }), away = near.t.wayRound(near.last, [stop], options)![0]!
+  expect(legDistanceM([0, -1.8], [away[0]![0], away[0]![1]], [0, 0], [0, 0])).toBeGreaterThanOrEqual(1.8 - 1e-9)
+  for (let i = 1; i < away.length; i++) expect(legDistanceM([away[i - 1]![0], away[i - 1]![1]], [away[i]![0], away[i]![1]], [0, 0], [0, 0])).toBeGreaterThanOrEqual(2 - 1e-9)
   // It plans only for a hold this rule started.
   expect(t.wayRound({ ...last, missionState: 'running' }, [stop], options)).toBeNull()
   for (const bad of [{ ...options, stillForMs: 100 }, { ...options, marginM: -1 }, { ...options, areaRadiusM: Number.NaN }]) expect(() => t.wayRound(last, [stop], bad)).toThrow()
