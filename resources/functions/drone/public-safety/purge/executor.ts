@@ -121,7 +121,8 @@ async function noPreparation(tx: TransactionHandle, context: Context, item: Purg
   await recordStep(tx, context, 'result', delta)
 }
 async function fileUnit(id: number, remainingBytes: number): Promise<{ progressed: boolean, chargedBytes: number, budgetBlocked: boolean }> {
-  const staged = await writeTransaction(async tx => {
+  // This reads before it writes. Taking SQLite's only writer lock first would let a stopped executor block all others.
+  const staged = await transaction(async tx => {
     const context = await current(tx, id)
     let item: PurgeItemRow | undefined
     for (const kind of ['file', 'directory', 'artifact']) {

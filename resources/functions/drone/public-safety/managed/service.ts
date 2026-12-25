@@ -200,8 +200,9 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
       next.receipt_json = encoded
       return event(tx, access, next, 'ownership-recorded', requestId, fingerprint, 'prepare')
     }, { retries: 0 })
-    // The actual identity COMMIT has resolved before any call to the payload closure.
-    await writeTransaction(async tx => {
+    // The actual identity COMMIT has resolved before any call to the payload closure. Access is checked before the
+    // first write, so a writer stopped there must not hold SQLite's only writer lock and block an accepted purge.
+    await transaction(async tx => {
       const access = await locked(tx, key, 'create'), current = await findArtifact(tx, access, artifactKey)
       if (!prepared || current.state !== 'prepared' || current.version !== owned.artifact.version || current.receipt_json !== JSON.stringify(prepared.receipt)) conflict()
       await boundSource(tx, access, current)
