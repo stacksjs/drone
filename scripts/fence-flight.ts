@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import type { createPx4Driver, GeofenceRegion, MissionItem, RallyPoint } from '../resources/functions/drone/drivers'
 import type { AutopilotDriverId } from '../resources/functions/drone/drivers/profiles'
+import { checkRouteAgainstFence } from '../resources/functions/drone/drivers/route-fence'
 import { defaultLimits } from '../resources/functions/drone/safety'
 import { at, flightProfiles } from './uploaded-mission-flight'
 
@@ -71,6 +72,10 @@ export async function flyFencedMission(adapter: Pick<Awaited<ReturnType<typeof c
     { command: 22, frame: 6, ...at(...home), altitudeM }, { command: 178, speedMps: 2 },
     waypoint(home), waypoint(far), waypoint(home), { command: 21, frame: 6, ...at(...home), altitudeM: 0 },
   ]
+  // The driver's own check has to name both crossings before the vehicle accepts the same plan and flies them.
+  const route = checkRouteAgainstFence(items, [region], { driver, start: at(...home), marginM: 1 }), farIndex = items.findIndex(item => item.command === 16 && item.latitudeDeg === at(...far).latitudeDeg)
+  assert.deepEqual(route.blocked.map(leg => [leg.fromIndex, leg.toIndex, leg.clearanceM]), [[farIndex - 1, farIndex, 0], [farIndex, farIndex + 1, 0]])
+  assert.deepEqual(route.unchecked, [])
   assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
   if (profile.requestProgress) await p.setMessageRate(42, 5)
 
@@ -110,7 +115,7 @@ export async function flyFencedMission(adapter: Pick<Awaited<ReturnType<typeof c
   const trueLanding = await truth?.() ?? null, landing = trueLanding ?? down.position
   const breach = left as typeof left | null
   const result = {
-    shape, response, settings: written, items: items.length, modes, deepestInsideM, closestToFarM, maxAltitudeM, leftMission: breach,
+    shape, response, settings: written, items: items.length, route, modes, deepestInsideM, closestToFarM, maxAltitudeM, leftMission: breach,
     modeAfterDisarm: down.mode, landed: down.position, trueLanding, fromHomeM: distance(landing, home), fromRallyM: distance(landing, rally),
     messages: p.messages().map(({ severity, text }) => ({ severity, text })), minimumReservePercent: 30,
   }

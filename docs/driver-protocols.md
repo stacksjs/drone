@@ -709,7 +709,8 @@ two fences on each pinned simulator, and only the fence action differs between t
 What this showed:
 
 - **The plan was accepted.** Both firmwares check the places in a plan and not the path between them, so an
-  accepted upload does not mean that the route stays clear of a fence.
+  accepted upload does not mean that the route stays clear of a fence. [Check the route](#check-a-route-against-a-fence)
+  first. Before each flight that check has to name the two legs that cross.
 - **The vehicle does go in.** It reacts after it has crossed the edge. These flights were at 2 m/s without wind,
   and a faster vehicle goes further. Leave room around anything that must not be reached.
 - **PX4 waits first.** It holds for 5 seconds before it returns.
@@ -722,6 +723,27 @@ What this showed:
   sources. The flights only cover a rally point that is closer than home.
 
 Polygons to stay outside, circles to stay inside, several regions at once and altitude limits were not flown.
+
+### Check a route against a fence
+
+`checkRouteAgainstFence(items, regions, { driver, start, marginM })` checks the straight legs of a plan before it is
+uploaded. It sends nothing, and an upload does not run it or depend on it.
+
+- **`start`** is where the vehicle takes off. ArduCopter
+  [climbs where it stands](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/ArduCopter/mode_auto.cpp#L420-L423)
+  and ignores the position of a takeoff item. PX4 flies to it.
+- **`marginM`** is the distance that each leg must keep from every edge. It has to cover position error, wind and
+  rounded corners. It has no default, because this driver cannot know them.
+- **`blocked`** names each leg that comes too close, with its region and the distance it does keep. That is zero when
+  any of the leg is on the wrong side.
+- **`unchecked`** names each leg it cannot judge: a return, whole turns, or a leg over 2 km. `clear` is `false` when
+  there is one.
+
+A jump adds its leg back to the target. A leg has to satisfy every region, which is what both firmwares do by default.
+ArduPilot can be set to accept any one of several stay-inside areas. This check stays stricter than that.
+
+It does not know the height, the fence settings, a detour the vehicle makes, or the way to a rally point. A clear
+result is not permission to fly.
 
 ## Resume
 
