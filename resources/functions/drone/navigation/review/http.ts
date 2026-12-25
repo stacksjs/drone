@@ -15,8 +15,8 @@ export async function patrolHttpBoundary(request: Request, next: () => Response 
   try { result = await next() }
   catch (error) { result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Patrol request failed'), request) }
   if (!result) return result
-  if (result.status >= 400) return failure(result.status)
-  if (result.status >= 300) return failure(401)
+  if (result.status >= 400) { void result.body?.cancel().catch(() => {}); return failure(result.status) }
+  if (result.status >= 300) { void result.body?.cancel().catch(() => {}); return failure(401) }
   const outputHeaders = new Headers(result.headers)
   for (const [key, value] of Object.entries(headers)) outputHeaders.set(key, value)
   return new Response(result.body, { status: result.status, headers: outputHeaders })

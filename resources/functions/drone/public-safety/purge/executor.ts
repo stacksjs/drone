@@ -123,7 +123,7 @@ async function noPreparation(tx: TransactionHandle, context: Context, item: Purg
 async function fileUnit(id: number, remainingBytes: number): Promise<{ progressed: boolean, chargedBytes: number, budgetBlocked: boolean }> {
   // This reads before it writes. Taking SQLite's only writer lock first would let a stopped executor block all others.
   const staged = await transaction(async tx => {
-    const context = await current(tx, id)
+    await current(tx, id)
     let item: PurgeItemRow | undefined
     for (const kind of ['file', 'directory', 'artifact']) {
       item = asRow<PurgeItemRow>(await tx.selectFrom(purgeTables.item).selectAll().where('purge_id', '=', id).where('kind', '=', kind).where('state', 'in', ['planned', 'armed']).orderBy('ordinal', 'asc').limit(1).executeTakeFirst())
@@ -133,15 +133,7 @@ async function fileUnit(id: number, remainingBytes: number): Promise<{ progresse
     const chargedBytes = item.kind === 'file' ? item.planned_bytes : 0
     if (chargedBytes === null || !Number.isSafeInteger(chargedBytes) || chargedBytes < 0 || chargedBytes > 33554432) throw new PurgeFileBlocked('capacity-exceeded')
     if (chargedBytes > remainingBytes) return { budgetBlocked: true as const }
-    if (item.kind === 'artifact') {
-      const artifact = JSON.parse(item.planned_json) as { receipt_json: string | null }
-      if (artifact.receipt_json === null) await noPreparation(tx, context, item)
-      else {
-        await updateItem(tx, item, { state: 'verified-absent', result_code: 'absence-reconciled', verified_at_iso: new Date().toISOString() })
-        await recordStep(tx, context, 'result')
-      }
-      return { done: true as const }
-    }
+    if (item.kind === 'artifact') return { artifactItem: item }
     let registeredNames: Record<string, string[]> | undefined
     if (item.parent_item_id !== null) {
       const parent = asRow<PurgeItemRow>(await tx.selectFrom(purgeTables.item).selectAll().where('id', '=', item.parent_item_id).where('purge_id', '=', id).where('kind', '=', 'artifact').executeTakeFirst())
@@ -152,7 +144,21 @@ async function fileUnit(id: number, remainingBytes: number): Promise<{ progresse
   }, { retries: 0 })
   if (!staged) return { progressed: false, chargedBytes: 0, budgetBlocked: false }
   if ('budgetBlocked' in staged) return { progressed: false, chargedBytes: 0, budgetBlocked: true }
-  if ('done' in staged) return { progressed: true, chargedBytes: 0, budgetBlocked: false }
+  if ('artifactItem' in staged && staged.artifactItem) {
+    const artifactItem = staged.artifactItem
+    await writeTransaction(async tx => {
+      const context = await current(tx, id)
+      const lockedItem = asRow<PurgeItemRow>(await lockRow(tx, purgeTables.item, { id: artifactItem.id })) ?? purgeConflict()
+      if (lockedItem.version !== artifactItem.version || lockedItem.generation !== artifactItem.generation || lockedItem.state !== artifactItem.state || lockedItem.kind !== 'artifact') purgeConflict()
+      const artifact = JSON.parse(lockedItem.planned_json) as { receipt_json: string | null }
+      if (artifact.receipt_json === null) await noPreparation(tx, context, lockedItem)
+      else {
+        await updateItem(tx, lockedItem, { state: 'verified-absent', result_code: 'absence-reconciled', verified_at_iso: new Date().toISOString() })
+        await recordStep(tx, context, 'result')
+      }
+    }, { retries: 0 })
+    return { progressed: true, chargedBytes: 0, budgetBlocked: false }
+  }
   let item = staged.item!
   const registeredNames = staged.registeredNames
   if (item.state === 'planned') {
@@ -220,17 +226,18 @@ async function minimize(tx: TransactionHandle, context: Context, maxRows: number
   const at = new Date().toISOString(), until = new Date(Date.parse(at) + row.receipt_retention_days * 86400000).toISOString()
   await recordStep(tx, context, 'complete', zeroPurgeProgress(), { state: 'complete', fs_state: 'complete', db_state: 'complete', completed_at_iso: at, receipt_retain_until_iso: until, outcome_code: null, blocked_at_iso: null, review_due_at_iso: null, frozen_header_json: '{}', build_cursor_json: '{}', db_cursor_json: '{}', minimize_cursor_json: '{}', build_digest: null, materialized_counts_json: '{}', next_eligible_at_iso: until })
 }
-async function retireMetadata(tx: TransactionHandle, context: Context, maxRows: number): Promise<void> {
+async function retireMetadata(tx: TransactionHandle, context: Context, maxRows: number): Promise<boolean> {
   requirePurgeEnabled()
   if (context.row.state !== 'complete' || !context.row.receipt_retain_until_iso || Date.parse(context.row.receipt_retain_until_iso) > Date.now()) purgeConflict()
   for (const [table, column, id] of [[purgeTables.event, 'purge_id', context.row.id], ['public_safety_retention_events', 'scope_id', context.scope.id], ['public_safety_incident_members', 'incident_id', context.incident.id]] as const) {
     const rows = asRows<{ id: number }>(await tx.selectFrom(table).select('id').where(column, '=', id).orderBy('id', 'asc').limit(maxRows).execute())
-    if (rows.length) { requirePurgeEnabled(); await tx.deleteFrom(table).where('id', 'in', rows.map(value => value.id)).execute(); return }
+    if (rows.length) { requirePurgeEnabled(); await tx.deleteFrom(table).where('id', 'in', rows.map(value => value.id)).execute(); return false }
   }
   requirePurgeEnabled()
   await tx.deleteFrom(purgeTables.purge).where('id', '=', context.row.id).execute()
   await tx.deleteFrom('public_safety_retention_scopes').where('id', '=', context.scope.id).execute()
   await tx.deleteFrom('public_safety_incidents').where('id', '=', context.incident.id).where('status', '=', 'purged').execute()
+  return true
 }
 /** Trusted bounded executor. No scheduler registration, clock lease, impersonated human or detached work. */
 export async function runPublicSafetyPurgeBatch(options: BatchOptions = {}): Promise<PurgeBatchResult> {
@@ -250,7 +257,14 @@ export async function runPublicSafetyPurgeBatch(options: BatchOptions = {}): Pro
     try {
       const context = await transaction(tx => current(tx, selected.id), { retries: 0 })
       if (context.row.build_digest === null && context.row.sealed_totals_json === '{}') await writeTransaction(async tx => { const value = await current(tx, selected.id); await buildPurgePage(tx, value.row, value.incident, value.scope) }, { retries: 0 })
-      else if (context.row.state === 'complete') { phase = 'retire'; if (!context.row.receipt_retain_until_iso || Date.parse(context.row.receipt_retain_until_iso) > Date.now()) break; await writeTransaction(async tx => retireMetadata(tx, await current(tx, selected.id), maxRows), { retries: 0 }); units++; break }
+      else if (context.row.state === 'complete') {
+        phase = 'retire'
+        if (!context.row.receipt_retain_until_iso || Date.parse(context.row.receipt_retain_until_iso) > Date.now()) break
+        const retiredAll = await writeTransaction(async tx => retireMetadata(tx, await current(tx, selected.id), maxRows), { retries: 0 })
+        units++
+        if (retiredAll) break
+        continue
+      }
       else if (context.row.sealed_totals_json !== '{}') { phase = 'minimize'; await writeTransaction(async tx => minimize(tx, await current(tx, selected.id), maxRows), { retries: 0 }) }
       else {
         phase = 'db'

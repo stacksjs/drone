@@ -78,7 +78,7 @@ function missing(path: string): boolean {
   try { lstatSync(path); return false }
   catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true; throw error }
 }
-function ledger(receipt: PreparedCompletedArtifactReceipt, files: readonly FilePlan[]): void {
+function ledger(receipt: PreparedCompletedArtifactReceipt, files: readonly FilePlan[]): Map<string, CompletedArtifactIdentity> {
   sameRoot(receipt.parent)
   qualifiedReceipt(receipt)
   if (dirname(receipt.directory) !== receipt.parent.path || receipt.root.path !== receipt.directory || receipt.completedManifest !== join(receipt.directory, 'manifest.json') || receipt.pendingManifest.path !== join(receipt.directory, 'manifest.pending.json') || files.length !== receipt.files.length + 1 || files.length > 771) managedUnavailable()
@@ -86,35 +86,40 @@ function ledger(receipt: PreparedCompletedArtifactReceipt, files: readonly FileP
     if (!beneath(directory.path, receipt.directory)) managedUnavailable()
     identityMatches(directory, lstatSync(directory.path, { bigint: true }))
   }
+  const byPath = new Map(receipt.files.map(item => [item.path, item]))
   for (const file of files) {
     if (!/^[a-zA-Z0-9._/-]{1,240}$/.test(file.relative_path) || file.relative_path.split('/').some(part => !part || part === '.' || part === '..')) managedUnavailable()
-    const expected = file.role === 'manifest' ? receipt.pendingManifest : receipt.files.find(item => item.path === join(receipt.directory, file.relative_path))
+    const expected = file.role === 'manifest' ? receipt.pendingManifest : byPath.get(join(receipt.directory, file.relative_path))
     if (!expected || expected.bytes !== file.planned_bytes || expected.sha256 !== file.sha256 || file.identity_json !== JSON.stringify(expected)) managedUnavailable()
   }
   // Mount exclusion is independent of other legitimate bounded readers. Incomplete mount visibility blocks.
   if (!inspectDirectoryMounts(receipt.directory).unmounted) managedUnavailable()
+  return byPath
+}
+function checkDirectoryEntries(receipt: PreparedCompletedArtifactReceipt, pending: boolean, complete: boolean): void {
+  const directories = [receipt.root, ...receipt.directories]
+  const expected = new Map(directories.map(item => [item.path, [] as string[]]))
+  for (const directory of receipt.directories) expected.get(dirname(directory.path))!.push(basename(directory.path))
+  for (const file of receipt.files) expected.get(dirname(file.path))!.push(basename(file.path))
+  if (pending) expected.get(receipt.directory)!.push('manifest.pending.json')
+  if (complete) expected.get(receipt.directory)!.push('manifest.json')
+  for (const [path, names] of expected) {
+    const actual = readdirSync(path).sort(), wanted = names.sort()
+    if (actual.length !== wanted.length || actual.some((name, i) => name !== wanted[i])) managedUnavailable()
+  }
 }
 export function inspectManagedArtifact(receipt: PreparedCompletedArtifactReceipt | null, target: string, files: readonly FilePlan[]): ArtifactInspection {
   try {
     if (!receipt) return { state: missing(target) ? 'interrupted' : 'blocked', observed: [] }
     if (receipt.directory !== target) managedUnavailable()
-    ledger(receipt, files)
+    const byPath = ledger(receipt, files)
     const pending = !missing(receipt.pendingManifest.path), complete = !missing(receipt.completedManifest)
     if (!pending && !complete) managedUnavailable()
-    const directories = [receipt.root, ...receipt.directories]
-    const expected = new Map(directories.map(item => [item.path, [] as string[]]))
-    for (const directory of receipt.directories) expected.get(dirname(directory.path))!.push(basename(directory.path))
-    for (const file of receipt.files) expected.get(dirname(file.path))!.push(basename(file.path))
-    if (pending) expected.get(receipt.directory)!.push('manifest.pending.json')
-    if (complete) expected.get(receipt.directory)!.push('manifest.json')
-    for (const [path, names] of expected) {
-      const actual = readdirSync(path).sort(), wanted = names.sort()
-      if (actual.length !== wanted.length || actual.some((name, i) => name !== wanted[i])) managedUnavailable()
-    }
+    checkDirectoryEntries(receipt, pending, complete)
     let full = complete
     const observed: FileObservation[] = []
     for (const file of files) {
-      const original = file.role === 'manifest' ? receipt.pendingManifest : receipt.files.find(item => item.path === join(receipt.directory, file.relative_path))!
+      const original = file.role === 'manifest' ? receipt.pendingManifest : byPath.get(join(receipt.directory, file.relative_path))!
       const item = file.role === 'manifest' && complete ? { ...original, path: receipt.completedManifest } : original
       const links = file.role === 'manifest' && pending && complete ? '2' : '1'
       const actual = readObserved(item, file.planned_bytes, links)
@@ -126,15 +131,19 @@ export function inspectManagedArtifact(receipt: PreparedCompletedArtifactReceipt
   }
   catch { return { state: 'blocked', observed: [] } }
 }
-export function readManagedBytes(receipt: PreparedCompletedArtifactReceipt, files: readonly FilePlan[], selected: FilePlan): Uint8Array {
-  if (inspectManagedArtifact(receipt, receipt.directory, files).state !== 'complete') managedUnavailable()
-  const original = selected.role === 'manifest' ? receipt.pendingManifest : receipt.files.find(item => item.path === join(receipt.directory, selected.relative_path))
+export function readManagedBytes(receipt: PreparedCompletedArtifactReceipt, files: readonly FilePlan[], selected: FilePlan, retain = true): { bytes: Uint8Array, size: number } {
+  const byPath = ledger(receipt, files)
+  const pending = !missing(receipt.pendingManifest.path), complete = !missing(receipt.completedManifest)
+  if (!complete) managedUnavailable()
+  checkDirectoryEntries(receipt, pending, complete)
+  const original = selected.role === 'manifest' ? receipt.pendingManifest : byPath.get(join(receipt.directory, selected.relative_path))
   if (!original) managedUnavailable()
   const expected = selected.role === 'manifest' ? { ...original, path: receipt.completedManifest } : original
-  const links = selected.role === 'manifest' && !missing(receipt.pendingManifest.path) ? '2' : '1'
-  const actual = readObserved(expected, selected.planned_bytes, links, true)
+  const links = selected.role === 'manifest' && pending ? '2' : '1'
+  if (selected.role === 'manifest' && pending) identityMatches(original, lstatSync(original.path, { bigint: true }), '2')
+  const actual = readObserved(expected, selected.planned_bytes, links, retain)
   if (actual.size !== selected.planned_bytes || actual.hash !== selected.sha256) managedUnavailable()
-  return actual.bytes
+  return { bytes: actual.bytes, size: actual.size }
 }
 
 /** Read-only metadata continuity for a previously hashed bounded tree. No payload hashing under the final SQL lock. */

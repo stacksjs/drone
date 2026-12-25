@@ -74,12 +74,14 @@ export async function readManagedArtifactFileHttp(request: IncidentRequest): Pro
     await authorizePublicSafetyManaged(key, 'read')
     query(request, [])
     const id = integer(request.getParam('file') ?? '', 0, 1, 2147483647)
-    const download = await readPublicSafetyManagedArtifactFile(key, artifact(request), id)
+    const headOnly = request.method === 'HEAD'
+    const download = await readPublicSafetyManagedArtifactFile(key, artifact(request), id, { headOnly })
     const allowedMime = ['application/json', 'image/png', 'application/octet-stream', 'text/plain; charset=utf-8']
-    if (!allowedMime.includes(download.mimeType) || download.filename.match(/^[a-z0-9._-]{1,128}$/i)?.[0] !== download.filename || download.filename === '.' || download.filename === '..' || download.bytes.byteLength > 32 * 1024 * 1024) throw new PublicSafetyAccessError(409, 'Managed dataset file is unavailable')
+    const contentLength = download.byteLength ?? download.bytes.byteLength
+    if (!allowedMime.includes(download.mimeType) || download.filename.match(/^[a-z0-9._-]{1,128}$/i)?.[0] !== download.filename || download.filename === '.' || download.filename === '..' || contentLength > 32 * 1024 * 1024) throw new PublicSafetyAccessError(409, 'Managed dataset file is unavailable')
     // Native negotiation can encode these already verified bytes and remove the source length.
-    const headers = { ...privateHeaders, 'Content-Type': download.mimeType, 'Content-Length': String(download.bytes.byteLength), 'Content-Disposition': `attachment; filename="${download.filename}"` }
-    const body = request.method === 'HEAD' ? null : download.bytes.buffer instanceof ArrayBuffer ? download.bytes as Uint8Array<ArrayBuffer> : new Uint8Array(download.bytes)
+    const headers = { ...privateHeaders, 'Content-Type': download.mimeType, 'Content-Length': String(contentLength), 'Content-Disposition': `attachment; filename="${download.filename}"` }
+    const body = headOnly ? null : download.bytes.buffer instanceof ArrayBuffer ? download.bytes as Uint8Array<ArrayBuffer> : new Uint8Array(download.bytes)
     const deadline = Date.parse(download.retainUntil)
     // No await or supplied callback after the final service result and this release-time check.
     if (!Number.isFinite(deadline) || Date.now() >= deadline) throw new PublicSafetyAccessError(404, 'Incident is unavailable')

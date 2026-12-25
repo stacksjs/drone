@@ -13,7 +13,7 @@ import { associateIncidentDeadline, checkedIncidentResult } from './deadline'
 import { PublicSafetyAccessError } from './errors'
 import { handoverInteger, handoverPlain, handoverUuid, hashHandover } from './handover-ledger'
 import { activeMember, isCoordinator, requireHandoverHuman } from './handover-policy'
-import { advance, projection } from './mutations'
+import { advance } from './mutations'
 import { assertIncidentPayload } from './policy'
 import { authorizePublicSafetySector, requireSectorAccess } from './sector-policy'
 import { sectorCommands, sectorProfile } from './sector-types'
@@ -66,7 +66,7 @@ function commandInput(input: unknown): SectorCommandInput {
 }
 
 /** Rebuild the ledger from its audit rows. A row that no longer applies refuses the whole board. */
-async function load(tx: HandoverReader, incident: IncidentRow) {
+async function load(tx: HandoverReader, incident: IncidentRow, buildLedger = true) {
   const rows = asRows<SectorAuditRow>(await tx.selectFrom(table).select(['sequence', 'actor_id', 'action', 'target_user_id', 'at_iso', 'request_id', 'request_digest', 'details_json']).where('incident_id', '=', incident.id).where('action', 'in', [openedAction, changedAction]).orderBy('sequence', 'asc').limit(sectorEventLimits.total + 2).execute())
   if (!rows.length) return null
   const ids = sectorIds(incident)
@@ -101,7 +101,7 @@ async function load(tx: HandoverReader, incident: IncidentRow) {
       if (event.kind === 'find') findBasis = sequence
       if (event.kind === 'resume-search') { findBasis = null; basis.fill(sequence) }
     })
-    return { ids, open, teams, build, ledger: build(), basis, findBasis, lastAtMs: Date.parse(rows.at(-1)!.at_iso), events: rows.length - 1 }
+    return { ids, open, teams, build, ledger: buildLedger ? build() : null as unknown as ReturnType<typeof createSectorLedger>, basis, findBasis: findBasis as number | null, lastAtMs: Date.parse(rows.at(-1)!.at_iso), events: rows.length - 1 }
   }
   catch { throw new PublicSafetyAccessError(409, 'Stored sector responsibility is unavailable') }
 }
@@ -111,9 +111,8 @@ async function currentGenerations(tx: HandoverReader, incident: IncidentRow): Pr
   const rows = asRows<IncidentMemberRow>(await tx.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', incident.id).where('active', '=', 1).execute())
   return new Set(rows.map(row => generation(row.user_id, row.version)))
 }
-/** Handle-taking projector shared by the desk, receipts and the workspace snapshot. */
-export async function projectIncidentSectorBoard(tx: HandoverReader, access: SectorAccess, nowMs = Date.now()): Promise<SectorBoard> {
-  const loaded = await load(tx, access.incident), coordinator = isCoordinator(access)
+async function projectBoard(tx: HandoverReader, access: SectorAccess, loaded: Loaded | null, nowMs: number): Promise<SectorBoard> {
+  const coordinator = isCoordinator(access)
   const writing = access.principal.canCoordinate && access.incident.status === 'active'
   const empty = { profile: sectorProfile, coverageMeasured: false as const, vehicleControl: false as const }
   if (!loaded) return { ...empty, opened: false, actions: { canOpen: writing && coordinator, canResumeSearch: false, canCheckIn: false }, settings: null, findUnderReview: false, findBasis: null, successChance: 0, outsideChance: 0, sectors: [], events: 0 }
@@ -135,6 +134,10 @@ export async function projectIncidentSectorBoard(tx: HandoverReader, access: Sec
     return { id: loaded.ids[index]!, basis: loaded.basis[index]!, status, owner: sector.owner ? holder(sector.owner) : null, offer: offer ? { ...holder(offer.teamId), expiresAt: new Date(offer.expiresAtMs).toISOString() } : null, chance: sector.initialPoa, coverage: sector.coverage, detected: sector.pod, remainingChance: sector.poa, actions }
   })
   return { ...empty, opened: true, actions: { canOpen: false, canResumeSearch: writing && coordinator && view.findUnderReview, canCheckIn: writing && loaded.teams.has(mine) }, settings: { contactTimeoutSeconds: loaded.open.contactTimeoutMs / 1000, offerSeconds: loaded.open.offerTtlMs / 1000, maxSectorsPerMember: loaded.open.maxSectorsPerMember }, findUnderReview: view.findUnderReview, findBasis: loaded.findBasis, successChance: view.pos, outsideChance: view.rowPoa, sectors, events: loaded.events }
+}
+/** Handle-taking projector shared by the desk, receipts and the workspace snapshot. */
+export async function projectIncidentSectorBoard(tx: HandoverReader, access: SectorAccess, nowMs = Date.now()): Promise<SectorBoard> {
+  return projectBoard(tx, access, await load(tx, access.incident), nowMs)
 }
 function release<T extends object>(value: T, incident: IncidentRow, tokenDeadline: number): T {
   return associateIncidentDeadline(value, Math.min(Date.parse(incident.retain_until), tokenDeadline))
@@ -158,13 +161,21 @@ async function replay(tx: HandoverReader, access: SectorAccess, requestId: strin
   if (row.actor_id !== access.principal.userId || row.request_digest !== digest || ![openedAction, changedAction].includes(row.action)) conflict()
   return { sequence: row.sequence, replayed: true, board: await projectIncidentSectorBoard(tx, access) }
 }
-async function append(tx: TransactionHandle, access: SectorAccess, input: { requestId: string, digest: string, action: Extract<IncidentAuditAction, `sector-${string}`>, targetUserId: number | null, at: string }, facts: OpenFacts | ChangeFacts): Promise<SectorReceipt> {
+async function append(tx: TransactionHandle, access: SectorAccess, input: { requestId: string, digest: string, action: Extract<IncidentAuditAction, `sector-${string}`>, targetUserId: number | null, at: string }, facts: OpenFacts | ChangeFacts, nextLoaded?: Loaded): Promise<SectorReceipt> {
   const details = JSON.stringify(facts)
   if (Buffer.byteLength(details, 'utf8') > 2048) conflict('Sector event exceeds its byte limit')
   const incident = await advance(tx, access.incident)
   assertIncidentPayload(incident)
   await tx.insertInto(table).values({ incident_id: incident.id, sequence: incident.version, actor_id: access.principal.userId, action: input.action, target_user_id: input.targetUserId, at_iso: input.at, request_id: input.requestId, request_digest: input.digest, details_json: details, created_at: input.at, updated_at: input.at }).execute()
-  projection(incident, access.member)
+  if (nextLoaded) {
+    const seq = incident.version
+    if (facts.kind === 'resume-search') { nextLoaded.findBasis = null; nextLoaded.basis.fill(seq) }
+    else if (facts.kind === 'find') { nextLoaded.findBasis = seq; if (facts.sector !== null) nextLoaded.basis[facts.sector] = seq }
+    else if (facts.kind !== 'contact' && facts.kind !== 'open' && facts.sector !== null) nextLoaded.basis[facts.sector] = seq
+    nextLoaded.lastAtMs = Date.parse(input.at)
+    nextLoaded.events++
+    return { sequence: seq, replayed: false, board: await projectBoard(tx, { ...access, incident }, nextLoaded, Date.parse(input.at)) }
+  }
   return { sequence: incident.version, replayed: false, board: await projectIncidentSectorBoard(tx, { ...access, incident }, Date.parse(input.at)) }
 }
 const digestOf = (key: string, userId: number, body: object) => hashHandover(JSON.stringify([sectorProfile, key, userId, body]))
@@ -192,7 +203,7 @@ export async function changeIncidentSectorBoard(key: string, input: unknown): Pr
     const access = await locked(tx, key, 'write'), digest = digestOf(key, access.principal.userId, body)
     const prior = await replay(tx, access, body.requestId, digest)
     if (prior) return release(prior, access.incident, access.principal.tokenDeadline)
-    const loaded = await load(tx, access.incident) ?? conflict('The sector board is not open')
+    const loaded = await load(tx, access.incident, false) ?? conflict('The sector board is not open')
     const leading = coordinatorKinds.includes(body.kind)
     if (leading && !isCoordinator(access)) throw new PublicSafetyAccessError(403, 'Only the current coordinator may do this')
     if (loaded.events >= (leading || body.kind === 'release' ? sectorEventLimits.total : sectorEventLimits.routine)) conflict('Sector event capacity reached')
@@ -211,9 +222,12 @@ export async function changeIncidentSectorBoard(key: string, input: unknown): Pr
     }
     const base = { eventId: body.requestId, atMs: at.getTime(), actor }, sectorId = sectorName(sector ?? 0)
     const event: SectorLedgerEvent = body.kind === 'contact' || body.kind === 'resume-search' ? { ...base, kind: body.kind } : body.kind === 'offer' ? { ...base, kind: 'offer', sectorId, teamId: recipient! } : body.kind === 'report' ? { ...base, kind: 'report', sectorId, coverage: body.coverage } : { ...base, kind: body.kind, sectorId }
-    if (!loaded.build(recipient).apply(event).accepted) conflict()
+    const ledger = loaded.build(recipient)
+    if (!ledger.apply(event).accepted) conflict()
+    if (recipient) loaded.teams.add(recipient)
+    loaded.ledger = ledger
     const facts: ChangeFacts = { profile: sectorProfile, kind: body.kind, sector, generation: body.kind === 'offer' ? body.recipientMembershipVersion : leading ? null : access.member.version, coverage: body.kind === 'report' ? body.coverage : null }
-    return release(await append(tx, access, { requestId: body.requestId, digest, action: changedAction, targetUserId: body.kind === 'offer' ? body.recipientUserId : null, at: at.toISOString() }, facts), access.incident, access.principal.tokenDeadline)
+    return release(await append(tx, access, { requestId: body.requestId, digest, action: changedAction, targetUserId: body.kind === 'offer' ? body.recipientUserId : null, at: at.toISOString() }, facts, loaded), access.incident, access.principal.tokenDeadline)
   }))
 }
 

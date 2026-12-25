@@ -95,15 +95,23 @@ function receipt(row: ScheduleRow, audit: AuditRow, replayed: boolean, consumedN
 
 type PatrolPrincipal = Awaited<ReturnType<typeof authorizePatrol>>
 
+function assertTokenDeadline(tokenDeadline: number | null): void {
+  if (tokenDeadline !== null && (!Number.isFinite(tokenDeadline) || Date.now() >= tokenDeadline)) {
+    throw new PatrolReviewError(401)
+  }
+}
+
 export async function createPatrolReviewSchedule(value: unknown, preAuthorized?: PatrolPrincipal) {
   const captured = preAuthorized ?? await authorizePatrol('create')
   let body: ReturnType<typeof normalizeCreate>
   try { body = normalizeCreate(value) }
   catch { throw new PatrolReviewError(422) }
   try {
-    return await writeTransaction(async tx => {
+    let deadline = captured.tokenDeadline
+    const result = await writeTransaction(async tx => {
       if (!await lockRow(tx, 'users', { id: captured.userId })) throw new PatrolReviewError(401)
-      await requirePatrolPrincipal('create', captured)
+      const checked = await requirePatrolPrincipal('create', captured)
+      deadline = checked.tokenDeadline
       const existing = asRow<ScheduleRow>(await lockRow(tx, 'patrol_review_schedules', { owner_user_id: captured.userId, schedule_key: body.scheduleKey }))
       if (existing) {
         const stored = await ledger(tx, existing)
@@ -114,7 +122,8 @@ export async function createPatrolReviewSchedule(value: unknown, preAuthorized?:
       }
       const owned = asRows(await tx.selectFrom('patrol_review_schedules').select('id').where('owner_user_id', '=', captured.userId).limit(17).execute())
       if (owned.length >= 16) throw new PatrolReviewError(409)
-      await requirePatrolPrincipal('create', captured)
+      const current = await requirePatrolPrincipal('create', captured)
+      deadline = current.tokenDeadline
       const at = iso(new Date(Date.now()).toISOString()), hashes = digests(body.input, body.binding)
       await tx.insertInto('patrol_review_schedules').values({ owner_user_id: captured.userId, schedule_key: body.scheduleKey, revision: 1, version: 1, profile: 'nominal', recurrence_profile: recurrenceProfile, anchor_utc_ms: anchorUtcMs, horizon_ms: 180000, input_json: json(body.input, 1024), binding_json: json(body.binding, 1024), input_digest: hashes.inputDigest, binding_digest: hashes.bindingDigest, created_at_iso: at }).execute()
       const row = asRow<ScheduleRow>(await tx.selectFrom('patrol_review_schedules').selectAll().where('owner_user_id', '=', captured.userId).where('schedule_key', '=', body.scheduleKey).executeTakeFirst())
@@ -124,6 +133,8 @@ export async function createPatrolReviewSchedule(value: unknown, preAuthorized?:
       const stored = await ledger(tx, row)
       return receipt(row, stored.audits[0]!, false)
     }, { retries: 0 })
+    assertTokenDeadline(deadline)
+    return result
   }
   catch (error) {
     if (isUniqueViolation(error)) throw new PatrolReviewError(409)
@@ -136,13 +147,17 @@ export async function readPatrolReviewSchedule(value: string, preAuthorized?: Pa
   let scheduleKey: string
   try { scheduleKey = key(value) }
   catch { throw new PatrolReviewError(422) }
-  return transaction(async tx => {
-    await requirePatrolPrincipal('read', captured)
+  let deadline = captured.tokenDeadline
+  const result = await transaction(async tx => {
+    const checked = await requirePatrolPrincipal('read', captured)
+    deadline = checked.tokenDeadline
     const row = asRow<ScheduleRow>(await tx.selectFrom('patrol_review_schedules').selectAll().where('owner_user_id', '=', captured.userId).where('schedule_key', '=', scheduleKey).executeTakeFirst())
     if (!row) throw new PatrolReviewError(404)
     const stored = await ledger(tx, row)
     return release({ version: 1, canonicalVersion, ownerUserId: row.owner_user_id, scheduleKey: row.schedule_key, revision: 1, scheduleVersion: row.version, createdAt: row.created_at_iso, profile: 'nominal', recurrenceProfile, anchorUtcMs, horizonMs: 180000, inputDigest: row.input_digest, bindingDigest: row.binding_digest, input: stored.input, binding: stored.binding, occurrences: stored.occurrences.map(o => ({ dueUtcMs: o.due_utc_ms, scopeDigest: o.scope_digest, state: o.state, decision: o.decision, reviewerUserId: o.reviewer_id, reviewedAt: o.reviewed_at_iso, expiresAt: o.expires_at_iso, reviewRequestId: o.review_request_id, consumedAt: o.consumed_at_iso, consumeRequestId: o.consume_request_id })), audit: stored.audits.map(a => ({ sequence: a.sequence, action: a.action, actorUserId: a.actor_id, requestId: a.request_id, requestDigest: a.request_digest, at: a.at_iso, details: JSON.parse(a.details_json) })), ...safety }, 16384)
   }, { retries: 0 })
+  assertTokenDeadline(deadline)
+  return result
 }
 
 async function mutateReview(schedule: string, dueValue: number, value: unknown, consuming: boolean, preAuthorized?: PatrolPrincipal) {
@@ -164,9 +179,11 @@ async function mutateReview(schedule: string, dueValue: number, value: unknown, 
   const operation = consuming ? 'consume' : decision === 'approve' ? 'approve' : 'review'
   const captured = operation === initialOperation ? entry : await authorizePatrol(operation, entry)
   try {
-    return await writeTransaction(async tx => {
+    let deadline = captured.tokenDeadline
+    const result = await writeTransaction(async tx => {
       const row = asRow<ScheduleRow>(await lockRow(tx, 'patrol_review_schedules', { owner_user_id: captured.userId, schedule_key: scheduleKey }))
-      await requirePatrolPrincipal(operation, captured)
+      const preChecked = await requirePatrolPrincipal(operation, captured)
+      deadline = preChecked.tokenDeadline
       if (!row) throw new PatrolReviewError(404)
       const stored = await ledger(tx, row), requestDigest = transitionDigest(captured.userId, scheduleKey, due, consuming ? 'consume' : decision!, body)
       const committed = stored.audits.find(a => a.request_id === body.requestId)
@@ -178,6 +195,7 @@ async function mutateReview(schedule: string, dueValue: number, value: unknown, 
       const o = stored.occurrences.find(o => o.due_utc_ms === due)
       if (!o) throw new PatrolReviewError(404)
       const current = await requirePatrolPrincipal(operation, captured)
+      deadline = current.tokenDeadline
       let now: number
       try { now = utcMs(Date.now()) }
       catch { throw new PatrolReviewError(409) }
@@ -201,6 +219,8 @@ async function mutateReview(schedule: string, dueValue: number, value: unknown, 
       const next = { ...row, version: row.version + 1 }, checked = await ledger(tx, next)
       return receipt(next, checked.audits.at(-1)!, false, consuming)
     }, { retries: 0 })
+    assertTokenDeadline(deadline)
+    return result
   }
   catch (error) {
     if (isUniqueViolation(error)) throw new PatrolReviewError(409)

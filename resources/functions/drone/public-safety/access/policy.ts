@@ -45,6 +45,8 @@ export function incidentPermission(member: IncidentMemberRow, incident: Incident
   return member.role === 'coordinator' && member.user_id === incident.coordinator_id
 }
 
+const verifiedIncidentAccess = new WeakMap<object, { userId: number, key: string, ability: IncidentAbility }>()
+
 /** Recheck current token, platform grant, retention and membership on the actual native connection. */
 export async function requireIncidentAccess(key: string, ability: IncidentAbility, handle: Pick<TransactionHandle, 'selectFrom'> = db.primary, locked?: IncidentRow) {
   validateIncidentKey(key)
@@ -57,11 +59,19 @@ export async function requireIncidentAccess(key: string, ability: IncidentAbilit
   const member = asRow<IncidentMemberRow>(await handle.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', incident.id).where('user_id', '=', principal.userId).executeTakeFirst())
   if (!member || !incidentPermission(member, incident, ability)) throw new PublicSafetyAccessError(403, 'This incident action is not permitted')
   if ((ability !== 'view' && ability !== 'audit') && incident.status !== 'active') throw new PublicSafetyAccessError(409, 'The incident is closed')
-  return { principal, incident, member }
+  const result = { principal, incident, member }
+  verifiedIncidentAccess.set(result, { userId: principal.userId, key, ability })
+  return result
 }
 
 /** app/Gates delegates here. The supplied Gate user is checked against native request identity, never treated as a principal. */
-export async function publicSafetyIncidentGate(user: unknown, key: string, ability: IncidentAbility): Promise<boolean> {
+export async function publicSafetyIncidentGate(user: unknown, key: string, ability: IncidentAbility, preVerified?: object): Promise<boolean> {
+  if (preVerified && typeof preVerified === 'object') {
+    const tagged = verifiedIncidentAccess.get(preVerified)
+    if (tagged && tagged.key === key && tagged.ability === ability) {
+      return !!user && typeof user === 'object' && 'id' in user && user.id === tagged.userId
+    }
+  }
   const access = await requireIncidentAccess(key, ability)
   return !!user && typeof user === 'object' && 'id' in user && user.id === access.principal.userId
 }

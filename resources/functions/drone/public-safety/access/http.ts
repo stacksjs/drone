@@ -41,8 +41,14 @@ export async function incidentHttpBoundary(request: Request, next: () => Promise
   try { result = await next() }
   catch (error) { result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Incident request failed'), request) }
   if (!result) return result
-  if (result.status >= 400) return Response.json({ error: result.status === 401 ? 'A valid incident access token is required' : result.status === 403 ? 'This incident action is not permitted' : result.status === 404 ? 'Incident is unavailable' : result.status === 409 ? 'Incident state conflicts with this request' : result.status === 413 ? 'Request body is too large' : result.status === 415 ? 'Content-Type must be application/json' : result.status === 422 ? 'Invalid incident request' : result.status === 429 ? 'Too many incident requests' : result.status === 400 ? 'Invalid incident JSON' : 'Incident request failed' }, { status: result.status, headers: privateHeaders })
-  if (result.status >= 300) return Response.json({ error: 'A valid incident access token is required' }, { status: 401, headers: privateHeaders })
+  if (result.status >= 400) {
+    void result.body?.cancel().catch(() => {})
+    return Response.json({ error: result.status === 401 ? 'A valid incident access token is required' : result.status === 403 ? 'This incident action is not permitted' : result.status === 404 ? 'Incident is unavailable' : result.status === 409 ? 'Incident state conflicts with this request' : result.status === 413 ? 'Request body is too large' : result.status === 415 ? 'Content-Type must be application/json' : result.status === 422 ? 'Invalid incident request' : result.status === 429 ? 'Too many incident requests' : result.status === 400 ? 'Invalid incident JSON' : 'Incident request failed' }, { status: result.status, headers: privateHeaders })
+  }
+  if (result.status >= 300) {
+    void result.body?.cancel().catch(() => {})
+    return Response.json({ error: 'A valid incident access token is required' }, { status: 401, headers: privateHeaders })
+  }
   return privateResponse(result)
 }
 export async function execute(work: () => Promise<unknown>, status = 200): Promise<Response> {

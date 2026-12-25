@@ -15,15 +15,23 @@ import { inventoryGroups, inventoryPage, inventoryLine, inventoryAdd } from './i
 import { assertPurgeItemBounds } from './item-bounds'
 export interface PurgeFilePlan { root: CompletedArtifactIdentity, tree: CompletedArtifactIdentity, ancestors: CompletedArtifactIdentity[], names: string[], expected: CompletedArtifactIdentity, registeredNames?: Record<string, string[]>, artifactId: number }
 interface BuildCursor { group: number, after: number, ordinal: number, digest: string }
-async function insertItem(tx: TransactionHandle, row: PurgeRow, cursor: BuildCursor, values: Record<string, unknown>): Promise<number> {
+function prepareItem(row: PurgeRow, cursor: BuildCursor, values: Record<string, unknown>, at: string) {
   if (++cursor.ordinal >= 2147483647) purgeConflict()
-  const at = new Date().toISOString()
   const item = { purge_id: row.id, ordinal: cursor.ordinal, kind: 'db-row', parent_item_id: null, artifact_ordinal: null, source_table: null, source_row_id: null, planned_json: '{}', identity_json: null, alias_json: null, planned_bytes: null, planned_sha256: null, version: 1, generation: 1, operation_nonce: randomUUID(), state: 'planned', arm_json: null, observed_bytes: null, observed_sha256: null, result_code: null, armed_at_iso: null, verified_at_iso: null, ...values, created_at: at, updated_at: at } satisfies Partial<DatabaseSchema['public_safety_purge_items']>
   assertPurgeItemBounds(item)
+  return item
+}
+async function insertItem(tx: TransactionHandle, row: PurgeRow, cursor: BuildCursor, values: Record<string, unknown>): Promise<number> {
+  const item = prepareItem(row, cursor, values, new Date().toISOString())
   await tx.insertInto(purgeTables.item).values(item).execute()
   const result = asRows<{ id: number }>(await tx.selectFrom(purgeTables.item).select('id').where('purge_id', '=', row.id).where('ordinal', '=', cursor.ordinal).execute())
   if (result.length !== 1) purgeConflict()
   return result[0]!.id
+}
+async function insertItemsBatch(tx: TransactionHandle, items: ReturnType<typeof prepareItem>[]): Promise<void> {
+  for (let i = 0; i < items.length; i += 50) {
+    await tx.insertInto(purgeTables.item).values(items.slice(i, i + 50)).execute()
+  }
 }
 async function artifactItems(tx: TransactionHandle, row: PurgeRow, cursor: BuildCursor, artifact: Record<string, unknown>): Promise<void> {
   const artifactOrdinal = cursor.ordinal + 1
@@ -41,17 +49,21 @@ async function artifactItems(tx: TransactionHandle, row: PurgeRow, cursor: Build
   registeredNames[receipt.directory]!.push('manifest.pending.json', 'manifest.json')
   // Store registeredNames once on the 4 MiB parent artifact item instead of duplicating across up to 771 file items.
   const id = await insertItem(tx, row, cursor, { kind: 'artifact', source_table: 'managed-artifact', source_row_id: artifact.id, planned_json: JSON.stringify({ ...artifact, registeredNames }), artifact_ordinal: artifactOrdinal })
+  const receiptFilesByPath = new Map(receipt.files.map(value => [value.path, value]))
+  const at = new Date().toISOString()
+  const batch: ReturnType<typeof prepareItem>[] = []
   for (const file of files) {
-    const expected = file.role === 'manifest' ? receipt.pendingManifest : receipt.files.find(value => value.path === join(receipt.directory, file.relative_path as string))
+    const expected = file.role === 'manifest' ? receipt.pendingManifest : receiptFilesByPath.get(join(receipt.directory, file.relative_path as string))
     if (!expected || file.identity_json !== JSON.stringify(expected) || expected.bytes !== file.planned_bytes || expected.sha256 !== file.sha256) purgeConflict()
     const ancestors = directories.filter(directory => expected.path.startsWith(`${directory.path}/`)).sort((a, b) => a.path.length - b.path.length)
     const plan: PurgeFilePlan = { root: receipt.parent, tree: receipt.root, ancestors, names: file.role === 'manifest' ? [receipt.pendingManifest.path, receipt.completedManifest] : [expected.path], expected, artifactId: artifact.id as number }
-    await insertItem(tx, row, cursor, { kind: 'file', parent_item_id: id, artifact_ordinal: artifactOrdinal, planned_json: JSON.stringify(plan), identity_json: JSON.stringify(expected), planned_bytes: file.planned_bytes, planned_sha256: file.sha256 })
+    batch.push(prepareItem(row, cursor, { kind: 'file', parent_item_id: id, artifact_ordinal: artifactOrdinal, planned_json: JSON.stringify(plan), identity_json: JSON.stringify(expected), planned_bytes: file.planned_bytes, planned_sha256: file.sha256 }, at))
   }
   for (const directory of directories.sort((a, b) => b.path.length - a.path.length)) {
     const plan: PurgeFilePlan = { root: receipt.parent, tree: receipt.root, ancestors: directories.filter(parent => directory.path.startsWith(`${parent.path}/`)).sort((a, b) => a.path.length - b.path.length), names: [directory.path], expected: directory, artifactId: artifact.id as number }
-    await insertItem(tx, row, cursor, { kind: 'directory', parent_item_id: id, artifact_ordinal: artifactOrdinal, planned_json: JSON.stringify(plan), identity_json: JSON.stringify(directory) })
+    batch.push(prepareItem(row, cursor, { kind: 'directory', parent_item_id: id, artifact_ordinal: artifactOrdinal, planned_json: JSON.stringify(plan), identity_json: JSON.stringify(directory) }, at))
   }
+  await insertItemsBatch(tx, batch)
 }
 /** One bounded metadata page per committed build unit; no filesystem operations. */
 export async function buildPurgePage(tx: TransactionHandle, row: PurgeRow, incident: IncidentRow, scope: PurgeScopeRow): Promise<void> {

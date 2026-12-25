@@ -4,7 +4,6 @@ import type { ManagedAbility } from './types'
 import { Gate } from '@stacksjs/auth/gate'
 import { db } from '@stacksjs/database/runtime'
 import { requireIncidentAccess, validateIncidentKey, assertIncidentPayload, requireIncidentUnfrozen } from '../access/policy'
-import { requirePublicSafetyPrincipal } from '../access/principal'
 import { requirePublicSafetyRetentionAccess } from '../retention/policy'
 import { PublicSafetyAccessError } from '../access/errors'
 import { projection } from '../access/mutations'
@@ -14,6 +13,8 @@ export type { ManagedAbility } from './types'
 export function managedDeadline(incident: IncidentRow): void {
   if (!Number.isFinite(Date.parse(incident.retain_until)) || Date.parse(incident.retain_until) <= Date.now()) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
 }
+const verifiedManagedAccess = new WeakMap<object, { userId: number, key: string, ability: ManagedAbility }>()
+
 export async function requirePublicSafetyManagedAccess(key: string, ability: ManagedAbility, handle: Pick<TransactionHandle, 'selectFrom'> = db.primary, locked?: IncidentRow) {
   validateIncidentKey(key)
   if (!managedAbilities.includes(ability)) throw new PublicSafetyAccessError(422, 'Invalid managed dataset ability')
@@ -25,15 +26,21 @@ export async function requirePublicSafetyManagedAccess(key: string, ability: Man
   assertIncidentPayload(access.incident)
   await requireIncidentUnfrozen(handle, access.incident.id)
   projection(access.incident, access.member)
-  return { ...access, incident: access.incident }
+  const result = { ...access, incident: access.incident }
+  verifiedManagedAccess.set(result, { userId: access.principal.userId, key, ability })
+  return result
 }
-export async function publicSafetyManagedGate(user: unknown, key: string, ability: ManagedAbility): Promise<boolean> {
+export async function publicSafetyManagedGate(user: unknown, key: string, ability: ManagedAbility, preVerified?: object): Promise<boolean> {
+  if (preVerified && typeof preVerified === 'object') {
+    const tagged = verifiedManagedAccess.get(preVerified)
+    if (tagged && tagged.key === key && tagged.ability === ability) {
+      return !!user && typeof user === 'object' && 'id' in user && user.id === tagged.userId
+    }
+  }
   const access = await requirePublicSafetyManagedAccess(key, ability)
   return !!user && typeof user === 'object' && 'id' in user && user.id === access.principal.userId
 }
 export async function authorizePublicSafetyManaged(key: string, ability: ManagedAbility): Promise<void> {
-  validateIncidentKey(key)
-  if (!managedAbilities.includes(ability)) throw new PublicSafetyAccessError(422, 'Invalid managed dataset ability')
-  const principal = await requirePublicSafetyPrincipal(ability === 'create' || ability === 'reconcile' ? 'coordinate' : 'read')
-  if (!await Gate.allows(`public-safety:managed-${ability}`, principal.user, key)) throw new PublicSafetyAccessError(403, 'This managed dataset action is not permitted')
+  const access = await requirePublicSafetyManagedAccess(key, ability)
+  if (!await Gate.allows(`public-safety:managed-${ability}`, access.principal.user, key, access)) throw new PublicSafetyAccessError(403, 'This managed dataset action is not permitted')
 }
