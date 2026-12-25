@@ -63,6 +63,15 @@ struct UartIO {
         const uint32_t saved = save_and_disable_interrupts();
         const bool had = rx_fault;
         rx_fault = false;
+        if (had) {
+            // Atomically drop pre-fault buffered RX bytes and drain PL011 RX FIFO so stale frames cannot execute.
+            rx_tail = rx_head;
+            auto* hw = uart_get_hw(uart0);
+            while (uart_is_readable(uart0)) {
+                (void)hw->dr;
+            }
+            hw->rsr = 0;
+        }
         restore_interrupts(saved);
         return had;
     }
@@ -124,12 +133,14 @@ int main() {
 #if DRONE_SENSOR_BENCH
         sensors.poll(start);
 #endif
+        const bool completed = runtime.finish_tick(start, time_us_64());
+        if (!completed) wire.response = true;
         wire.report(runtime, start, ++iterations % 100 == 0);
 #if DRONE_SENSOR_BENCH
         sensors.report(wire);
 #endif
+        wire.flush_tx(io);
         gpio_put(trace_pin, false);
-        const bool completed = runtime.finish_tick(start, time_us_64());
         if (healthy && completed) watchdog_update();
 #if DRONE_WATCHDOG_TEST
         if (iterations == 2000) while (true) tight_loop_contents();

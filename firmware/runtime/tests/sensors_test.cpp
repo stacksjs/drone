@@ -28,6 +28,10 @@ int main(int argc, char** argv) {
     CHECK(imu.begin(bus)); CHECK(bus.waited >= 45000);
     CHECK(bus.registers[0x4e] == 0x0f && bus.registers[0x4f] == 6 && bus.registers[0x50] == 6);
     CHECK(imu.sample(bus, frame) == 0);
+    bus.registers[0x2d] = 0xff; // Floating-high MISO must be flagged as bus error, not valid data.
+    CHECK(imu.sample(bus, frame) == -1);
+    bus.registers[0x2d] = 0x88; // Reserved bit 7 set must also fail.
+    CHECK(imu.sample(bus, frame) == -1);
     bus.registers[0x2d] = 8; bus.registers[0x23] = 0xf8; // z = -2048 counts, sensor-axis specific force.
     CHECK(imu.sample(bus, frame) == 1 && frame.length == 16 && frame.device == 1);
     frame.boot = 1; frame.sequence = 1; frame.captured_us = 1000; frame.completed_us = 1010;
@@ -109,6 +113,28 @@ int main(int argc, char** argv) {
         set_tow(51000u); // 61 s forward across Sunday 00:00 rollover.
         for (unsigned i = 0; i < 100; ++i) CHECK(outage_rollover.feed(ubx[i], 2000 + i, frame) == (i == 99));
         CHECK(!(frame.flags & drone::sensor_source_time_error));
+    }
+    {
+        // Resync after checksum failure must reject embedded non-NAV-PVT UBX messages even when remain >= 6.
+        drone::UbxNavPvt resync_check;
+        uint8_t fake[100]{};
+        fake[0] = 0xb5; fake[1] = 0x62; fake[2] = 1; fake[3] = 9; fake[4] = 92; fake[5] = 0; // class 1, id 9 (not NAV-PVT)
+        fake[6] = 0x10; fake[7] = 0x27;
+        uint8_t a = 0, b = 0;
+        for (unsigned i = 2; i < 98; ++i) { a = uint8_t(a + fake[i]); b = uint8_t(b + a); }
+        fake[98] = a; fake[99] = b;
+        uint8_t bad_prefix[100]{};
+        bad_prefix[0] = 0xb5; bad_prefix[1] = 0x62; bad_prefix[2] = 1; bad_prefix[3] = 7; bad_prefix[4] = 92; bad_prefix[5] = 0;
+        std::memcpy(bad_prefix + 50, fake, 50); // Embedded non-NAV-PVT header at offset 50 (remain = 50 >= 6).
+        for (unsigned i = 0; i < 100; ++i) CHECK(!resync_check.feed(bad_prefix[i], 1000 + i, frame));
+        for (unsigned i = 50; i < 100; ++i) CHECK(!resync_check.feed(fake[i], 1100 + i, frame));
+        // Valid embedded NAV-PVT after bad checksum resyncs cleanly and flags timing_unvalidated.
+        set_tow(12345u);
+        std::memcpy(bad_prefix + 50, ubx, 50);
+        for (unsigned i = 0; i < 100; ++i) CHECK(!resync_check.feed(bad_prefix[i], 2000 + i, frame));
+        bool emitted = false;
+        for (unsigned i = 50; i < 100; ++i) emitted = resync_check.feed(ubx[i], 2100 + i, frame);
+        CHECK(emitted && (frame.flags & drone::sensor_timing_unvalidated));
     }
     std::puts("Sensor register drivers, bounds, conversion lifecycle and UBX parsing passed");
     return 0;

@@ -16,7 +16,7 @@ public:
     bool faulted() const { return faults_ != 0; }
     bool neutral() const { return true; }
 private:
-    uint64_t boot_, session_ = 0, session_since_ = 0, expiry_ = 0, last_now_, next_due_, sample_at_ = 0;
+    uint64_t boot_, session_ = 0, last_session_ = 0, session_since_ = 0, expiry_ = 0, last_now_, next_due_, sample_at_ = 0;
     uint32_t last_command_ = 0, sequence_ = 0, ticks_ = 0, misses_ = 0, faults_ = 0, max_execution_ = 0;
     int32_t sample_ = 0;
     bool watchdog_;
