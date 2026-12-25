@@ -707,9 +707,9 @@ both regions and call the detour clear with a margin of 3 m.
 | --- | --- | --- |
 | Settings | `FENCE_ENABLE` 1, `FENCE_ACTION` 0 or 1 | `GF_ACTION` 1 or 3 |
 | Report only, all three fences | Crossed it, finished the plan, landed at home | The same |
-| Return: deepest past the edge of the circle | 2.1 m | 2.2 to 2.6 m |
+| Return: deepest past the edge of the circle | 2.1 m | 2.2 to 2.7 m |
 | Return: deepest past the edge of the notch | 2.1 m | 2.4 to 2.5 m |
-| Return: deepest past the edge of the block | 2.1 m | 2.7 m |
+| Return: deepest past the edge of the block | 2.1 m | 2.3 to 2.7 m |
 | Return: landing, all three fences | 0.02 m from the rally point | 1.0 m from the rally point |
 | Detour: closest to either shape | 4.0 m | 3.8 m |
 | Detour: outcome | Finished the plan, landed at home | The same |
@@ -730,8 +730,30 @@ What this showed:
   by default. With `RALLY_INCL_HOME` at 0 it ignores that home is closer. These rules come from the pinned
   sources. The flights only cover a rally point that is closer than home.
 
-A straight leg between two places inside a circle cannot leave it, so this plan cannot test a circle to stay inside.
-That and altitude limits were not flown. No flight crossed an edge with more than one region loaded.
+A straight leg between two places inside a circle cannot leave it, so this plan cannot test a circle to stay inside,
+and none was flown. No flight crossed an edge with more than one region loaded.
+
+### A height limit in flight
+
+A height limit is a setting, not a stored region: `FENCE_ALT_MAX` with bit 0 of `FENCE_TYPE` on ArduCopter, and
+`GF_MAX_VER_DIST` on PX4. CI sets it to 15 m above home and sends a plan with one place at 18 m
+(`--fence=height-report`, `--fence=height-return`). The two firmwares treat that plan differently:
+
+| Result | ArduCopter 4.7.3 | PX4 1.18.0 |
+| --- | --- | --- |
+| Upload | Accepted | Accepted, then reported `Geofence violation for waypoint 4` |
+| Start | Started | Refused mission mode, with either fence action |
+| Report only | Climbed through the limit, finished the plan, landed at home | Not flown |
+| Return | Turned back 0.24 m above the limit, landed on the rally point | Not flown |
+| Limit raised to 25 m | Not flown | Finished the plan, landed at home |
+
+- **An accepted upload is not a plan that PX4 will fly.** The refusal comes as a vehicle message and when mission mode
+  is selected. PX4 counts items from 1 in that message.
+- **PX4 does not check a stored plan again when only a setting changes.** After raising the limit, remove the plan and
+  send it again. Its source also skips the check when a limit is lowered, until mission mode is selected. That was not flown.
+- **ArduCopter lowers its return height** to stay below the limit, less `FENCE_MARGIN`.
+
+[The route check](#check-a-route-against-a-fence) does not look at height.
 
 ### Check a route against a fence
 
