@@ -53,7 +53,7 @@ export function reduceSurfaceSurvey(rows: { atMs: number, measurement: VehicleMe
   let skippedTilted = 0
   const heave = options.heave
   if (heave !== undefined && (heave.source !== 'estimated-position' || !Number.isFinite(heave.sigmaM) || heave.sigmaM < 0 || heave.sigmaM > 1)) throw new RangeError('Invalid heave compensation')
-  if (!Number.isFinite(uncertainty.timeSigmaMs) || uncertainty.timeSigmaMs < 1) throw new RangeError('Survey requires a finite clock uncertainty of at least 1 ms')
+  if (!Number.isFinite(uncertainty.timeSigmaMs) || uncertainty.timeSigmaMs < 1 || !Number.isFinite(uncertainty.positionSigmaM) || uncertainty.positionSigmaM < 0 || !Number.isFinite(uncertainty.attitudeSigmaRad) || uncertainty.attitudeSigmaRad < 0) throw new RangeError('Survey requires finite non-negative uncertainties and clock uncertainty >= 1 ms')
   const seen = new Set<number>(), soundings: SurfaceSounding[] = []
   for (const row of rows) {
     const m = row.measurement, pose = row.measurementPose

@@ -25,11 +25,17 @@ export type CargoReconciliation = {
 )
 // The missions accept a landing at this speed. The modeled ground has no friction to stop what is left.
 const landedSpeedMps = 0.15
-const scaleStepKg = 0.005, parcelMassKg = 0.1
+const scaleStepKg = 0.005
+const parcelMassOf = (run: FleetRun) => run.source.initialLoad.properties.pointMassKg
 const emptyKg = (run: FleetRun, place: CargoPlace) => place === 'source'
-  ? run.source.initialLoad.properties.totalMassKg - parcelMassKg
+  ? run.source.initialLoad.properties.totalMassKg - parcelMassOf(run)
   : place === 'receiver' ? run.receiver.initialLoad.properties.totalMassKg : 0
-const finishedAtMs = (run: FleetRun) => Math.max(run.source.runtime.path.at(-1)!.atMs, run.receiver.runtime.path.at(-1)!.atMs)
+const finishedAtMs = (run: FleetRun) => {
+  const sourceEnd = run.source.runtime.path.at(-1)?.atMs
+  const receiverEnd = run.receiver.runtime.path.at(-1)?.atMs
+  if (sourceEnd === undefined || receiverEnd === undefined) throw new RangeError('cargo-reconciliation-empty-path')
+  return Math.max(sourceEnd, receiverEnd)
+}
 
 /** A modeled walk around the finished world with a 5 g scale and a tag reader. A moving carrier is not weighed. */
 export function inspectCargoFleet(run: FleetRun): CargoInspection {
@@ -52,7 +58,7 @@ function own(input: unknown, fields: readonly string[]) {
     return [field, d.value as unknown]
   }))
 }
-function capture(input: unknown): CargoInspection {
+function capture(input: unknown, parcelMassKg: number): CargoInspection {
   try {
     const v = own(input, ['version', 'evidence', 'sourceEventId', 'inspectedAtMs', 'scaleErrorKg', 'readings'])
     if (v.version !== 1 || v.evidence !== 'modeled-cargo-inspection-v1' || typeof v.sourceEventId !== 'string' || !Number.isSafeInteger(v.inspectedAtMs)
@@ -73,7 +79,9 @@ function capture(input: unknown): CargoInspection {
  * place stays unresolved.
  */
 export function reconcileCargoCustody(run: FleetRun, input: unknown): CargoReconciliation {
-  const inspection = capture(input)
+  const parcelMassKg = parcelMassOf(run)
+  if (!Number.isFinite(parcelMassKg) || parcelMassKg <= 0) throw new TypeError('cargo-inspection-mass')
+  const inspection = capture(input, parcelMassKg)
   if (inspection.sourceEventId !== run.transfer.sourceRelease?.eventId || inspection.inspectedAtMs < finishedAtMs(run)) throw new TypeError('cargo-inspection-scope')
   const parcelId = run.source.initialLoad.properties.id
   const recorded = { sourceDelivery: run.source.delivery.outcome, intake: run.receiver.intake.custody.outcome, finalDelivery: run.receiver.delivery.outcome }
@@ -88,8 +96,8 @@ export function reconcileCargoCustody(run: FleetRun, input: unknown): CargoRecon
   }
   if (found.length !== 1) return unresolved(found.length ? 'found-twice' : 'not-found', null)
   const place = found[0]!
-  // An uncertain record names no place, so an inspection can settle it but not agree with it.
-  const uncertain = Object.values(recorded).includes('uncertain')
+  // An uncertain or still-in-transit record names no settled place, so an inspection can settle it but not agree with it.
+  const uncertain = Object.values(recorded).some(value => value === 'uncertain' || value === 'in-transit')
   const expected: CargoPlace = recorded.finalDelivery === 'received' ? 'recipient' : recorded.intake === 'received' ? 'receiver' : recorded.sourceDelivery === 'received' ? 'station' : 'source'
   return { ...base, outcome: 'located', place, agreesWithRecord: uncertain ? null : place === expected, next: place === 'recipient' ? 'none' : 'new-mission' }
 }

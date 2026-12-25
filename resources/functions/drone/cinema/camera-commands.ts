@@ -46,8 +46,18 @@ export interface CameraAcknowledgement { sequence: number, cameraClockUs: number
 const maxRetainedCameraRecords = 4096
 
 export function createCameraCommandLink(policy: CameraCommandPolicy = cameraCommandPolicy) {
+  if (!policy || typeof policy !== 'object'
+    || !Number.isFinite(policy.ackDeadlineMs) || policy.ackDeadlineMs <= 0
+    || !Number.isSafeInteger(policy.maxAttempts) || policy.maxAttempts < 1
+    || !Number.isSafeInteger(policy.clockSamples) || policy.clockSamples < 2
+    || !Number.isFinite(policy.clockFastFraction) || policy.clockFastFraction <= 0 || policy.clockFastFraction > 1
+    || !Number.isFinite(policy.minimumDriftSpanMs) || policy.minimumDriftSpanMs < 0) {
+    throw new RangeError('Invalid camera command policy')
+  }
   const records = new Map<number, CameraCommandRecord>()
   const pending = new Set<number>()
+  const settledOrder: number[] = []
+  let settledHead = 0
   const clock: { sentAtMs: number, receivedAtMs: number, cameraClockUs: number }[] = []
   let sequence = 0, lastAtMs = -Infinity
   const rejected = { unknown: 0, duplicate: 0, late: 0 }
@@ -55,13 +65,23 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     if (!Number.isFinite(nowMs) || nowMs < lastAtMs) throw new RangeError('Camera link time must not go backwards')
     lastAtMs = nowMs
   }
+  const markSettled = (seq: number) => {
+    settledOrder.push(seq)
+    while (records.size > maxRetainedCameraRecords && settledHead < settledOrder.length) {
+      records.delete(settledOrder[settledHead++]!)
+    }
+    if (settledHead >= 256 && settledHead * 2 >= settledOrder.length) {
+      settledOrder.splice(0, settledHead)
+      settledHead = 0
+    }
+  }
   const pruneSettled = () => {
-    while (records.size > maxRetainedCameraRecords) {
-      let removed = false
-      for (const [seq, rec] of records) {
-        if (rec.state !== 'pending') { records.delete(seq); removed = true; break }
-      }
-      if (!removed) break
+    while (records.size > maxRetainedCameraRecords && settledHead < settledOrder.length) {
+      records.delete(settledOrder[settledHead++]!)
+    }
+    if (settledHead >= 256 && settledHead * 2 >= settledOrder.length) {
+      settledOrder.splice(0, settledHead)
+      settledHead = 0
     }
   }
 
@@ -81,6 +101,7 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
   return {
     send(kind: CameraCommandKind, nowMs: number): CameraCommandRecord {
       advance(nowMs)
+      if (pending.size >= maxRetainedCameraRecords) throw new RangeError('Too many pending camera commands')
       const record: CameraCommandRecord = { sequence: ++sequence, kind, issuedAtMs: nowMs, attempts: [nowMs], state: 'pending', acknowledgedAtMs: null, cameraClockUs: null, captureTimecode: null, roundTripMs: null }
       records.set(record.sequence, record)
       pending.add(record.sequence)
@@ -95,7 +116,7 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
         const record = records.get(seq)
         if (!record || record.state !== 'pending') { pending.delete(seq); continue }
         if (nowMs - record.attempts.at(-1)! < policy.ackDeadlineMs) continue
-        if (record.attempts.length >= policy.maxAttempts) { record.state = 'unconfirmed'; pending.delete(seq); continue }
+        if (record.attempts.length >= policy.maxAttempts) { record.state = 'unconfirmed'; pending.delete(seq); markSettled(seq); continue }
         record.attempts.push(nowMs)
         resend.push({ ...record, attempts: [...record.attempts] })
       }
@@ -104,13 +125,15 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     acknowledge(ack: CameraAcknowledgement, nowMs: number): 'accepted' | 'duplicate' | 'late' | 'unknown' {
       advance(nowMs)
       const record = records.get(ack?.sequence)
-      if (!record || !Number.isFinite(ack.cameraClockUs)) { rejected.unknown++; return 'unknown' }
+      const validTimecode = ack?.captureTimecode === undefined || (typeof ack.captureTimecode === 'string' && /^\d{2}:\d{2}:\d{2}[:;]\d{2}$/.test(ack.captureTimecode))
+      if (!record || !Number.isFinite(ack.cameraClockUs) || ack.cameraClockUs < 0 || !validTimecode) { rejected.unknown++; return 'unknown' }
       if (record.state === 'acknowledged') { rejected.duplicate++; return 'duplicate' }
       if (record.state === 'unconfirmed') { rejected.late++; return 'late' }
       // The acknowledgement answers the latest attempt; earlier attempts cannot be told apart.
       const sentAtMs = record.attempts.at(-1)!
       Object.assign(record, { state: 'acknowledged', acknowledgedAtMs: nowMs, cameraClockUs: ack.cameraClockUs, captureTimecode: ack.captureTimecode ?? null, roundTripMs: nowMs - sentAtMs })
       pending.delete(record.sequence)
+      markSettled(record.sequence)
       // Only an unambiguous first-attempt round trip bounds the clock offset.
       if (record.attempts.length === 1) {
         clock.push({ sentAtMs, receivedAtMs: nowMs, cameraClockUs: ack.cameraClockUs })

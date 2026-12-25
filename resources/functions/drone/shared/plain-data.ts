@@ -117,13 +117,16 @@ export function validatePlainData(input: unknown, limits: PlainDataLimits): void
       add(quotedJsonBytes(v), raster)
       return
     }
-    if ((allowTypedArrays === 'uint8' && v instanceof Uint8Array)
-      || (allowTypedArrays === 'uint8-uint16' && (v instanceof Uint8Array || v instanceof Uint16Array))) {
+    const isExactUint8 = v instanceof Uint8Array && Object.getPrototypeOf(v) === Uint8Array.prototype
+    const isExactUint16 = v instanceof Uint16Array && Object.getPrototypeOf(v) === Uint16Array.prototype
+    if ((allowTypedArrays === 'uint8' && isExactUint8)
+      || (allowTypedArrays === 'uint8-uint16' && (isExactUint8 || isExactUint16))) {
       for (const key of ['length', 'buffer', 'byteLength', 'byteOffset']) {
         if (Object.getOwnPropertyDescriptor(v, key)) onError('shadowed raster accessors')
       }
       if (Object.getOwnPropertySymbols(v).length) onError('symbolic raster fields')
       const length = typedLength.call(v) as number
+      if (Object.getOwnPropertyNames(v).length !== length) onError('extra raster properties')
       if (typeof SharedArrayBuffer !== 'undefined' && typedBuffer.call(v) instanceof SharedArrayBuffer) onError('shared image memory')
       if (maxTypedArrayLength && length > maxTypedArrayLength(v)) onError('raster resource bound')
       raw += typedByteLength.call(v) as number

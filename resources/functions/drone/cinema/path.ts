@@ -1,5 +1,4 @@
 import type { SensorVector } from '../sensors/types'
-import { wrapAngleRad } from '../internal/math'
 import type { JerkLimitedMove } from '../controls/trajectory'
 import { planJerkLimitedMove } from '../controls/trajectory'
 
@@ -88,8 +87,6 @@ function pointing(position: SensorVector, poi: SensorVector) {
   return { yaw: Math.atan2(d[1], d[0]), pitch: Math.atan2(-d[2], Math.hypot(d[0], d[1])), range: Math.hypot(...d) }
 }
 
-const wrap = wrapAngleRad
-
 export function planCameraPath(shape: CameraPathShape, poiM: SensorVector, limits: CameraPathLimits): CameraPathPlan {
   const valid = shape && (shape.kind === 'dolly'
     ? vector(shape.fromM) && vector(shape.toM) && Math.hypot(...shape.toM.map((n, i) => n - shape.fromM[i]!)) > 1e-3
@@ -118,27 +115,45 @@ export function planCameraPath(shape: CameraPathShape, poiM: SensorVector, limit
     const jerk = g.t.map((n, i) => n * (m.jerk - curvature2 * m.velocity ** 3) + 3 * g.k[i]! * m.velocity * m.acceleration) as SensorVector
     return { p: g.p, velocity, acceleration, jerk }
   }
+  const analyticGimbalRates = (p: SensorVector, v: SensorVector) => {
+    const dx = poiM[0] - p[0], dy = poiM[1] - p[1], dz = poiM[2] - p[2]
+    const horizontal2 = dx * dx + dy * dy, range2 = horizontal2 + dz * dz
+    const ddx = -v[0], ddy = -v[1], ddz = -v[2]
+    const horizontal = Math.sqrt(horizontal2)
+    const yawRate = horizontal2 < 1e-12 ? 0 : (dx * ddy - dy * ddx) / horizontal2
+    const pitchRate = range2 < 1e-12
+      ? 0
+      : horizontal < 1e-6
+        ? (Math.abs(dz) < 1e-6 ? 0 : Math.sign(dz) * Math.hypot(ddx, ddy) / Math.sqrt(range2))
+        : (-ddz * horizontal + dz * (dx * ddx + dy * ddy) / horizontal) / range2
+    return { yawRate, pitchRate }
+  }
   const evaluate = (move: JerkLimitedMove): CameraPathPeaks => {
     const peaks: CameraPathPeaks = { speedMps: 0, accelerationMps2: 0, jerkMps3: 0, gimbalRateRadS: 0, gimbalAccelerationRadS2: 0, minimumRangeM: Infinity }
-    const steps = Math.ceil(move.durationS / h)
-    let previous: { yaw: number, pitch: number, t: number } | null = null, previousRate: [number, number] | null = null
+    // Uniform step count capped for bounded work, avoiding trailing fractional-dt acceleration spikes.
+    const steps = Math.min(20_000, Math.max(2, Math.ceil(move.durationS / h)))
+    const dt = move.durationS / steps
+    let prevYawRate: number | null = null, prevPitchRate: number | null = null
     for (let k = 0; k <= steps; k++) {
-      const t = Math.min(k * h, move.durationS)
-      const s = at(move, t), look = pointing(s.p, poiM)
-      peaks.speedMps = Math.max(peaks.speedMps, Math.hypot(...s.velocity))
-      peaks.accelerationMps2 = Math.max(peaks.accelerationMps2, Math.hypot(...s.acceleration))
-      peaks.jerkMps3 = Math.max(peaks.jerkMps3, Math.hypot(...s.jerk))
-      peaks.minimumRangeM = Math.min(peaks.minimumRangeM, look.range)
-      if (previous) {
-        const dt = t - previous.t
-        if (dt > 0) {
-          const rate: [number, number] = [wrap(look.yaw - previous.yaw) / dt, (look.pitch - previous.pitch) / dt]
-          peaks.gimbalRateRadS = Math.max(peaks.gimbalRateRadS, Math.abs(rate[0]), Math.abs(rate[1]))
-          if (previousRate) peaks.gimbalAccelerationRadS2 = Math.max(peaks.gimbalAccelerationRadS2, Math.abs(rate[0] - previousRate[0]) / dt, Math.abs(rate[1] - previousRate[1]) / dt)
-          previousRate = rate
-        }
+      const t = k === steps ? move.durationS : k * dt
+      const s = at(move, t)
+      const dx = poiM[0] - s.p[0], dy = poiM[1] - s.p[1], dz = poiM[2] - s.p[2]
+      const range = Math.hypot(dx, dy, dz)
+      peaks.speedMps = Math.max(peaks.speedMps, Math.hypot(s.velocity[0], s.velocity[1], s.velocity[2]))
+      peaks.accelerationMps2 = Math.max(peaks.accelerationMps2, Math.hypot(s.acceleration[0], s.acceleration[1], s.acceleration[2]))
+      peaks.jerkMps3 = Math.max(peaks.jerkMps3, Math.hypot(s.jerk[0], s.jerk[1], s.jerk[2]))
+      peaks.minimumRangeM = Math.min(peaks.minimumRangeM, range)
+      const { yawRate, pitchRate } = analyticGimbalRates(s.p, s.velocity)
+      peaks.gimbalRateRadS = Math.max(peaks.gimbalRateRadS, Math.abs(yawRate), Math.abs(pitchRate))
+      if (prevYawRate !== null && dt > 0) {
+        peaks.gimbalAccelerationRadS2 = Math.max(
+          peaks.gimbalAccelerationRadS2,
+          Math.abs(yawRate - prevYawRate) / dt,
+          Math.abs(pitchRate - prevPitchRate!) / dt,
+        )
       }
-      previous = { yaw: look.yaw, pitch: look.pitch, t }
+      prevYawRate = yawRate
+      prevPitchRate = pitchRate
     }
     return peaks
   }
@@ -162,12 +177,7 @@ export function planCameraPath(shape: CameraPathShape, poiM: SensorVector, limit
         peaks,
         sample(tS: number): CameraPathSample {
           const s = at(move, tS), look = pointing(s.p, poiM)
-          // Analytic gimbal rates from the line-of-sight derivative. Guard nadir singularity (horizontal ~ 0).
-          const d = poiM.map((n, i) => n - s.p[i]!), horizontal2 = d[0]! ** 2 + d[1]! ** 2, range2 = horizontal2 + d[2]! ** 2
-          const dd = s.velocity.map(n => -n)
-          const horizontal = Math.sqrt(horizontal2)
-          const yawRate = horizontal2 < 1e-12 ? 0 : (d[0]! * dd[1]! - d[1]! * dd[0]!) / horizontal2
-          const pitchRate = range2 < 1e-12 ? 0 : horizontal < 1e-6 ? (Math.abs(d[2]!) < 1e-6 ? 0 : Math.sign(d[2]!) * Math.hypot(dd[0]!, dd[1]!) / Math.sqrt(range2)) : (-dd[2]! * horizontal + d[2]! * (d[0]! * dd[0]! + d[1]! * dd[1]!) / horizontal) / range2
+          const { yawRate, pitchRate } = analyticGimbalRates(s.p, s.velocity)
           return { tS, positionM: s.p, velocityMps: s.velocity, accelerationMps2: s.acceleration, jerkMps3: s.jerk, gimbal: { yawRad: look.yaw, pitchRad: look.pitch, yawRateRadS: yawRate, pitchRateRadS: pitchRate } }
         },
       }

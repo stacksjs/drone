@@ -39,12 +39,13 @@ export function weatherTruth(profile: WeatherProfile, atMs: number) {
  * neither, so a vehicle landing tilted into wind would slide away. The wind load
  * on a landed vehicle is assumed to stay within friction.
  */
-export function legReaction(truth: RigidBodyState) {
+export function legReaction(truth: RigidBodyState, dtS = 0.02) {
   const { massKg, gravityMps2 } = multirotorModel
   const lift = -rotateBodyToNed(truth.quaternionWxyz, [0, 0, -truth.motorsN.reduce((sum, n) => sum + n, 0)])[2]
   const normalN = Math.max(0, massKg * gravityMps2 - lift)
   const [north, east] = truth.velocityMps, speed = Math.hypot(north, east)
-  const frictionN = speed === 0 ? 0 : Math.min(0.6 * normalN, massKg * speed / 0.02) / speed
+  const stepS = Number.isFinite(dtS) && dtS > 0 ? dtS : 0.02
+  const frictionN = speed === 0 ? 0 : Math.min(0.6 * normalN, massKg * speed / stepS) / speed
   const down = rotateNedToBody(truth.quaternionWxyz, [0, 0, 1]), share = normalN / (massKg * gravityMps2)
   const level = (tilt: number, rate: number) => Math.max(-0.16 * normalN, Math.min(0.16 * normalN, share * (3 * tilt - 0.6 * rate)))
   return {
@@ -94,7 +95,7 @@ export function createWeatherDomain(profile: WeatherProfile) {
       if (!Number.isSafeInteger(nowMs) || nowMs < 0 || nowMs < lastObservedAt) throw new RangeError('Invalid weather observation clock')
       lastObservedAt = nowMs
       if (latest && latest !== accepted) {
-        if (latest.capturedAtMs > nowMs || !Number.isFinite(latest.windMps) || !Number.isFinite(latest.gustMps) || (accepted && (latest.sequence <= accepted.sequence || latest.capturedAtMs <= accepted.capturedAtMs))) latch = 'weather-replayed'
+        if (latest.capturedAtMs > nowMs || !Number.isFinite(latest.windMps) || !Number.isFinite(latest.gustMps) || latest.windMps < 0 || latest.gustMps < latest.windMps || (accepted && (latest.sequence <= accepted.sequence || latest.capturedAtMs <= accepted.capturedAtMs))) latch = 'weather-replayed'
         else {
           const gap = accepted !== null && latest.capturedAtMs - accepted.capturedAtMs > weatherModel.gapMs
           if (beyond(latest, weatherModel.launchWindMps, weatherModel.launchGustMps)) {

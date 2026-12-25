@@ -28,6 +28,7 @@ export const spacecraftControl = Object.freeze({
 
 /** Gas that must remain so the vehicle can still stop. Nothing else can stop it. */
 export function spacecraftStoppingKg(speedMps: number, yawRateRadS: number) {
+  if (!Number.isFinite(speedMps) || speedMps < 0 || !Number.isFinite(yawRateRadS)) throw new RangeError('Invalid spacecraft stopping state')
   const m = spacecraftModel, impulseNs = (m.dryMassKg + m.propellantKg) * speedMps + m.yawInertiaKgM2 * Math.abs(yawRateRadS) / m.armM
   return 2 * impulseNs / (m.specificImpulseS * m.gravityMps2) + spacecraftControl.reserveKg
 }
@@ -51,6 +52,7 @@ export function createSpacecraftController(): VehicleController {
     if (!clock.step(c.nowMs, c.enabled).ok) latched ||= 'spacecraft-control-clock-gap'
     if (!c.enabled) {
       carried.fill(0)
+      braking = false
       return result(c, neutral(), latched || 'spacecraft-authority-inhibited', true)
     }
     if (latched) return result(c, neutral(), latched, true)

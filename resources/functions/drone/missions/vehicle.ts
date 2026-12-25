@@ -172,6 +172,7 @@ export function createVehicleMissionEngine(input: unknown) {
   let targetM: VehicleMissionSnapshot['targetM'] = null, holdM: VehicleMissionSnapshot['targetM'] = null, pending: VehiclePayloadCommand | null = null
   let transition: VehicleVtolTransitionCommand | null = null
   let recovery: VehicleMissionSnapshot['recovery']
+  let recoveryPauseRequested = false
   let payloadFailure: VehicleMissionSnapshot['payloadFailure']
   let diversion: VehicleMissionSnapshot['diversion']
   let revision: VehicleMissionSnapshot['revision']
@@ -180,7 +181,7 @@ export function createVehicleMissionEngine(input: unknown) {
   function snapshot(): VehicleMissionSnapshot { return { version: 2, vehicle: plan.vehicle, evidence: 'owned-vehicle-mission-simulation', physicalFlightEnabled: false, state, taskId, taskKind: tasks.get(taskId)!.kind, targetM: targetM ? [...targetM] : null, payload: pending ? structuredClone(pending) : null, reason, elapsedMs: startedAt === null || lastNow === null ? 0 : lastNow - startedAt, ...(hasTransitions ? { transition: transition ? structuredClone(transition) : null } : {}), ...(recovery ? { recovery: { ...recovery } } : {}), ...(payloadFailure ? { payloadFailure: { ...payloadFailure } } : {}), ...(diversion ? { diversion: { ...diversion } } : {}), ...(revision ? { revision: { ...revision } } : {}) } }
   function block(why: string) { state = 'blocked'; reason = why; targetM = null; pending = null; transition = null; transitionObservation = null }
   function advance(next: string) {
-    taskId = next; entered.add(next); taskElapsedMs = 0; settledMs = 0; pending = null; transition = null; transitionObservation = null; reason = 'task-entered'
+    taskId = next; entered.add(next); taskElapsedMs = 0; settledMs = 0; pending = null; transition = null; transitionObservation = null; recoveryPauseRequested = false; reason = 'task-entered'
     const task = tasks.get(next)!
     const goal = vehicleTaskTarget(plan, task)
     if (goal) targetM = goal as VehicleMissionSnapshot['targetM']
@@ -269,7 +270,9 @@ export function createVehicleMissionEngine(input: unknown) {
       const dt = lastNow === null ? 0 : o.nowMs - lastNow, previousState = state
       lastNow = o.nowMs
       if (o.positionM === null || o.velocityMps === null) {
-        if (active(state) || state === 'ready') block('estimator-loss')
+        if (active(state)) block('estimator-loss')
+        else if (state === 'ready' && action === 'start') block('mission-start-interlocks')
+        else if (state === 'ready' && action === 'abort') { state = 'aborted'; reason = 'operator-abort'; targetM = null }
         const result = snapshot()
         rows.push({ observation: o, action: action ?? null, result: structuredClone(result), ...recorded })
         return result
@@ -308,7 +311,7 @@ export function createVehicleMissionEngine(input: unknown) {
         if (pending) block('payload-recovery-uncertain')
         else if (transition || currentTask.kind === 'vtol-mode' && currentTask.onFailure) {
           const task = currentTask
-          if (recovery && recovery.hoverTaskId === task.id) reason = 'vtol-recovery-already-in-progress'
+          if (recovery && recovery.hoverTaskId === task.id) { recoveryPauseRequested = true; reason = 'vtol-recovery-already-in-progress' }
           else if (task.kind === 'vtol-mode' && task.onFailure) {
             if (transition) readTransitionObservation(o)
             if (active(state) && !beginRecovery(task, o, action === 'pause' ? 'operator-pause' : 'operator-recover')) block('vtol-transition-recovery-uncertain')
@@ -345,7 +348,7 @@ export function createVehicleMissionEngine(input: unknown) {
           if (observed) {
             if (observed.outcome === 'aborted') { if (!beginRecovery(t, o, 'controller-aborted')) block('vtol-transition-aborted') }
             else if (observed.outcome === 'confirmed') {
-              const holdAfterRecovery = recovery?.hoverTaskId === t.id && ['operator-pause', 'operator-recover'].includes(recovery.cause) && recovery.abortRequestedAtMs === undefined
+              const holdAfterRecovery = recovery?.hoverTaskId === t.id && (['operator-pause', 'operator-recover'].includes(recovery.cause) || recoveryPauseRequested) && recovery.abortRequestedAtMs === undefined
               advance(t.next); reason = 'vtol-transition-confirmed'
               if (holdAfterRecovery) { state = 'paused'; holdM = [...o.positionM]; targetM = [...holdM]; reason = 'vtol-recovery-hover-awaiting-resume' }
             }
@@ -390,6 +393,19 @@ export function createVehicleMissionEngine(input: unknown) {
     },
   }
 }
+function deepEqualJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const bb = b as unknown[]
+    return a.length === bb.length && a.every((v, i) => deepEqualJson(v, bb[i]))
+  }
+  const ao = a as Record<string, unknown>, bo = b as Record<string, unknown>
+  const ak = Object.keys(ao), bk = Object.keys(bo)
+  return ak.length === bk.length && ak.every(k => Object.hasOwn(bo, k) && deepEqualJson(ao[k], bo[k]))
+}
+
 export function replayVehicleMission(trace: VehicleMissionTrace) {
   if (!object(trace) || !keys(trace, ['version', 'evidence', 'plan', 'rows']) || ![2, 3, 4].includes(trace.version) || trace.evidence !== 'owned-vehicle-mission-simulation' || !Array.isArray(trace.rows) || trace.rows.length > vehicleMissionLimits.rows) throw new TypeError('Invalid vehicle mission trace')
   if (trace.version === 4 && !trace.rows.some(row => row?.revision)) throw new TypeError('Vehicle mission trace version 4 requires a changed plan')
@@ -398,7 +414,7 @@ export function replayVehicleMission(trace: VehicleMissionTrace) {
     if (!object(row) || !keys(row, ['observation', 'action', 'result', 'revision']) || (row.action !== null && !['start', 'pause', 'resume', 'abort', 'recover', 'replan'].includes(row.action)) || (row.action === 'replan') !== (row.revision !== undefined)) throw new TypeError('Invalid vehicle mission trace row')
     if (trace.version === 2 && row.observation?.positionM === null) throw new TypeError('Unavailable navigation requires vehicle mission trace version 3')
     if (trace.version !== 4 && row.revision) throw new TypeError('A changed plan requires vehicle mission trace version 4')
-    if (JSON.stringify(engine.step(row.observation, row.action ?? undefined, row.revision)) !== JSON.stringify(row.result)) throw new TypeError('Vehicle mission trace decision mismatch')
+    if (!deepEqualJson(engine.step(row.observation, row.action ?? undefined, row.revision), row.result)) throw new TypeError('Vehicle mission trace decision mismatch')
   }
   return engine
 }

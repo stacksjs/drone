@@ -132,6 +132,7 @@ export function reduceContactVerification(previous: ContactVerification, o: Cont
   function fail(reason: string) {
     state.phase = 'recovery-required'
     state.reason = reason
+    state.verifiedAtMs = null
     state.candidateCapturedAtMs = null
   }
   if (!Number.isSafeInteger(o.nowMs) || o.nowMs < 0 || o.nowMs <= previous.nowMs) fail('contact-clock-invalid')

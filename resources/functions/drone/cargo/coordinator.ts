@@ -132,8 +132,21 @@ export function createCargoDeliveryCoordinator(input: unknown, mechanism: Modele
     poll(nowMs): VehiclePayloadAck | null {
       if (!Number.isSafeInteger(nowMs) || nowMs < lastPollMs) throw new RangeError('cargo-delivery-clock')
       lastPollMs = nowMs
+      if (!pending || closed) return null
       const c = observed, m = c?.measurement, pose = c?.measurementPose
-      if (!pending || closed || !c?.enabled || c.nowMs !== nowMs || !m || m.reference !== pending.reference || m.capturedAtMs < pending.issuedAtMs || m.capturedAtMs >= pending.expiresAtMs
+      // Emit an already-decided rejection or uncertain terminal ACK without deadlocking on an unqualified observation.
+      if (refused) {
+        const command = pending
+        cancel()
+        delivery.acknowledgedAtMs = nowMs
+        if (releaseAttempted && delivery.outcome !== 'not-released') delivery.outcome = 'uncertain'
+        const validPos = pose && pose.reference === command.reference && finiteTuple(pose.positionM, 3) && pose.positionM.every(value => Math.abs(value) <= 1e6)
+        const capturedAtMs = m && m.reference === command.reference && m.capturedAtMs >= command.issuedAtMs && m.capturedAtMs < command.expiresAtMs ? m.capturedAtMs : command.issuedAtMs
+        return { eventId: command.eventId, taskId: command.taskId, operation: command.operation, containerId: command.containerId, reference: command.reference, capturedAtMs,
+          positionM: validPos ? [...pose.positionM] : [...command.positionM], outcome: delivery.outcome === 'uncertain' ? 'uncertain' : 'rejected',
+          metadata: { modeledOnly: true, expectedSiteId: site.id, expectedRecipientId: site.recipientId, observedSiteId: typeof m?.values.siteId === 'string' ? m.values.siteId : 'unqualified', observedRecipientId: typeof m?.values.recipientId === 'string' ? m.values.recipientId : 'unqualified' } }
+      }
+      if (!c?.enabled || c.nowMs !== nowMs || !m || m.reference !== pending.reference || m.capturedAtMs < pending.issuedAtMs || m.capturedAtMs >= pending.expiresAtMs
         || nowMs >= pending.expiresAtMs || nowMs - m.capturedAtMs > 80 || m.receivedAtMs > nowMs || !pose || pose.reference !== m.reference || pose.capturedAtMs !== m.capturedAtMs || pose.positionPredictedToMs !== m.capturedAtMs || !finiteTuple(pose.positionM, 3) || !pose.positionM.every(value => Math.abs(value) <= 1e6)) return null
       if (releaseAttempted && m.values.mechanismEventId === pending.eventId && m.values.mechanismJammed === true && m.values.loadAttached === true) {
         delivery.mechanismCapturedAtMs ??= m.capturedAtMs; delivery.mechanismOutcome = 'jammed'; delivery.outcome = 'not-released'; refused = 'mechanism-jammed'; delivery.reason = refused

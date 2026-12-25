@@ -57,6 +57,9 @@ export type AirSoaringConfig = typeof airSoaringConfig
 
 /** Steady sink rate of the declared trainer at an airspeed and bank, from its lift and drag model. */
 export function airSinkPolarMps(speedMps: number, bankRad: number): number {
+  if (!Number.isFinite(speedMps) || speedMps <= 0 || !Number.isFinite(bankRad) || Math.abs(bankRad) >= Math.PI / 2 - 1e-3) {
+    throw new RangeError('Invalid airspeed or bank angle for sink polar')
+  }
   const q = 0.5 * airModel.densityKgM3 * speedMps ** 2
   const lift = airModel.massKg * airModel.gravityMps2 / (q * airModel.areaM2 * Math.cos(bankRad))
   const alpha = (lift - 0.25) / 4.8

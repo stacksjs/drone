@@ -20,7 +20,7 @@ export function createElectricalMultirotorPlant(plant: VehiclePlant, capacityWh:
   if (!Number.isFinite(capacityWh) || capacityWh <= 0 || capacityWh > 10000) throw new RangeError('Invalid fictional multirotor battery')
   let usedWh = 0, cutoff = false
   function supply(state: VehiclePlantState) {
-    const loadW = cutoff ? multirotorElectricalModel.auxiliaryW : multirotorElectricalLoad([0, 1, 2, 3].map(i => state.details[`motor${i}N`] as number))
+    const loadW = multirotorElectricalLoad([0, 1, 2, 3].map(i => state.details[`motor${i}N`] as number))
     return { loadW, ...electricalSupply(usedWh >= capacityWh ? 0 : loadW, 1 - usedWh / capacityWh) }
   }
   function describe(state: VehiclePlantState): VehiclePlantState {
@@ -30,9 +30,11 @@ export function createElectricalMultirotorPlant(plant: VehiclePlant, capacityWh:
   return {
     snapshot: () => describe(plant.snapshot()),
     step(actuators, dtS, environment) {
+      if (!Number.isFinite(dtS) || dtS <= 0 || dtS > 0.1) throw new RangeError('Invalid electrical multirotor step interval')
       // Stop the motors one full-power step early, so the pack can never supply energy it does not hold.
-      cutoff ||= capacityWh - usedWh < multirotorMaximumSourceW * dtS / 3600
-      const state = plant.step(cutoff ? [0, 0, 0, 0] : actuators, dtS, environment)
+      const nextCutoff = cutoff || capacityWh - usedWh < multirotorMaximumSourceW * dtS / 3600
+      const state = plant.step(nextCutoff ? [0, 0, 0, 0] : actuators, dtS, environment)
+      cutoff = nextCutoff
       usedWh = Math.min(capacityWh, usedWh + supply(state).sourceW * dtS / 3600)
       return describe(state)
     },

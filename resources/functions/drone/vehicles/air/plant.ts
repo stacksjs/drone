@@ -82,7 +82,20 @@ export function createAirPlant(initial: { positionM?: SensorVector, velocityMps?
       accelerationMps2 = force.map((n, i) => n / airModel.massKg + (i === 2 ? airModel.gravityMps2 : 0)) as SensorVector
       if (onSurface) {
         const rollingDeceleration = 0.5 + actuators[4]! * 7
-        for (const i of [0, 1]) accelerationMps2[i] = accelerationMps2[i]! - Math.sign(velocityMps[i]!) * Math.min(Math.abs(velocityMps[i]!) / dtS, rollingDeceleration)
+        const hSpeed = Math.hypot(velocityMps[0], velocityMps[1])
+        if (hSpeed > 1e-9) {
+          const decel = Math.min(hSpeed / dtS, rollingDeceleration)
+          accelerationMps2[0] = accelerationMps2[0]! - (velocityMps[0] / hSpeed) * decel
+          accelerationMps2[1] = accelerationMps2[1]! - (velocityMps[1] / hSpeed) * decel
+        }
+        else {
+          const hAccel = Math.hypot(accelerationMps2[0], accelerationMps2[1])
+          if (hAccel > 0) {
+            const cancel = Math.min(hAccel, rollingDeceleration)
+            accelerationMps2[0] = accelerationMps2[0]! - (accelerationMps2[0] / hAccel) * cancel
+            accelerationMps2[1] = accelerationMps2[1]! - (accelerationMps2[1] / hAccel) * cancel
+          }
+        }
       }
       velocityMps = velocityMps.map((n, i) => n + accelerationMps2[i]! * dtS) as SensorVector
       positionM = positionM.map((n, i) => n + velocityMps[i]! * dtS) as SensorVector

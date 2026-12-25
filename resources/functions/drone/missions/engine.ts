@@ -166,6 +166,19 @@ export function createMissionEngine(input: unknown, model: DistanceModel = 'scal
   }
 }
 export type MissionEngine = ReturnType<typeof createMissionEngine>
+function deepEqualJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const bb = b as unknown[]
+    return a.length === bb.length && a.every((v, i) => deepEqualJson(v, bb[i]))
+  }
+  const ao = a as Record<string, unknown>, bo = b as Record<string, unknown>
+  const ak = Object.keys(ao), bk = Object.keys(bo)
+  return ak.length === bk.length && ak.every(k => Object.hasOwn(bo, k) && deepEqualJson(ao[k], bo[k]))
+}
+
 /** Recompute all decisions, including payload identities and branch choices. Never opens a transport. */
 export function replayMission(trace: MissionTrace, models: readonly DistanceModel[] = distanceModels): MissionEngine {
   if (!trace || trace.version !== 1 || trace.evidence !== 'owned-mission-simulation' || !Array.isArray(trace.rows) || trace.rows.length > missionLimits.rows) throw new TypeError('Invalid mission trace')
@@ -174,8 +187,7 @@ export function replayMission(trace: MissionTrace, models: readonly DistanceMode
   if (!engines.length) throw new TypeError('Invalid mission distance model')
   for (const row of trace.rows) {
     if (!row || (row.action !== null && !missionActions.includes(row.action))) throw new TypeError('Invalid mission trace row')
-    const expected = JSON.stringify(row.result)
-    engines = engines.filter(engine => JSON.stringify(engine.step(row.observation, row.action ?? undefined)) === expected)
+    engines = engines.filter(engine => deepEqualJson(engine.step(row.observation, row.action ?? undefined), row.result))
     if (!engines.length) throw new TypeError('Mission trace decision mismatch')
   }
   return engines[0]!
@@ -238,7 +250,10 @@ function readinessArray(value: unknown, maximum: number): unknown[] {
   return out
 }
 function readinessNumber(value: unknown, min = -1e6, max = 1e6): number { if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max || JSON.stringify(value).length > 32) return readinessInvalid(); return value }
-function readinessEpoch(value: unknown): number { const n = readinessNumber(value, 0, 45000); if (!Number.isSafeInteger(n)) return readinessInvalid(); return n }
+function readinessEpoch(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return readinessInvalid()
+  return value
+}
 function readinessId(value: unknown): string { if (typeof value !== 'string' || value.length > 40 || !/^[a-z][a-z0-9-]{0,39}$/.test(value)) return readinessInvalid(); return value }
 function readinessReference(value: unknown): string { if (typeof value !== 'string' || value.length > 120 || !/^[1-9][0-9]{0,19}:[0-9]+,[0-9]+,[0-9]+,[0-9]+,[0-9]+$/.test(value)) return readinessInvalid(); return value }
 function readinessBoolean(value: unknown): boolean { if (typeof value !== 'boolean') return readinessInvalid(); return value }

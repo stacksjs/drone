@@ -74,7 +74,7 @@ export function createCargoStationHandler(input: unknown) {
   let parcel: IntakeParcel | null = config.parcel, phase: CargoStationSnapshot['phase'] = 'falling', nowMs = config.atMs
   let startedAtMs: number | null = null, motionMs: number | null = null, fromM: SensorVector | null = null
   let cancelRequestedAtMs: number | null = null, stoppedAtMs: number | null = null
-  let brake: { atMs: number, positionM: SensorVector, velocityMps: SensorVector, speedMps: number } | null = null
+  let brake: { atMs: number, positionM: SensorVector, velocityMps: SensorVector, speedMps: number, stopSeconds: number } | null = null
   let forceN: SensorVector = [0, 0, 0], impact: CargoStationSnapshot['impact'] = null
   const mechanical = (p: IntakeParcel) => .5 * p.massKg * p.velocityMps.reduce((sum, n) => sum + n * n, 0) - p.massKg * gravity * p.positionM[2]
   const initialJ = mechanical(parcel)
@@ -128,8 +128,18 @@ export function createCargoStationHandler(input: unknown) {
       cancelRequestedAtMs = nowMs
       const speedMps = Math.hypot(...parcel!.velocityMps)
       if (phase === 'moving' && speedMps > 0) {
-        brake = { atMs: nowMs, positionM: [...parcel!.positionM], velocityMps: [...parcel!.velocityMps], speedMps }
-        phase = 'braking'
+        const remainingM = distance(parcel!.positionM, config.destinationM)
+        const nominalStopS = speedMps / config.maxAccelerationMps2
+        const boundedStopS = remainingM > 1e-9 ? Math.min(nominalStopS, (2 * remainingM) / speedMps) : 0
+        if (boundedStopS > 0) {
+          brake = { atMs: nowMs, positionM: [...parcel!.positionM], velocityMps: [...parcel!.velocityMps], speedMps, stopSeconds: boundedStopS }
+          phase = 'braking'
+        }
+        else {
+          parcel!.velocityMps = [0, 0, 0]
+          phase = 'cancelled'
+          stoppedAtMs = nowMs
+        }
       }
       else if (phase !== 'falling') { phase = 'cancelled'; stoppedAtMs = nowMs }
       return { outcome: phase === 'cancelled' ? 'cancelled' : 'cancelling', atMs: nowMs }
@@ -147,7 +157,7 @@ export function createCargoStationHandler(input: unknown) {
         if (hitSeconds <= .004) capturePlane(nowMs + hitSeconds * 1000)
       }
       else if (phase === 'braking') {
-        const b = brake!, p = parcel!, beforeJ = mechanical(p), stopSeconds = b.speedMps / config.maxAccelerationMps2
+        const b = brake!, p = parcel!, beforeJ = mechanical(p), stopSeconds = b.stopSeconds
         const seconds = Math.min((atMs - b.atMs) / 1000, stopSeconds), fraction = Math.max(0, 1 - seconds / stopSeconds)
         p.positionM = b.positionM.map((n, i) => n + b.velocityMps[i]! * (seconds - .5 * seconds ** 2 / stopSeconds)) as SensorVector
         p.velocityMps = b.velocityMps.map(n => n * fraction) as SensorVector

@@ -30,7 +30,10 @@ export function captureVehicleBatteryModel(input: unknown, power: VehicleMission
 /** Qualified capture plus a worst-case age charge, never a current plant-state shortcut. */
 export function observeVehicleBattery(measurement: VehicleMeasurement, model: VehicleBatteryModel, nowMs: number): VehicleBatteryObservation {
   const energyUsedWh = measurement.values.batteryEnergyUsedWh as number
-  const remainingWhLowerBound = Math.max(0, model.capacityWh - energyUsedWh - model.maximumSourceW * (nowMs - measurement.capturedAtMs) / 3600000)
+  if (!Number.isFinite(nowMs) || !Number.isFinite(measurement.capturedAtMs) || nowMs < measurement.capturedAtMs || !Number.isFinite(energyUsedWh) || energyUsedWh < 0) {
+    throw new RangeError('Invalid vehicle battery observation epoch or energy')
+  }
+  const remainingWhLowerBound = Math.min(model.capacityWh, Math.max(0, model.capacityWh - energyUsedWh - model.maximumSourceW * (nowMs - measurement.capturedAtMs) / 3600000))
   return { evidence: 'modeled-vehicle-battery-v1', observedAtMs: nowMs, capturedAtMs: measurement.capturedAtMs, sequence: measurement.sequence, reference: measurement.reference, energyUsedWh, remainingWhLowerBound, remainingPercentLowerBound: remainingWhLowerBound / model.capacityWh * 100,
     sourcePowerW: measurement.values.batterySourcePowerW as number, loadPowerW: measurement.values.batteryLoadPowerW as number, currentA: measurement.values.batteryCurrentA as number, terminalV: measurement.values.batteryTerminalV as number, cutoff: measurement.values.batteryCutoff as boolean }
 }

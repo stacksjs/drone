@@ -3,6 +3,7 @@ import type { SensorVector } from '../../sensors/types'
 import type { VehicleMeasurement, VehicleNavigation } from '../types'
 import { normalizeQuaternion } from '../../estimation/frames'
 import { vehicleReference } from '../measurements'
+import { subseaModel } from './plant'
 import { qualifySubseaMeasurement } from './sensors'
 
 /** Hydrostatic depth relative to the declared water surface, never ellipsoid or chart datum. */
@@ -94,12 +95,12 @@ export function createSubseaNavigation(): VehicleNavigation {
       const horizontalVariance = 0.0025 + (0.002 * elapsedS) ** 2 + distanceM * 0.0004 + elapsedS * 0.00001
       if (horizontalVariance > 1) fault ||= 'subsea-dead-reckoning-drift-limit'
       out.health.localPosition = !!last && !fault
-      out.health.pressureHeight = pressureHealthy && !!last
+      out.health.pressureHeight = pressureHealthy
       out.health.absoluteHeading = false
       out.health.navigation = false
       out.quality = [...base.quality.filter(q => !['gnss-unhealthy', 'gnss-stale', 'missing', 'no-inertial-position-fusion'].includes(q)), 'subsea-pressure-dvl-dead-reckoning', 'surface-origin-initial-alignment-assumed', 'capture-attitude-history', 'modeled-dvl-velocity-sigma-0.02mps', 'modeled-dvl-bias-0.002mps', ...(fault ? [fault] : last ? [] : ['subsea-navigation-aligning'])]
-      out.localPosition = last ? { frame: 'LOCAL_NED', altitudeDatum: 'LOCAL_WATER_SURFACE', origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, positionM: position.map((n, i) => n + velocity[i]! * ageS), velocityMps: [...velocity], covarianceBlocks: [0, 1, 2].map(i => ({ positionM2: i < 2 ? horizontalVariance : 0.0001 + (ageS * 0.02) ** 2, positionVelocityM2S: 0, velocityM2S2: 0.0004 })), capturedAtMs: last.capturedAtMs, predictedToMs: nowMs } : null
-      out.pressureHeight = last && pressure ? { frame: 'PRESSURE_RELATIVE_INITIAL', downM: pressure.depth, referencePa: 101325, capturedAtMs: pressure.at, varianceM2: 0.0001 } : null
+      out.localPosition = last ? { frame: 'LOCAL_NED', altitudeDatum: 'LOCAL_WATER_SURFACE', origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, positionM: [position[0] + velocity[0] * ageS, position[1] + velocity[1] * ageS, Math.max(0, Math.min(subseaModel.seabedDepthM, position[2] + velocity[2] * ageS))], velocityMps: [...velocity], covarianceBlocks: [0, 1, 2].map(i => ({ positionM2: i < 2 ? horizontalVariance : 0.0001 + (ageS * 0.02) ** 2, positionVelocityM2S: 0, velocityM2S2: 0.0004 })), capturedAtMs: last.capturedAtMs, predictedToMs: nowMs } : null
+      out.pressureHeight = pressure ? { frame: 'PRESSURE_RELATIVE_INITIAL', downM: pressure.depth, referencePa: 101325, capturedAtMs: pressure.at, varianceM2: 0.0001 } : null
       if (fault) out.events = [...base.events, { atMs: nowMs, reason: fault }].slice(-20)
       return out
     },
