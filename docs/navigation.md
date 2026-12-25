@@ -156,8 +156,8 @@ angles and the tracker swaps the two labels when they pass within 0.4 m.
 
 `createSelectedTargetGuard` sits between the tracker and the navigator. It withholds the selected
 track when it is missing, when it jumps further than 2 m/s plus 0.3 m allows, or when another track
-comes within 1 m. Ambiguity latches until the operator selects explicitly, so a swap is never
-followed silently. Every navigator block also latches, so after a loss the operator re-engages
+comes within 1 m. A jump and ambiguity both latch until the operator selects explicitly, so a swap is
+never followed silently. Every navigator block also latches, so after a loss the operator re-engages
 explicitly and the vehicle holds its last command until then. Following holds a 3 m clearance, above
 head height, 3 m behind the person.
 
