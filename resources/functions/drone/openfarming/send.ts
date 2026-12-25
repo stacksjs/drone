@@ -1,8 +1,8 @@
 import type { Answer, OpenFarmingClient } from './client'
-import { existsSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { access, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { readRecording, recordedFlights } from './recorder'
+import { IncompleteFlightMetadataError, readRecordingAsync, recordedFlightsAsync } from './recorder'
 
 /** A recording without an end that nobody wrote to for this long was cut off by a power loss. */
 const cutOffAfterMs = 120_000
@@ -55,44 +55,60 @@ export async function sendRecordings(root: string, client: OpenFarmingClient, op
     }
   }
 
-  for (const directory of recordedFlights(root)) {
-    let flight: ReturnType<typeof readRecording>
-    try { flight = readRecording(directory) }
-    catch {
-      // Cut off before its first line was written. There is nothing in it to send.
-      if (now() - statSync(directory).mtimeMs > cutOffAfterMs) rmSync(directory, { recursive: true, force: true })
+  async function exists(filePath: string): Promise<boolean> {
+    try { await access(filePath); return true }
+    catch { return false }
+  }
+
+  for (const directory of await recordedFlightsAsync(root)) {
+    let flight: Awaited<ReturnType<typeof readRecordingAsync>>
+    try { flight = await readRecordingAsync(directory) }
+    catch (error) {
+      if (error instanceof IncompleteFlightMetadataError) {
+        // Cut off before flight.json finished writing. There is nothing valid in it to send.
+        const info = await stat(directory).catch(() => null)
+        if (info && now() - info.mtimeMs > cutOffAfterMs) await rm(directory, { recursive: true, force: true })
+      }
+      else {
+        // Keep oversized (>8 MiB) recordings or transient I/O errors intact on disk.
+        const match = /^flight-([1-9]\d{0,15})$/.exec(basename(directory))
+        const parsedId = match ? Number(match[1]) : Number.NaN
+        if (Number.isSafeInteger(parsedId)) report.waiting.push(parsedId)
+      }
       continue
     }
     const id = flight.missionId
     if (report.stopped) { report.waiting.push(id); continue }
     const track = join(directory, 'track.jsonl')
-    const touched = Math.max(statSync(directory).mtimeMs, existsSync(track) ? statSync(track).mtimeMs : 0)
+    const dirStat = await stat(directory)
+    const trackStat = await stat(track).catch(() => null)
+    const touched = Math.max(dirStat.mtimeMs, trackStat?.mtimeMs ?? 0)
     if (!flight.ended && now() - touched < cutOffAfterMs) { report.waiting.push(id); continue }
-    if (!flight.ended) writeFileSync(join(directory, 'ended'), '', { mode: 0o600 })
+    if (!flight.ended) await writeFile(join(directory, 'ended'), '', { mode: 0o600 })
 
-    const drop = () => { rmSync(directory, { recursive: true, force: true }); report.dropped.push(id) }
-    if (flight.points.length < 2) { drop(); continue }
+    const drop = async () => { await rm(directory, { recursive: true, force: true }); report.dropped.push(id) }
+    if (flight.points.length < 2) { await drop(); continue }
     const result = await attempt(() => client.sendTrack(flight))
     if (typeof result === 'object') { report.stopped = result.stop; report.waiting.push(id); continue }
-    if (result === 'refused') { drop(); continue }
+    if (result === 'refused') { await drop(); continue }
     if (result === 'later') {
       const startedMs = Date.parse(flight.startedAt)
-      if (!Number.isFinite(startedMs) || now() - startedMs > giveUpAfterMs) drop()
+      if (!Number.isFinite(startedMs) || now() - startedMs > giveUpAfterMs) await drop()
       else report.waiting.push(id)
       continue
     }
 
     for (const [index, picture] of flight.pictures.entries()) {
       // Marked, not deleted: the number of every other picture depends on this one.
-      if (existsSync(`${picture.file}.sent`)) continue
+      if (await exists(`${picture.file}.sent`)) continue
       const step = await attempt(() => client.sendPicture(id, index + 1, picture))
       if (typeof step === 'object') { report.stopped = step.stop; break }
       if (step === 'later') { report.stopped = `Flight ${id} is no longer known`; break }
-      writeFileSync(`${picture.file}.sent`, '', { mode: 0o600 })
+      await writeFile(`${picture.file}.sent`, '', { mode: 0o600 })
       if (step === 'done') report.pictures++
     }
     if (report.stopped) { report.waiting.push(id); continue }
-    rmSync(directory, { recursive: true, force: true })
+    await rm(directory, { recursive: true, force: true })
     report.sent.push(id)
   }
   return report

@@ -1,5 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { closeSync, constants, fstatSync, openSync, readSync, writeFileSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import type { FlightRecording } from './recorder'
 import { recordingLimits } from './recorder'
 
@@ -59,22 +60,22 @@ export function createOpenFarmingClient(options: { url: string, key: string, fet
       ...(report.missionId ? { mission_id: report.missionId } : {}),
     }),
     sendTrack: flight => post(`/api/drones/flights/${flight.missionId}/track`, { started_at: flight.startedAt, points: flight.points }),
-    sendPicture: (missionId, sequence, picture) => {
-      const fd = openSync(picture.file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    sendPicture: async (missionId, sequence, picture) => {
+      const handle = await open(picture.file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
       let bytes: Buffer
       try {
-        const stat = fstatSync(fd)
+        const stat = await handle.stat()
         if (!stat.isFile() || stat.size > recordingLimits.pictureBytes) throw new RangeError('Picture exceeds Open Farming upload size limit')
         bytes = Buffer.alloc(stat.size)
         let offset = 0
         while (offset < stat.size) {
-          const n = readSync(fd, bytes, offset, stat.size - offset, null)
-          if (n <= 0) break
-          offset += n
+          const { bytesRead } = await handle.read(bytes, offset, stat.size - offset, null)
+          if (bytesRead <= 0) break
+          offset += bytesRead
         }
         bytes = bytes.subarray(0, offset)
       }
-      finally { closeSync(fd) }
+      finally { await handle.close() }
       return post(`/api/drones/flights/${missionId}/frames`, {
         sequence,
         offset_seconds: picture.offsetSeconds,

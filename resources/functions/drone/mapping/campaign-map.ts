@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { createImageData, encode } from 'ts-images'
 import { createCalibratedCamera } from '../camera/calibrated'
+import { csvRow } from '../shared/csv'
 import { nearestView } from './nearest-view'
 import { surveyCoordinate } from './field'
 import { surveyEdges } from './edge-samples'
@@ -87,7 +88,7 @@ export function campaignMap(config: SurveyConfig) {
     const { mapped, missing, single } = counts
     for (const { row, column, point, included, count, source } of cells) {
       const status = !included ? 'excluded' : !source ? 'missing' : count === 1 ? 'single' : 'multiple'
-      csv.push([row, column, ...point, count, status, source?.flight, source?.filename, source?.x, source?.y].join(','))
+      csv.push(csvRow([row, column, ...point, count, status, source?.flight, source?.filename, source?.x, source?.y]))
       if (!included) continue
       if (count < 2) {
         gaps.push({

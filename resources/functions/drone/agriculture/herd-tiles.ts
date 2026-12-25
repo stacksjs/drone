@@ -62,10 +62,12 @@ export async function scanHerdPixels(width: number, height: number, rgba: Uint8C
   if (rgba.length !== width * height * 4) throw new Error('Incomplete photo')
   const raw: Candidate[] = []
   let unknownPixels = width * height
+  let stoppedReason: 'aborted' | 'inference-error' | null = null
+  let inferenceError: string | null = null
   const completed = []
   const input = new Float32Array(3 * pixels)
   for (const [index, tile] of tiles.entries()) {
-    if (signal?.aborted) break
+    if (signal?.aborted) { stoppedReason = 'aborted'; break }
     for (let i = 0; i < pixels; i++) {
       const src = ((tile.y + Math.floor(i / side)) * width + tile.x + i % side) * 4
       input[i] = rgba[src + 2]!
@@ -74,8 +76,12 @@ export async function scanHerdPixels(width: number, height: number, rgba: Uint8C
     }
     let output: Float32Array
     try { output = await infer(input) }
-    catch { break }
-    if (signal?.aborted) break
+    catch (error) {
+      stoppedReason = signal?.aborted ? 'aborted' : 'inference-error'
+      inferenceError = error instanceof Error ? error.message.slice(0, 200) : 'Inference failed'
+      break
+    }
+    if (signal?.aborted) { stoppedReason = 'aborted'; break }
     const found = decode(output, tile.x, tile.y, index, width, height)
     if (raw.length + found.length > 8192) throw new RangeError('Proposal budget exceeded')
     raw.push(...found)
@@ -93,6 +99,7 @@ export async function scanHerdPixels(width: number, height: number, rgba: Uint8C
   return {
     width, height, side, thresholdMillionths: threshold, expectedTiles: tiles.length, completed,
     unknownPixels, remaining: tiles.slice(completed.length), proposals: unknownPixels ? null : kept,
+    stoppedReason, inferenceError,
     absenceVerified: false, individualCountVerified: false,
   }
 }

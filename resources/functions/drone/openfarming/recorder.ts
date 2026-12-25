@@ -1,6 +1,7 @@
 import type { Telemetry } from '../types'
 import type { GeodeticOrigin } from '../estimation/frames'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { access, open, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { nedToGeodetic } from '../estimation/frames'
 
@@ -134,6 +135,58 @@ function removePicture(directory: string, name: string) {
   rmSync(join(directory, `${name}.jpg`), { force: true })
 }
 
+const maxTrackFileBytes = 8 * 1024 * 1024
+const maxSidecarBytes = 4096
+
+/** Raised only when `flight.json` itself is missing, empty, or truncated from a power cut. */
+export class IncompleteFlightMetadataError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'IncompleteFlightMetadataError'
+  }
+}
+
+function readBoundedUtf8Sync(filePath: string, maxBytes: number): string {
+  const fd = openSync(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const info = fstatSync(fd)
+    if (!info.isFile()) throw new TypeError('Expected regular file')
+    if (info.size > maxBytes) throw new RangeError(`File exceeds ${maxBytes} bytes`)
+    const buffer = Buffer.alloc(info.size)
+    let offset = 0
+    while (offset < info.size) {
+      const n = readSync(fd, buffer, offset, info.size - offset, null)
+      if (n <= 0) break
+      offset += n
+    }
+    return buffer.subarray(0, offset).toString('utf8')
+  }
+  finally { closeSync(fd) }
+}
+
+async function readBoundedUtf8Async(filePath: string, maxBytes: number): Promise<string> {
+  const handle = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const info = await handle.stat()
+    if (!info.isFile()) throw new TypeError('Expected regular file')
+    if (info.size > maxBytes) throw new RangeError(`File exceeds ${maxBytes} bytes`)
+    const buffer = Buffer.alloc(info.size)
+    let offset = 0
+    while (offset < info.size) {
+      const { bytesRead } = await handle.read(buffer, offset, info.size - offset, null)
+      if (bytesRead <= 0) break
+      offset += bytesRead
+    }
+    return buffer.subarray(0, offset).toString('utf8')
+  }
+  finally { await handle.close() }
+}
+
+async function fileExistsAsync(filePath: string): Promise<boolean> {
+  try { await access(filePath); return true }
+  catch { return false }
+}
+
 /** Directories of recorded flights, the oldest first. */
 export function recordedFlights(root: string): string[] {
   if (!existsSync(root)) return []
@@ -141,10 +194,12 @@ export function recordedFlights(root: string): string[] {
     .filter(entry => entry.isDirectory() && flightDirectory.test(entry.name))
     .map(entry => {
       const fullPath = join(root, entry.name)
-      const stat = statSync(fullPath)
-      const about = existsSync(join(fullPath, 'flight.json')) ? parseJson(readFileSync(join(fullPath, 'flight.json'), 'utf8')) as { startedAt?: unknown } | undefined : undefined
+      const info = statSync(fullPath)
+      let about: { startedAt?: unknown } | undefined
+      try { about = parseJson(readBoundedUtf8Sync(join(fullPath, 'flight.json'), maxSidecarBytes)) as { startedAt?: unknown } | undefined }
+      catch { about = undefined }
       const started = typeof about?.startedAt === 'string' ? Date.parse(about.startedAt) : Number.NaN
-      const at = Number.isFinite(started) ? started : (stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs)
+      const at = Number.isFinite(started) ? started : (info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs)
       const numeric = Number(entry.name.replace(/^flight-/, ''))
       return { path: fullPath, at, numeric: Number.isSafeInteger(numeric) ? numeric : Number.MAX_SAFE_INTEGER }
     })
@@ -152,49 +207,126 @@ export function recordedFlights(root: string): string[] {
     .map(entry => entry.path)
 }
 
+/** Async version of `recordedFlights` for upload loops. */
+export async function recordedFlightsAsync(root: string): Promise<string[]> {
+  let entries
+  try { entries = await readdir(root, { withFileTypes: true }) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
+  }
+  const rows: { path: string, at: number, numeric: number }[] = []
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !flightDirectory.test(entry.name)) continue
+    const fullPath = join(root, entry.name)
+    const info = await stat(fullPath)
+    let about: { startedAt?: unknown } | undefined
+    try { about = parseJson(await readBoundedUtf8Async(join(fullPath, 'flight.json'), maxSidecarBytes)) as { startedAt?: unknown } | undefined }
+    catch { about = undefined }
+    const started = typeof about?.startedAt === 'string' ? Date.parse(about.startedAt) : Number.NaN
+    const at = Number.isFinite(started) ? started : (info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs)
+    const numeric = Number(entry.name.replace(/^flight-/, ''))
+    rows.push({ path: fullPath, at, numeric: Number.isSafeInteger(numeric) ? numeric : Number.MAX_SAFE_INTEGER })
+  }
+  return rows.sort((a, b) => a.at - b.at || a.numeric - b.numeric || a.path.localeCompare(b.path)).map(entry => entry.path)
+}
+
 function makeRoom(root: string) {
   const waiting = recordedFlights(root)
   for (const directory of waiting.slice(0, Math.max(0, waiting.length - maximumWaiting + 1))) rmSync(directory, { recursive: true, force: true })
 }
 
-const maxTrackFileBytes = 8 * 1024 * 1024
+function parseFlightMetadata(rawText: string): { missionId: number, startedAt: string } {
+  let about: { version?: unknown, missionId?: unknown, startedAt?: unknown }
+  try { about = JSON.parse(rawText) as { version?: unknown, missionId?: unknown, startedAt?: unknown } }
+  catch { throw new IncompleteFlightMetadataError('Truncated flight metadata') }
+  if (!about || typeof about !== 'object' || about.version !== 1 || !Number.isSafeInteger(about.missionId) || typeof about.startedAt !== 'string' || !Number.isFinite(Date.parse(about.startedAt))) throw new TypeError('Unreadable flight recording')
+  return { missionId: about.missionId as number, startedAt: about.startedAt }
+}
+
+function parseTrackLines(trackText: string): TrackPoint[] {
+  const points: TrackPoint[] = []
+  for (const line of trackText.split('\n')) {
+    const point = parseJson(line)
+    if (Array.isArray(point) && point.length === 6
+      && typeof point[0] === 'number' && Number.isFinite(point[0])
+      && (points.length ? point[0] > points.at(-1)![0] : point[0] >= 0)
+      && typeof point[1] === 'number' && Number.isFinite(point[1]) && Math.abs(point[1]) <= 90
+      && typeof point[2] === 'number' && Number.isFinite(point[2]) && Math.abs(point[2]) <= 180
+      && typeof point[3] === 'number' && Number.isFinite(point[3])
+      && (point[4] === null || (typeof point[4] === 'number' && Number.isFinite(point[4])))
+      && (point[5] === null || (typeof point[5] === 'number' && Number.isFinite(point[5]) && point[5] >= 0 && point[5] <= 100))) {
+      points.push(point as TrackPoint)
+    }
+  }
+  return points
+}
+
+function parsePictureMeta(raw: unknown, file: string): RecordedPicture | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const place = raw as Record<string, unknown>
+  if (typeof place.offsetSeconds === 'number' && Number.isFinite(place.offsetSeconds) && place.offsetSeconds >= 0
+    && typeof place.latitude === 'number' && Number.isFinite(place.latitude) && Math.abs(place.latitude) <= 90
+    && typeof place.longitude === 'number' && Number.isFinite(place.longitude) && Math.abs(place.longitude) <= 180
+    && typeof place.altitudeM === 'number' && Number.isFinite(place.altitudeM)) {
+    return { offsetSeconds: place.offsetSeconds, latitude: place.latitude, longitude: place.longitude, altitudeM: place.altitudeM, file }
+  }
+  return null
+}
 
 /** Read a recording back. Lines and pictures that a power cut left half written are skipped. */
 export function readRecording(directory: string): FlightRecording {
-  const about = JSON.parse(readFileSync(join(directory, 'flight.json'), 'utf8')) as { version?: unknown, missionId?: unknown, startedAt?: unknown }
-  if (about.version !== 1 || !Number.isSafeInteger(about.missionId) || typeof about.startedAt !== 'string' || !Number.isFinite(Date.parse(about.startedAt))) throw new TypeError('Unreadable flight recording')
+  let metadataText: string
+  try { metadataText = readBoundedUtf8Sync(join(directory, 'flight.json'), maxSidecarBytes) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new IncompleteFlightMetadataError('Missing flight metadata')
+    throw error
+  }
+  const { missionId, startedAt } = parseFlightMetadata(metadataText)
   const track = join(directory, 'track.jsonl')
-  const points: TrackPoint[] = []
+  let points: TrackPoint[] = []
   if (existsSync(track)) {
-    if (statSync(track).size > maxTrackFileBytes) throw new RangeError('Flight track recording exceeds 8 MiB')
-    for (const line of readFileSync(track, 'utf8').split('\n')) {
-      const point = parseJson(line)
-      if (Array.isArray(point) && point.length === 6
-        && typeof point[0] === 'number' && Number.isFinite(point[0]) && point[0] > (points.at(-1)?.[0] ?? -1)
-        && typeof point[1] === 'number' && Number.isFinite(point[1]) && Math.abs(point[1]) <= 90
-        && typeof point[2] === 'number' && Number.isFinite(point[2]) && Math.abs(point[2]) <= 180
-        && typeof point[3] === 'number' && Number.isFinite(point[3])
-        && (point[4] === null || (typeof point[4] === 'number' && Number.isFinite(point[4])))
-        && (point[5] === null || (typeof point[5] === 'number' && Number.isFinite(point[5]) && point[5] >= 0 && point[5] <= 100))) {
-        points.push(point as TrackPoint)
-      }
-    }
+    points = parseTrackLines(readBoundedUtf8Sync(track, maxTrackFileBytes))
   }
   const pictures: RecordedPicture[] = []
   for (const name of readdirSync(directory).filter(name => /^picture-\d+\.json$/.test(name)).sort()) {
     const file = join(directory, name.replace(/json$/, 'jpg'))
-    const raw = parseJson(readFileSync(join(directory, name), 'utf8'))
-    if (raw && typeof raw === 'object' && !Array.isArray(raw) && existsSync(file)) {
-      const place = raw as Record<string, unknown>
-      if (typeof place.offsetSeconds === 'number' && Number.isFinite(place.offsetSeconds) && place.offsetSeconds >= 0
-        && typeof place.latitude === 'number' && Number.isFinite(place.latitude) && Math.abs(place.latitude) <= 90
-        && typeof place.longitude === 'number' && Number.isFinite(place.longitude) && Math.abs(place.longitude) <= 180
-        && typeof place.altitudeM === 'number' && Number.isFinite(place.altitudeM)) {
-        pictures.push({ offsetSeconds: place.offsetSeconds, latitude: place.latitude, longitude: place.longitude, altitudeM: place.altitudeM, file })
-      }
-    }
+    if (!existsSync(file)) continue
+    let raw: unknown
+    try { raw = parseJson(readBoundedUtf8Sync(join(directory, name), maxSidecarBytes)) }
+    catch { continue }
+    const parsed = parsePictureMeta(raw, file)
+    if (parsed) pictures.push(parsed)
   }
-  return { directory, missionId: about.missionId as number, startedAt: about.startedAt, ended: existsSync(join(directory, 'ended')), points: thin(points, recordingLimits.points), pictures: pictures.slice(0, recordingLimits.pictures) }
+  return { directory, missionId, startedAt, ended: existsSync(join(directory, 'ended')), points: thin(points, recordingLimits.points), pictures: pictures.slice(0, recordingLimits.pictures) }
+}
+
+/** Async version of `readRecording` for upload loops. */
+export async function readRecordingAsync(directory: string): Promise<FlightRecording> {
+  let metadataText: string
+  try { metadataText = await readBoundedUtf8Async(join(directory, 'flight.json'), maxSidecarBytes) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new IncompleteFlightMetadataError('Missing flight metadata')
+    throw error
+  }
+  const { missionId, startedAt } = parseFlightMetadata(metadataText)
+  const track = join(directory, 'track.jsonl')
+  let points: TrackPoint[] = []
+  if (await fileExistsAsync(track)) {
+    points = parseTrackLines(await readBoundedUtf8Async(track, maxTrackFileBytes))
+  }
+  const pictures: RecordedPicture[] = []
+  const names = (await readdir(directory)).filter(name => /^picture-\d+\.json$/.test(name)).sort()
+  for (const name of names) {
+    const file = join(directory, name.replace(/json$/, 'jpg'))
+    if (!(await fileExistsAsync(file))) continue
+    let raw: unknown
+    try { raw = parseJson(await readBoundedUtf8Async(join(directory, name), maxSidecarBytes)) }
+    catch { continue }
+    const parsed = parsePictureMeta(raw, file)
+    if (parsed) pictures.push(parsed)
+  }
+  return { directory, missionId, startedAt, ended: await fileExistsAsync(join(directory, 'ended')), points: thin(points, recordingLimits.points), pictures: pictures.slice(0, recordingLimits.pictures) }
 }
 
 function parseJson(text: string): unknown {

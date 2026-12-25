@@ -132,9 +132,10 @@ export function createWildlifeGuard(input: WildlifeDisturbancePolicy) {
         const north = positionM[0] - s.positionM[0], east = positionM[1] - s.positionM[1]
         const horizontal = Math.hypot(north, east), above = s.positionM[2] - positionM[2]
         const radius = radiusAt(s, nowMs) + positionUncertaintyM, margin = horizontal - radius
-        if (above < species.aboveM && margin < worst) { worst = margin; nearest = { sightingId: s.id, marginM: margin } }
-        if (above >= species.aboveM + species.approachBandM) continue
-        if (horizontal < radius && above < species.aboveM) {
+        const aboveExclusion = species.aboveM + positionUncertaintyM
+        if (above < aboveExclusion && margin < worst) { worst = margin; nearest = { sightingId: s.id, marginM: margin } }
+        if (above >= aboveExclusion + species.approachBandM) continue
+        if (horizontal < radius && above < aboveExclusion) {
           reasons.add(`wildlife-exclusion:${s.id}`)
           if (margin <= worst) withdraw = horizontal > 1e-6 ? [north / horizontal, east / horizontal] : [1, 0]
           continue
@@ -152,21 +153,32 @@ export function createWildlifeGuard(input: WildlifeDisturbancePolicy) {
       return { state, reasons: list, nearest, withdrawNorthEast: withdraw, maxApproachMps: maxApproach }
     },
     /** Checks a planned path, sampled every `sampleM`, against current exclusions. */
-    checkRoute(nowMs: number, points: readonly V3[], sampleM = 1): { clear: boolean, firstConflict: { index: number, sightingId: string } | null } {
-      if (!Number.isSafeInteger(nowMs) || nowMs < 0 || !Array.isArray(points) || points.length < 2 || points.length > 2048 || !points.every(vector) || !finite(sampleM, 0.1, 100)) throw new TypeError('Invalid wildlife route check')
+    checkRoute(nowMs: number, points: readonly V3[], sampleM = 1, positionUncertaintyM = 0): { clear: boolean, firstConflict: { index: number, sightingId: string } | null } {
+      if (!Number.isSafeInteger(nowMs) || nowMs < 0 || !Array.isArray(points) || points.length < 2 || points.length > 2048 || !points.every(vector) || !finite(sampleM, 0.1, 100) || !finite(positionUncertaintyM, 0, 1000)) throw new TypeError('Invalid wildlife route check')
+      const active: { id: string, north: number, east: number, down: number, radius: number, aboveExclusion: number }[] = []
       for (const s of sightings.values()) {
         if (s.capturedAtMs > nowMs) return { clear: false, firstConflict: { index: 0, sightingId: s.id } }
+        const species = policy.species[s.speciesId]!
+        active.push({
+          id: s.id,
+          north: s.positionM[0],
+          east: s.positionM[1],
+          down: s.positionM[2],
+          radius: radiusAt(s, nowMs) + positionUncertaintyM,
+          aboveExclusion: species.aboveM + positionUncertaintyM,
+        })
       }
       let totalSteps = 0
       for (let i = 0; i + 1 < points.length; i++) {
         const a = points[i]!, b = points[i + 1]!, steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / sampleM))
         totalSteps += steps
         if (totalSteps > 100_000) throw new RangeError('Wildlife route check exceeds sample budget')
+        const dn = b[0] - a[0], de = b[1] - a[1], dd = b[2] - a[2]
         for (let j = 0; j <= steps; j++) {
-          const p = a.map((n, k) => n + (b[k]! - n) * j / steps) as V3
-          for (const s of sightings.values()) {
-            const species = policy.species[s.speciesId]!
-            if (Math.hypot(p[0] - s.positionM[0], p[1] - s.positionM[1]) < radiusAt(s, nowMs) && s.positionM[2] - p[2] < species.aboveM) return { clear: false, firstConflict: { index: i, sightingId: s.id } }
+          const frac = j / steps
+          const p0 = a[0] + dn * frac, p1 = a[1] + de * frac, p2 = a[2] + dd * frac
+          for (const s of active) {
+            if (Math.hypot(p0 - s.north, p1 - s.east) < s.radius && s.down - p2 < s.aboveExclusion) return { clear: false, firstConflict: { index: i, sightingId: s.id } }
           }
         }
       }
