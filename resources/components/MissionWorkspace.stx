@@ -2,6 +2,7 @@
 import type { MissionWorkspaceProfile, MissionWorkspaceRecording } from '../functions/drone/vehicles/workspace'
 import { getMissionWorkspaceDefinition, missionWorkspacePlot, missionWorkspaceProfiles, runMissionWorkspace } from '../functions/drone/vehicles/workspace'
 import { formatVector } from '../functions/drone/shared/workspace-format'
+import { createSimulationRunner } from '../functions/drone/shared/simulation-runner'
 const profile = state<MissionWorkspaceProfile>('quadcopter')
 const scenario = state('nominal')
 const phase = state('startup')
@@ -53,30 +54,38 @@ const inspectionFrames = derived(() => {
     .map(frame => ({ ...frame, pixels: frame.camera.pixels.map((value, index) => ({ value, index })) })) ?? []
 })
 const plot = derived(() => missionWorkspacePlot(definition(), rows()))
-const computation = useTimeout(() => {
-  try {
-    const completed = runMissionWorkspace(profile(), definition().scenario, vtolDefinition() ? { electrical: electrical(), ...(vtolDefinition()?.phase ? { phase: phase() } : {}) } : {})
-    result.set(completed)
-    // Mount the playback controls and their dynamic bounds before assigning the value.
-    void nextTick(() => { if (result() === completed) offset.set(completed.maximumTimeMs) })
-  }
-  catch (failure) { error.set(failure instanceof Error ? failure.message : 'Mission simulation failed') }
-  finally { busy.set(false) }
-}, 32)
-computation.stop()
-onDestroy(() => computation.stop())
+const runner = createSimulationRunner(cb => useTimeout(cb, 16))
+onDestroy(() => runner.cancel())
 effect(() => {
   const selectedProfile = profile(), selectedScenario = scenario()
   phase(); electrical()
-  computation.stop(); busy.set(false); result.set(null); error.set(''); offset.set(600)
+  runner.cancel(); busy.set(false); result.set(null); error.set(''); offset.set(600)
   if (!getMissionWorkspaceDefinition(selectedProfile, 'nominal').scenarios.includes(selectedScenario)) scenario.set('nominal')
   else {
     const selected = getMissionWorkspaceDefinition(selectedProfile, selectedScenario)
     if ('vtol' in selected && selected.vtol?.phases.length && !selected.vtol.phases.includes(phase())) phase.set(selected.vtol.phase ?? 'startup')
   }
 })
-function execute() { error.set(''); result.set(null); offset.set(600); busy.set(true); computation.start() }
-function reset() { computation.stop(); result.set(null); error.set(''); offset.set(600); busy.set(false) }
+function execute() {
+  runner.cancel(); error.set(''); result.set(null); offset.set(600); busy.set(true)
+  const selectedProfile = profile()
+  const selectedScenario = definition().scenario
+  const vtolOpts = vtolDefinition() ? { electrical: electrical(), ...(vtolDefinition()?.phase ? { phase: phase() } : {}) } : {}
+  runner.run(
+    (ctx) => {
+      const completed = runMissionWorkspace(selectedProfile, selectedScenario, vtolOpts)
+      if (ctx.isCancelled()) return
+      result.set(completed)
+      // Mount the playback controls and their dynamic bounds before assigning the value.
+      void nextTick(() => { if (!ctx.isCancelled() && result() === completed) offset.set(completed.maximumTimeMs) })
+    },
+    {
+      onError: failure => error.set(failure instanceof Error ? failure.message : 'Mission simulation failed'),
+      onFinally: () => busy.set(false),
+    },
+  )
+}
+function reset() { runner.cancel(); result.set(null); error.set(''); offset.set(600); busy.set(false) }
 function windOutcomeLabel(value: string | undefined) {
   if (value === 'completed-route') return 'completed route'
   if (value === 'planning-limit') return 'bounded capture planning limit'

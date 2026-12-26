@@ -5,6 +5,7 @@ import { simulateSurvey, surveyScenarios } from '../functions/drone/mapping/runt
 import { surveyQuality } from '../functions/drone/mapping/quality'
 import { rasterPreviewDataUri } from '../functions/drone/presentation/raster'
 import { formatVector } from '../functions/drone/shared/workspace-format'
+import { createSimulationRunner } from '../functions/drone/shared/simulation-runner'
 const shutter = state('midpoint')
 const scenario = state<SurveyScenario>('nominal')
 const resultScenario = state<SurveyScenario | null>(null)
@@ -47,23 +48,28 @@ function plotPoint(point: number[]) {
 function polygon(points: SurveyPoint[]) { return points.map(plotPoint).join(' ') }
 function track() { return rows().flatMap(row => row.positionM ? [plotPoint(row.positionM)] : []).join(' ') }
 function vector(value: number[] | null | undefined) { return formatVector(value, 2) }
-const computation = useTimeout(() => {
+const runner = createSimulationRunner(cb => useTimeout(cb, 16))
+onDestroy(() => runner.cancel())
+effect(() => { shutter(); scenario(); runner.cancel(); result.set(null); resultScenario.set(null); busy.set(false); error.set(''); rowIndex.set(0) })
+function execute() {
+  runner.cancel(); result.set(null); resultScenario.set(null); error.set(''); rowIndex.set(0); busy.set(true)
   const selected = scenario()
-  try {
-    const readoutUs = shutter() === 'midpoint' ? undefined : shutter() === 'global' ? 0 : 12000
-    const completed = simulateSurvey({ scenario: selected, readoutUs })
-    resultScenario.set(selected)
-    result.set(completed)
-    void nextTick(() => { if (result() === completed) rowIndex.set(completed.path.length - 1) })
-  }
-  catch (failure) { error.set(failure instanceof Error ? failure.message : 'Survey simulation failed') }
-  finally { busy.set(false) }
-}, 32)
-computation.stop()
-onDestroy(() => computation.stop())
-effect(() => { shutter(); scenario(); computation.stop(); result.set(null); resultScenario.set(null); busy.set(false); error.set(''); rowIndex.set(0) })
-function execute() { result.set(null); resultScenario.set(null); error.set(''); rowIndex.set(0); busy.set(true); computation.start() }
-function clear() { computation.stop(); result.set(null); resultScenario.set(null); busy.set(false); error.set(''); rowIndex.set(0) }
+  const readoutUs = shutter() === 'midpoint' ? undefined : shutter() === 'global' ? 0 : 12000
+  runner.run(
+    (ctx) => {
+      const completed = simulateSurvey({ scenario: selected, readoutUs })
+      if (ctx.isCancelled()) return
+      resultScenario.set(selected)
+      result.set(completed)
+      void nextTick(() => { if (!ctx.isCancelled() && result() === completed) rowIndex.set(completed.path.length - 1) })
+    },
+    {
+      onError: failure => error.set(failure instanceof Error ? failure.message : 'Survey simulation failed'),
+      onFinally: () => busy.set(false),
+    },
+  )
+}
+function clear() { runner.cancel(); result.set(null); resultScenario.set(null); busy.set(false); error.set(''); rowIndex.set(0) }
 </script>
 <template>
   <section aria-labelledby="mapping-title" :aria-busy="busy()">

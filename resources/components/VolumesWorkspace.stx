@@ -3,6 +3,7 @@ import type { VolumePoint, VolumeReport, VolumeRequest, VolumeXY } from '../func
 import type { VolumeScenario } from '../functions/drone/volumes/fixtures'
 import { processStockpile } from '../functions/drone/volumes/engine'
 import { exampleVolumeRequest, volumeScenarios } from '../functions/drone/volumes/fixtures'
+import { createSimulationRunner, yieldToMainThread } from '../functions/drone/shared/simulation-runner'
 const scenario = state<VolumeScenario>('pyramid')
 const resultScenario = state<VolumeScenario | null>(null)
 const request = state<VolumeRequest | null>(null)
@@ -87,23 +88,30 @@ const renderedFacets = derived(() => {
 })
 function quantity(value: number | null | undefined, unit = 'm³') { return value === null || value === undefined ? 'unavailable' : `${value.toFixed(3)} ${unit}` }
 function vector(value: number[] | undefined) { return value ? value.map(component => component.toFixed(3)).join(', ') : 'unavailable' }
-const computation = useTimeout(() => {
-  const selected = scenario()
-  try {
-    const input = exampleVolumeRequest(selected)
-    const completed = processStockpile(input)
-    request.set(input)
-    resultScenario.set(selected)
-    result.set(completed)
-  }
-  catch (failure) { error.set(failure instanceof Error ? failure.message : 'Volume processing failed') }
-  finally { busy.set(false) }
-}, 32)
-computation.stop()
-onDestroy(() => computation.stop())
-function clear() { computation.stop(); result.set(null); request.set(null); resultScenario.set(null); busy.set(false); error.set(''); page.set(0) }
+const runner = createSimulationRunner(cb => useTimeout(cb, 16))
+onDestroy(() => runner.cancel())
+function clear() { runner.cancel(); result.set(null); request.set(null); resultScenario.set(null); busy.set(false); error.set(''); page.set(0) }
 effect(() => { scenario(); clear() })
-function execute() { clear(); busy.set(true); computation.start() }
+function execute() {
+  clear(); busy.set(true)
+  const selected = scenario()
+  runner.run(
+    async (ctx) => {
+      const input = exampleVolumeRequest(selected)
+      await yieldToMainThread()
+      if (ctx.isCancelled()) return
+      const completed = processStockpile(input)
+      if (ctx.isCancelled()) return
+      request.set(input)
+      resultScenario.set(selected)
+      result.set(completed)
+    },
+    {
+      onError: failure => error.set(failure instanceof Error ? failure.message : 'Volume processing failed'),
+      onFinally: () => busy.set(false),
+    },
+  )
+}
 </script>
 <template>
   <section aria-labelledby="volumes-title" :aria-busy="busy()">

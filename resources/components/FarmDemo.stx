@@ -1,5 +1,6 @@
 <script client>
-import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, mapReplay, perimeterReplay, pestVisits, seasons, shortWalk, spreadingLoss, startDemo } from '../functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, fenceWalk, mapReplay, perimeterReplay, seasons, shortWalk, startDemo } from '../functions/drone/agriculture/demo'
+import { resolveDemoChapter } from '../functions/drone/agriculture/demo-tour-view'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
 import type { FarmDemoPanel } from '../functions/drone/agriculture/demo-panel-bus'
 import { closeFarmDemoPanel, getFarmDemoBus, openFarmDemoPanel, resetFarmDemoBus, setFarmDemoCostScene, subscribeFarmDemoBus, triggerFarmDemoReset } from '../functions/drone/agriculture/demo-panel-bus'
@@ -149,17 +150,25 @@ function selectForecast(index: number) {
   sharing.set(index >= 0)
   player.set({ ...startDemo(chapters.length - 1, false), tick: Math.max(0, index) * duration / 3 })
 }
-const chapter = derived(() => costScene() ? comparison() ?? {
-  tab: 'Costs', title: 'Does ownership pay off?', metric: 'Check your prices', tiles: [],
-  detail: 'Enter USD from 0 to 99999.99 with up to two decimals. The aircraft price must be positive.',
-  action: 'Enter all three prices to compare the same work.', legend: 'Waiting for valid prices',
-} : onWalk() ? shortWalk[walkStep()]!
-  : pestScene() ? (spreading() ? spreadingLoss : pestVisits)[later() ? 1 : 0]!
-  : showingEdges() ? edgeFrame()
-  : showingMap() ? mapFrame()
-  : harvestScene() && later() ? harvestReveal
-  : showingDepths() ? depthReplay[later() ? 1 : 0]!
-  : fenceScene() && walking() ? fenceWalk[gapIndex()]! : chapters[player().index]!)
+const chapter = derived(() => resolveDemoChapter({
+  index: player().index,
+  costScene: costScene(),
+  comparison: comparison(),
+  onWalk: onWalk(),
+  walkStep: walkStep(),
+  pestScene: pestScene(),
+  spreading: spreading(),
+  later: later(),
+  showingEdges: showingEdges(),
+  edgeFrame: edgeFrame(),
+  showingMap: showingMap(),
+  mapFrame: mapFrame(),
+  harvestScene: harvestScene(),
+  showingDepths: showingDepths(),
+  fenceScene: fenceScene(),
+  walking: walking(),
+  gapIndex: gapIndex(),
+}))
 function resetPrices() {
   equipment.set(defaultPrices[0]!)
   common.set(defaultPrices[1]!)

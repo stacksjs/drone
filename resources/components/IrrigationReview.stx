@@ -1,6 +1,7 @@
 <script client>
 import type { IrrigationReview } from '../functions/drone/agriculture/irrigation-client'
 import { irrigationReview } from '../functions/drone/agriculture/irrigation-client'
+import { sliceFilteredItems } from '../functions/drone/shared/list-filter'
 
 const cutoff = state('')
 const report = state<IrrigationReview | null>(null)
@@ -9,18 +10,12 @@ const siteFilter = state('')
 const busy = state(false)
 const error = state('')
 const focus = derived(() => report()?.sites.find(s => String(s.index) === selected()))
-const visibleSites = derived(() => {
-  const sites = report()?.sites ?? []
-  if (sites.length <= 250) return sites
-  const query = siteFilter().trim().toLowerCase()
-  const filtered = query
-    ? sites.filter(site => String(site.index).includes(query) || site.label.toLowerCase().includes(query) || site.decision.toLowerCase().includes(query))
-    : sites
-  const slice = filtered.slice(0, 250)
-  const current = focus()
-  if (current && !slice.some(site => site.index === current.index)) return [current, ...slice]
-  return slice
-})
+const visibleSites = derived(() => sliceFilteredItems(
+  report()?.sites ?? [],
+  siteFilter(),
+  (site, query) => String(site.index).includes(query) || site.label.toLowerCase().includes(query) || site.decision.toLowerCase().includes(query),
+  { pinned: focus(), sameItem: (a, b) => a.index === b.index },
+))
 const renderedCells = derived(() => {
   const sites = report()?.sites ?? []
   return sites.length <= 256 ? sites : visibleSites()

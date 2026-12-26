@@ -2,6 +2,8 @@
 import type { GroundReview } from '../functions/drone/agriculture/ground-review'
 import { cropShortcuts, findReviewSite, pestCountRows, reviewDraw, reviewGround, surveyFollowUp } from '../functions/drone/agriculture/ground-review'
 import { tappedSite } from '../functions/drone/agriculture/field-plot'
+import { buildScoutGapGroups, buildScoutSitePaths } from '../functions/drone/agriculture/scout-view'
+import { sliceFilteredItems } from '../functions/drone/shared/list-filter'
 
 const digest = state('')
 const result = state<GroundReview | null>(null)
@@ -18,41 +20,14 @@ const countRows = derived(() => pestCountRows(result()))
 const shortcuts = derived(() => cropShortcuts(result(), selected()))
 const followUp = derived(() => surveyFollowUp(result(), selected()))
 const focus = derived(() => findReviewSite(result(), selected()))
-const visibleSites = derived(() => {
-  const sites = result()?.sites ?? []
-  if (sites.length <= 250) return sites
-  const query = siteFilter().trim().toLowerCase()
-  const filtered = query
-    ? sites.filter(site => site.sample.toLowerCase().includes(query) || site.status.toLowerCase().includes(query) || site.finding.toLowerCase().includes(query))
-    : sites
-  const slice = filtered.slice(0, 250)
-  const current = focus()
-  if (current && !slice.some(site => site.sample === current.sample)) return [current, ...slice]
-  return slice
-})
-function siteDash(status: string): string {
-  const lower = status.toLowerCase()
-  if (lower.includes('false')) return '8 4'
-  if (lower.includes('miss')) return '10 3 2 3'
-  if (lower.includes('absent')) return '4 3'
-  if (lower.includes('unknown')) return '2 4'
-  if (lower.includes('unchecked')) return '1 5'
-  return ''
-}
+const visibleSites = derived(() => sliceFilteredItems(
+  result()?.sites ?? [],
+  siteFilter(),
+  (site, query) => site.sample.toLowerCase().includes(query) || site.status.toLowerCase().includes(query) || site.finding.toLowerCase().includes(query),
+  { pinned: focus(), sameItem: (a, b) => a.sample === b.sample },
+))
 const siteShapes = derived(() => (result()?.sites ?? []).map(site => site.shape))
-const renderedSitePaths = derived(() => {
-  const sites = result()?.sites ?? []
-  if (sites.length <= 256) return sites.map(site => ({ key: 'site-' + site.sample, color: site.color, dash: siteDash(site.status), d: site.path }))
-  const byBucket = new Map<string, { color: string, dash: string, paths: string[] }>()
-  for (const site of sites) {
-    const dash = siteDash(site.status)
-    const bucketKey = site.color + '|' + dash
-    let bucket = byBucket.get(bucketKey)
-    if (!bucket) { bucket = { color: site.color, dash, paths: [] }; byBucket.set(bucketKey, bucket) }
-    bucket.paths.push(site.path)
-  }
-  return Array.from(byBucket, ([bucketKey, bucket]) => ({ key: 'bucket-' + bucketKey, color: bucket.color, dash: bucket.dash, d: bucket.paths.join(' ') }))
-})
+const renderedSitePaths = derived(() => buildScoutSitePaths(result()?.sites ?? []))
 function pickSite(event: MouseEvent) {
   const sites = result()?.sites
   if (!sites?.length) return
@@ -61,14 +36,7 @@ function pickSite(event: MouseEvent) {
 }
 const grower = derived(() => result()?.coverage?.gapReview.grower)
 const longestStable = derived(() => result()?.coverage?.gapReview.longestStable)
-const gapGroups = derived(() => {
-  const review = result()?.coverage?.gapReview
-  if (!review) return []
-  return [
-    { label: 'At least ' + review.minSpanMm + ' mm', ...review.atLeastMinimum },
-    { label: 'Under ' + review.minSpanMm + ' mm', ...review.shorter },
-  ]
-})
+const gapGroups = derived(() => buildScoutGapGroups(result()?.coverage?.gapReview))
 const busy = state(false)
 const error = state('')
 let generation = 0

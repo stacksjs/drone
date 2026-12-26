@@ -1,6 +1,7 @@
 <script client>
 import { capturePixel, stepPixelKey } from '../functions/drone/agriculture/photo-pixel'
 import { formatQuantity } from '../functions/drone/shared/workspace-format'
+import { createSimulationRunner, yieldToMainThread } from '../functions/drone/shared/simulation-runner'
 import type { AgricultureCalibratedImage, AgricultureLayer, AgricultureRun, AgricultureScenario, LivestockObservation } from '../functions/drone/agriculture/types'
 import { agricultureScenarios, simulateAgriculture } from '../functions/drone/agriculture/runtime'
 import { processAgriculture } from '../functions/drone/agriculture/layer'
@@ -88,24 +89,32 @@ function selectedBand(band: 'red' | 'nir') {
   return { dn: index === null || !raw ? 'unavailable' : String(raw.counts[index]), reflectance: index === null || !data?.valid[index] ? 'nodata' : quantity(data[band][index]), irradiance: quantity(raw?.irradiance.valueWm2Nm), atMs: raw?.capturedAtMs ?? null }
 }
 function clear() { referenceParcels.set([]); resetVisit() }
-function resetVisit() { showEvidence.set(false); pending.stop(); epoch.update(n => n + 1); run.set(null); layer.set(null); captureId.set(''); busy.set(false); binding.set(false); runError.set(''); formError.set(''); observations.set([]); animalId.set(''); observerId.set(''); note.set(''); row.set(0); column.set(0) }
-const pending = useTimeout(() => {
-  try {
-    const result = simulateAgriculture({ scenario: scenario() })
-    const resultLayer = processAgriculture(result)
-    if (result.scenario === 'nominal' && result.status === 'completed') referenceParcels.set(resultLayer.parcels)
-    run.set(result); layer.set(resultLayer); captureId.set(result.captures[0]?.captureId ?? '')
-    const first = resultLayer.cells.findIndex(c => c.ndvi !== null)
-    if (first >= 0) { row.set(Math.floor(first / resultLayer.grid.columns)); column.set(first % resultLayer.grid.columns) }
-  }
-  catch (failure) { runError.set(failure instanceof Error ? failure.message : 'Agriculture analysis failed') }
-  finally { busy.set(false) }
-}, 32)
-pending.stop()
-onDestroy(() => { pending.stop(); epoch.update(n => n + 1) })
+const runner = createSimulationRunner(cb => useTimeout(cb, 16))
+function resetVisit() { showEvidence.set(false); runner.cancel(); epoch.update(n => n + 1); run.set(null); layer.set(null); captureId.set(''); busy.set(false); binding.set(false); runError.set(''); formError.set(''); observations.set([]); animalId.set(''); observerId.set(''); note.set(''); row.set(0); column.set(0) }
+onDestroy(() => { runner.cancel(); epoch.update(n => n + 1) })
 effect(() => { scenario(); resetVisit() })
 effect(() => { const f = frame(); if (f) { pixelX.set(Math.floor(f.image.width / 2)); pixelY.set(Math.floor(f.image.height / 2)); animalId.set(''); note.set('') } })
-function execute() { resetVisit(); busy.set(true); pending.start() }
+function execute() {
+  resetVisit(); busy.set(true)
+  const selected = scenario()
+  runner.run(
+    async (ctx) => {
+      const result = simulateAgriculture({ scenario: selected })
+      await yieldToMainThread()
+      if (ctx.isCancelled()) return
+      const resultLayer = processAgriculture(result)
+      if (ctx.isCancelled()) return
+      if (result.scenario === 'nominal' && result.status === 'completed') referenceParcels.set(resultLayer.parcels)
+      run.set(result); layer.set(resultLayer); captureId.set(result.captures[0]?.captureId ?? '')
+      const first = resultLayer.cells.findIndex(c => c.ndvi !== null)
+      if (first >= 0) { row.set(Math.floor(first / resultLayer.grid.columns)); column.set(first % resultLayer.grid.columns) }
+    },
+    {
+      onError: failure => runError.set(failure instanceof Error ? failure.message : 'Agriculture analysis failed'),
+      onFinally: () => busy.set(false),
+    },
+  )
+}
 function proposePixel(event: MouseEvent) {
   const selected = frame()
   if (!selected || busy() || binding()) return

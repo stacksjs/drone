@@ -1,6 +1,7 @@
 <script client>
 import { capturePixel, stepPixelKey } from '../functions/drone/agriculture/photo-pixel'
 import { formatQuantity, formatVector, parseStrictNumber } from '../functions/drone/shared/workspace-format'
+import { createSimulationRunner, yieldToMainThread } from '../functions/drone/shared/simulation-runner'
 import type { InspectionCapture, InspectionComparison, InspectionReview, InspectionReviewInput, InspectionRun, InspectionScenario } from '../functions/drone/inspection/types'
 import { inspectionScenarios, simulateInspection } from '../functions/drone/inspection/runtime'
 import { compareInspectionVisits, createInspectionReview } from '../functions/drone/inspection/evidence'
@@ -35,21 +36,9 @@ const plot = derived(() => {
 })
 function quantity(n: number | null | undefined, suffix = 'm') { return formatQuantity(n, 3, suffix) }
 function vector(values: number[]) { return formatVector(values, 3) }
-function clear() { pending.stop(); epoch.update(n => n + 1); current.set(null); baseline.set(null); comparison.set(null); captureId.set(''); busy.set(false); reviewBusy.set(false); runError.set(''); formError.set(''); reviews.set([]); reviewer.set(''); note.set('') }
-const repeating = state(false)
-const pending = useTimeout(() => {
-  try {
-    const previous = current()
-    const run = simulateInspection({ scenario: repeating() ? 'wind' : scenario(), visitId: repeating() ? 'visit-repeat' : 'visit-baseline' })
-    if (repeating() && previous) { baseline.set(previous); comparison.set(compareInspectionVisits(previous, run)) }
-    current.set(run)
-    captureId.set(run.captures[0]?.id ?? '')
-  }
-  catch (failure) { runError.set(failure instanceof Error ? failure.message : 'Inspection failed') }
-  finally { busy.set(false) }
-}, 32)
-pending.stop()
-onDestroy(() => { pending.stop(); epoch.update(n => n + 1) })
+const runner = createSimulationRunner(cb => useTimeout(cb, 16))
+function clear() { runner.cancel(); epoch.update(n => n + 1); current.set(null); baseline.set(null); comparison.set(null); captureId.set(''); busy.set(false); reviewBusy.set(false); runError.set(''); formError.set(''); reviews.set([]); reviewer.set(''); note.set('') }
+onDestroy(() => { runner.cancel(); epoch.update(n => n + 1) })
 effect(() => { scenario(); clear() })
 effect(() => { const selected = frame(); formError.set(''); if (selected) { pixelX.set(Math.floor(selected.image.width / 2)); pixelY.set(Math.floor(selected.image.height / 2)) } })
 function pickPixel(event: MouseEvent) {
@@ -65,7 +54,31 @@ function pickPixelKey(event: KeyboardEvent) {
   const next = stepPixelKey(event, selected.image, { x: pixelX(), y: pixelY() })
   if (next) { pixelX.set(next.x); pixelY.set(next.y) }
 }
-function execute() { clear(); repeating.set(false); busy.set(true); pending.start() }
+function runInspection(isRepeat: boolean) {
+  const previous = isRepeat ? current() : null
+  const selected = isRepeat ? 'wind' : scenario()
+  const visitId = isRepeat ? 'visit-repeat' : 'visit-baseline'
+  busy.set(true)
+  runner.run(
+    async (ctx) => {
+      const run = simulateInspection({ scenario: selected, visitId })
+      await yieldToMainThread()
+      if (ctx.isCancelled()) return
+      if (isRepeat && previous) {
+        const diff = compareInspectionVisits(previous, run)
+        if (ctx.isCancelled()) return
+        baseline.set(previous); comparison.set(diff)
+      }
+      current.set(run)
+      captureId.set(run.captures[0]?.id ?? '')
+    },
+    {
+      onError: failure => runError.set(failure instanceof Error ? failure.message : 'Inspection failed'),
+      onFinally: () => busy.set(false),
+    },
+  )
+}
+function execute() { clear(); runInspection(false) }
 function parsePixelCoord(value: unknown): number { return parseStrictNumber(value) }
 const validPixel = derived(() => {
   const selected = frame()
@@ -73,7 +86,7 @@ const validPixel = derived(() => {
   const x = parsePixelCoord(pixelX()), y = parsePixelCoord(pixelY())
   return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < selected.image.width && y < selected.image.height
 })
-function repeatVisit() { if (!current() || baseline() || busy() || reviewBusy() || current()?.status !== 'completed') return; epoch.update(n => n + 1); runError.set(''); formError.set(''); repeating.set(true); busy.set(true); pending.start() }
+function repeatVisit() { if (!current() || baseline() || busy() || reviewBusy() || current()?.status !== 'completed') return; epoch.update(n => n + 1); runError.set(''); formError.set(''); runInspection(true) }
 async function recordReview() {
   const run = current(), selected = frame(), context = epoch()
   if (!run || !selected || busy() || reviewBusy()) return

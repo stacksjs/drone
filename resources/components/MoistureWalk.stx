@@ -1,6 +1,7 @@
 <script client>
 import type { MoistureWalk } from '../functions/drone/agriculture/moisture-client'
 import { addMoisture, moistureDownload, openMoistureWalk, releaseMoistureDownload, removeMoisture, restoreMoistureRow } from '../functions/drone/agriculture/moisture-client'
+import { sliceFilteredItems } from '../functions/drone/shared/list-filter'
 
 const walk = state<MoistureWalk | null>(null)
 const cutoff = state('')
@@ -8,9 +9,15 @@ const busy = state(false)
 const message = state('')
 const download = state('')
 const zone = state('')
+const entryFilter = state('')
 const confirmingClear = state(false)
 const lastRemoved = state<{ sample: string, csvRow: string } | null>(null)
 const selected = derived(() => walk()?.zones.find(z => z.name === zone()))
+const visibleEntries = derived(() => sliceFilteredItems(
+  walk()?.entries ?? [],
+  entryFilter(),
+  (entry, query) => entry.sample.toLowerCase().includes(query) || entry.zone.toLowerCase().includes(query) || entry.reading.toLowerCase().includes(query),
+))
 const moistureCutoff = useRef<HTMLInputElement>('moistureCutoff')
 const moistureProgress = useRef<HTMLHeadingElement>('moistureProgress')
 const clearMoistureBtn = useRef<HTMLButtonElement>('clearMoistureBtn')
@@ -35,6 +42,7 @@ function clearWalk() {
   walk.set(null)
   cutoff.set('')
   zone.set('')
+  entryFilter.set('')
   lastRemoved.set(null)
   message.set('')
   confirmingClear.set(false)
@@ -162,8 +170,12 @@ function undoRemove() {
         <span>Removed sample {{ lastRemoved()?.sample }}.</span>
         <button type="button" @click="undoRemove()" :disabled="busy()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Undo remove</button>
       </div>
+      <div :if="(walk()?.entries.length ?? 0) > 250" class="mb-3">
+        <label for="moisture-entry-filter" class="block text-sm">Filter {{ walk()?.entries.length }} recorded samples (showing up to 250)</label>
+        <input id="moisture-entry-filter" type="search" x-model="entryFilter" placeholder="Filter by sample ID or zone" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
+      </div>
       <ol class="divide-neutral-800 divide-y">
-        <li :for="row in walk()?.entries" :key="row.sample" class="py-3 break-words text-sm">
+        <li :for="row in visibleEntries()" :key="row.sample" class="py-3 break-words text-sm">
           <p>{{ row.zone }} / {{ row.sample }} · {{ row.reading }}</p>
           <p>{{ row.site }} · {{ row.utc }}</p>
           <p :if="row.stale" class="text-amber-200">Older than the agreed window at cutoff.</p>

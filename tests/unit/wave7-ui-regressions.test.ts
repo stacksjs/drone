@@ -6,6 +6,9 @@ import { openPatrolReview } from '../../resources/functions/drone/navigation/rev
 import { openIncidentExecution } from '../../resources/functions/drone/public-safety/execution/client'
 import { openIncidentWorkspace } from '../../resources/functions/drone/public-safety/workspace/client'
 import { openFarmDemoPanel, resetFarmDemoBus, subscribeFarmDemoBus } from '../../resources/functions/drone/agriculture/demo-panel-bus'
+import { formatTruncatedList, sliceFilteredItems, svgRingsPath } from '../../resources/functions/drone/shared/list-filter'
+import { createSimulationRunner, yieldToMainThread } from '../../resources/functions/drone/shared/simulation-runner'
+import { buildScoutSitePaths, scoutSiteDash } from '../../resources/functions/drone/agriculture/scout-view'
 
 describe('Wave 7 Chunk 1 UI regressions and client state', () => {
   test('capturePixel resolves child img when @click fires on a focusable wrapper div', () => {
@@ -188,5 +191,75 @@ describe('Wave 7 Chunk 1 UI regressions and client state', () => {
     finally {
       unsub()
     }
+  })
+
+  test('sliceFilteredItems bounds large lists to limit while pinning focused item', () => {
+    const items = Array.from({ length: 400 }, (_, i) => ({ id: `site-${i}` }))
+    const focused = items[399]!
+    const sliced = sliceFilteredItems(items, '', () => true, { limit: 50, pinned: focused, sameItem: (a, b) => a.id === b.id })
+    expect(sliced.length).toBe(51)
+    expect(sliced[0]).toBe(focused)
+    const filtered = sliceFilteredItems(items, 'site-39', (item, q) => item.id.includes(q), { limit: 50 })
+    expect(filtered.every(item => item.id.includes('site-39'))).toBe(true)
+  })
+
+  test('formatTruncatedList truncates long lists with +N more suffix', () => {
+    expect(formatTruncatedList([1, 2, 3], 5)).toBe('1, 2, 3')
+    expect(formatTruncatedList([1, 2, 3, 4, 5], 3)).toBe('1, 2, 3, +2 more')
+  })
+
+  test('svgRingsPath batches markers into a single SVG path string', () => {
+    const path = svgRingsPath([{ x: 10, y: 20 }, { x: 30, y: 40 }], 4)
+    expect(path.startsWith('M6.5,20.5a4,4')).toBe(true)
+    expect(path.split('M').length - 1).toBe(2)
+    expect(svgRingsPath([], 4)).toBe('')
+  })
+
+  test('createSimulationRunner cancels pending and in-flight yieldable work cleanly', async () => {
+    let timerCb: (() => void) | null = null
+    const runner = createSimulationRunner((cb) => {
+      return {
+        start: () => { timerCb = cb },
+        stop: () => { timerCb = null },
+      }
+    })
+    let committed = false
+    runner.run(async (ctx) => {
+      await yieldToMainThread()
+      if (!ctx.isCancelled()) committed = true
+    })
+    runner.cancel()
+    expect(timerCb).toBeNull()
+
+    let ranSecond = false
+    runner.run(async (ctx) => {
+      await yieldToMainThread()
+      if (!ctx.isCancelled()) ranSecond = true
+    })
+    timerCb!()
+    await Bun.sleep(20)
+    expect(committed).toBe(false)
+    expect(ranSecond).toBe(true)
+  })
+
+  test('scoutSiteDash assigns distinct patterns for miss, false alarm, absent, unknown and unchecked', () => {
+    const dashes = new Set([
+      scoutSiteDash('Miss'),
+      scoutSiteDash('False alarm'),
+      scoutSiteDash('Found'),
+      scoutSiteDash('Absent'),
+      scoutSiteDash('Unknown'),
+      scoutSiteDash('Unchecked'),
+    ])
+    expect(dashes.size).toBe(6)
+    const bucketed = buildScoutSitePaths(
+      Array.from({ length: 300 }, (_, i) => ({
+        sample: `s-${i}`,
+        status: i % 2 === 0 ? 'Miss' : 'Found',
+        color: i % 2 === 0 ? '#f472b6' : '#fb923c',
+        path: `M${i} 0h1`,
+      })) as unknown as Parameters<typeof buildScoutSitePaths>[0],
+    )
+    expect(bucketed.length).toBe(2)
   })
 })

@@ -1,6 +1,7 @@
 <script client>
 import type { SoilSample, SoilWalk } from '../functions/drone/agriculture/soil-client'
 import { checkSoilCell, openSoilWalk, recordSoilSample, releaseSoilDownload, soilDownload } from '../functions/drone/agriculture/soil-client'
+import { formatTruncatedList, sliceFilteredItems } from '../functions/drone/shared/list-filter'
 
 const walk = state<SoilWalk | null>(null)
 const samples = state<SoilSample[]>([])
@@ -13,6 +14,7 @@ const positionError = state(false)
 const confirmingClear = state(false)
 const lastRemoved = state<SoilSample | null>(null)
 const cellFilter = state('')
+const sampleFilter = state('')
 const soilFiles = useRef<HTMLInputElement>('soilFiles')
 const soilProgress = useRef<HTMLHeadingElement>('soilProgress')
 const clearSoilBtn = useRef<HTMLButtonElement>('clearSoilBtn')
@@ -42,13 +44,16 @@ const remaining = derived(() => {
   const recorded = new Set(samples().map(s => s.index))
   return (walk()?.indices ?? []).filter(index => !recorded.has(index))
 })
-const visibleRemaining = derived(() => {
-  const list = remaining()
-  if (list.length <= 250) return list
-  const query = cellFilter().trim()
-  const filtered = query ? list.filter(index => String(index).includes(query)) : list
-  return filtered.slice(0, 250)
-})
+const visibleRemaining = derived(() => sliceFilteredItems(
+  remaining(),
+  cellFilter(),
+  (index, query) => String(index).includes(query),
+))
+const visibleSamples = derived(() => sliceFilteredItems(
+  samples(),
+  sampleFilter(),
+  (sample, query) => String(sample.index).includes(query) || sample.readingId.toLowerCase().includes(query),
+))
 let generation = 0
 function releaseFile() {
   if (download()) releaseSoilDownload(download())
@@ -63,6 +68,7 @@ function clearWalk() {
   samples.set([])
   teams.set([])
   cellFilter.set('')
+  sampleFilter.set('')
   lastRemoved.set(null)
   confirmingClear.set(false)
   busy.set(false)
@@ -158,7 +164,7 @@ function undoRemoveReading() {
         <p class="font-semibold">Combined readings · {{ walk()?.grid.depthMm }} mm</p>
         <ul><li :for="team in teams()" :key="team.file" class="break-all">{{ team.file }} · {{ team.count }} recorded</li></ul>
         <p class="mt-2">Check each count before downloading. Correct the original walks separately and combine them again.</p>
-        <p :if="remaining().length" data-soil-missing class="mt-2 text-amber-200">Missing cells · {{ remaining().join(', ') }}</p>
+        <p :if="remaining().length" data-soil-missing class="mt-2 text-amber-200">Missing cells · {{ formatTruncatedList(remaining(), 24) }}</p>
       </div>
       <p :if="!teams().length" class="mt-2 text-sm">Use the offline map to locate each cell. Measure at {{ walk()?.grid.depthMm }} mm depth. Enter the probe position from your receiver.</p>
       <p class="mt-3 text-amber-200 text-sm">Download before closing or clearing. Only recorded readings are included.</p>
@@ -202,8 +208,12 @@ function undoRemoveReading() {
         <span>Removed cell {{ lastRemoved()?.index }} ({{ lastRemoved()?.readingId }}).</span>
         <button type="button" @click="undoRemoveReading()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Undo remove</button>
       </div>
+      <div :if="samples().length > 250" class="mb-3">
+        <label for="soil-sample-filter" class="block text-sm">Filter {{ samples().length }} recorded readings (showing up to 250)</label>
+        <input id="soil-sample-filter" type="search" x-model="sampleFilter" placeholder="Cell number or reading ID" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
+      </div>
       <ol class="divide-neutral-800 divide-y">
-        <li :for="sample in samples()" :key="sample.index" class="py-3 break-all text-sm">Cell {{ sample.index }} / {{ sample.readingId }} / {{ sample.waterPpm / 10000 }}% ± {{ sample.errorPpm / 10000 }} pp
+        <li :for="sample in visibleSamples()" :key="sample.index" class="py-3 break-all text-sm">Cell {{ sample.index }} / {{ sample.readingId }} / {{ sample.waterPpm / 10000 }}% ± {{ sample.errorPpm / 10000 }} pp
           <button :if="!teams().length" type="button" @click="removeReading(sample.index)" class="ml-2 py-3 min-h-11 text-amber-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Remove cell {{ sample.index }}</button>
         </li>
       </ol>

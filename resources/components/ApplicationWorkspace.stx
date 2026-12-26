@@ -7,6 +7,7 @@ import { processApplication } from '../functions/drone/application/coverage'
 import { applicationAircraftSummary } from '../functions/drone/application/aerial'
 import { applicationRatePlot, applicationReportPreview } from '../functions/drone/application/presentation'
 import { formatQuantity, formatVector, parseStrictNumber } from '../functions/drone/shared/workspace-format'
+import { createSimulationRunner, yieldToMainThread } from '../functions/drone/shared/simulation-runner'
 const implement = state<ApplicationImplement | 'aerial-water'>('sprayer')
 const scenario = state<ApplicationScenario>('nominal')
 const mode = state('test')
@@ -74,30 +75,34 @@ const ratePlot = derived(() => applicationRatePlot(run()?.decisions ?? [], rateM
 function quantity(value: number | null | undefined, digits = 6) { return formatQuantity(value, digits).replace(/^-0(\.0+)$/, '0$1') }
 function quantityWithUnit(value: number | null | undefined, suffix: string, digits = 6) { return value === null || value === undefined ? 'unavailable' : `${quantity(value, digits)} ${suffix}` }
 function vector(value: readonly number[] | null | undefined) { return formatVector(value, 3) }
-const pending = useTimeout(() => {
-  try {
-    const selected = implement()
-    const options = { scenario: scenario(), testMode: mode() === 'test', authorizeImplement: runGrant }
-    const result = selected === 'aerial-water' ? simulateAerialApplication(aerialConfig, options) : simulateApplication({ ...options, config: exampleApplicationConfig(selected) })
-    const audited = processApplication(result)
-    run.set(result); applicationReport.set(audited)
-    void nextTick(() => { if (run() === result) epoch.set(result.final.atMs) })
-  }
-  catch (failure) { error.set(failure instanceof Error ? failure.message : 'Application simulation failed') }
-  finally { runGrant = false; busy.set(false) }
-}, 32)
-pending.stop()
-function clearRecording() { pending.stop(); runGrant = false; run.set(null); applicationReport.set(null); error.set(''); busy.set(false); epoch.set(600); cellIndex.set(0) }
+const runner = createSimulationRunner(cb => useTimeout(cb, 16))
+function clearRecording() { runner.cancel(); runGrant = false; run.set(null); applicationReport.set(null); error.set(''); busy.set(false); epoch.set(600); cellIndex.set(0) }
 function clear() { clearRecording(); authorization.set('none') }
 effect(() => { implement(); scenario(); mode(); clear() })
-onDestroy(() => pending.stop())
+onDestroy(() => runner.cancel())
 function execute() {
   if (busy()) return
   clearRecording()
   runGrant = authorization() === 'grant'
   authorization.set('none')
+  const selected = implement()
+  const options = { scenario: scenario(), testMode: mode() === 'test', authorizeImplement: runGrant }
   busy.set(true)
-  pending.start()
+  runner.run(
+    async (ctx) => {
+      const result = selected === 'aerial-water' ? simulateAerialApplication(aerialConfig, options) : simulateApplication({ ...options, config: exampleApplicationConfig(selected) })
+      await yieldToMainThread()
+      if (ctx.isCancelled()) return
+      const audited = processApplication(result)
+      if (ctx.isCancelled()) return
+      run.set(result); applicationReport.set(audited)
+      void nextTick(() => { if (!ctx.isCancelled() && run() === result) epoch.set(result.final.atMs) })
+    },
+    {
+      onError: failure => error.set(failure instanceof Error ? failure.message : 'Application simulation failed'),
+      onFinally: () => { runGrant = false; busy.set(false) },
+    },
+  )
 }
 </script>
 <template>
