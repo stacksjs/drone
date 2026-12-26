@@ -74,8 +74,9 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
         }
         catch (error) {
           const code = (error as NodeJS.ErrnoException).code
+          const causeCode = error instanceof Error && error.cause && typeof error.cause === 'object' && 'code' in error.cause ? String((error.cause as { code?: unknown }).code) : undefined
           const message = error instanceof Error ? error.message : ''
-          if (code === 'EIO' || code === 'ENXIO' || code === 'ENOTTY' || code === 'EBADF' || code === 'ENODEV' || code === 'EPIPE' || /Input\/output error|not a tty|inappropriate ioctl|bad file descriptor|device not configured|no such device|unable to perform/i.test(message)) {
+          if (code === 'EIO' || code === 'ENXIO' || code === 'ENOTTY' || code === 'EBADF' || code === 'ENODEV' || code === 'EPIPE' || code === 'ETIMEDOUT' || causeCode === 'ETIMEDOUT' || /Input\/output error|not a tty|inappropriate ioctl|bad file descriptor|device not configured|no such device|unable to perform|timed out/i.test(message)) {
             settingsRestored = false
           }
           else throw error
@@ -88,8 +89,13 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     }
   }
 
+  function safeClose(reason: 'transport-ended' | 'stopped' | 'protocol-fault' = 'stopped') {
+    try { close(reason) }
+    catch { /* Detached or faulted endpoints may fail terminal setting restoration; descriptors are already closed. */ }
+  }
+
   function poll() {
-    if (!stream || !stream.active()) { close(); return }
+    if (!stream || !stream.active()) { safeClose(); return }
     // The nonblocking descriptor bounds the work per tick even when the peer floods the tty.
     for (let i = 0; i < 4; i++) {
       let count: number
@@ -99,17 +105,15 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
       catch (error) {
         const code = (error as NodeJS.ErrnoException).code
         if (code === 'EAGAIN' || code === 'EWOULDBLOCK' || code === 'EINTR') return
-        try { close('transport-ended') }
-        catch { /* Some detached endpoints cannot restore terminal settings. The descriptor is closed. */ }
+        safeClose('transport-ended')
         return
       }
-      if (count === 0) { close('transport-ended'); return }
+      if (count === 0) { safeClose('transport-ended'); return }
       try {
-        if (!stream.push(buffer.subarray(0, count))) { close(); return }
+        if (!stream.push(buffer.subarray(0, count))) { safeClose(); return }
       }
       catch {
-        try { close('protocol-fault') }
-        catch { /* Descriptor is closed even if terminal settings cannot be restored. */ }
+        safeClose('protocol-fault')
         return
       }
     }

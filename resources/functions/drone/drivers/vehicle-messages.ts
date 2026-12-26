@@ -25,8 +25,8 @@ interface Unfinished { severity: number, parts: (string | undefined)[], total: n
 
 /** Bounded log of STATUSTEXT, including MAVLink 2 messages sent in pieces. */
 export function createVehicleMessageLog() {
-  const messages: VehicleMessage[] = [], unfinished = new Map<number, Unfinished>()
-  let sequence = 0, discarded = 0, finished: { id: number, atMs: number } | null = null
+  const messages: VehicleMessage[] = [], unfinished = new Map<number, Unfinished>(), finished = new Map<number, number>()
+  let sequence = 0, discarded = 0
 
   function record(severity: number, raw: string, complete: boolean, atMs: number) {
     // Only printable ASCII is defined, so a control character cannot reach a terminal.
@@ -50,13 +50,18 @@ export function createVehicleMessageLog() {
     unfinished.delete(id)
     const complete = total !== null && Array.from({ length: total }, (_, i) => parts[i]).every(part => part !== undefined)
     const joined = Array.from({ length: total ?? parts.length }, (_, i) => parts[i] ?? ' [missing] ').join('')
-    if (complete) finished = { id, atMs }
+    if (complete) {
+      finished.delete(id)
+      finished.set(id, atMs)
+      while (finished.size > 16) finished.delete(finished.keys().next().value!)
+    }
     record(severity, total === null ? `${joined} [missing]` : joined, complete, atMs)
   }
 
   /** Ends messages whose missing pieces are no longer expected. */
   function tick(nowMs: number) {
     for (const [id, entry] of unfinished) if (nowMs - entry.atMs >= vehicleMessageLimits.chunkWaitMs) finish(id, nowMs)
+    for (const [id, atMs] of finished) if (nowMs - atMs >= vehicleMessageLimits.chunkWaitMs) finished.delete(id)
   }
 
   return {
@@ -72,7 +77,8 @@ export function createVehicleMessageLog() {
       if (id === 0) return record(severity, text, true, atMs)
       if (chunk >= vehicleMessageLimits.chunks) return
       // A repeated last piece must not start a second, broken copy.
-      if (finished?.id === id && atMs - finished.atMs < vehicleMessageLimits.chunkWaitMs) return
+      const completedAt = finished.get(id)
+      if (completedAt !== undefined && atMs - completedAt < vehicleMessageLimits.chunkWaitMs) return
       let entry = unfinished.get(id)
       // The sender reused an ID for a different message.
       if (entry && (entry.severity !== severity || entry.parts[chunk] !== undefined && entry.parts[chunk] !== text)) { finish(id, atMs); entry = undefined }

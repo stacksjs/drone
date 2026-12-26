@@ -49,7 +49,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
   function transportLost(message?: string) { transportError = true; protocol.transportLost(message) }
   function read(): Telemetry | undefined {
     if (closed || transportError) return undefined
-    telemetry = { ...telemetry, receivedAtMs: Math.min(heartbeatAt, positionAt, batteryAt), positionHealthy: kind === 'sitl' && !protocol.faulted }
+    telemetry = { ...telemetry, receivedAtMs: Math.min(heartbeatAt, positionAt, batteryAt), positionHealthy: kind === 'sitl' && !protocol.faulted && Number.isFinite(positionAt) }
     return structuredClone(telemetry)
   }
   function transmit(velocity: Telemetry['velocity'], timestamp = now()) {

@@ -209,7 +209,8 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
       const key = active()
       if (!key) throw new Error('No active signing key')
       let clockFloor = key.clock_floor, ended = false
-      let wall = wallTicks(wallMs), monotonic = monotonicMs()
+      const anchorWall = wallTicks(wallMs), anchorMonotonic = monotonicMs()
+      let wall = anchorWall, monotonic = anchorMonotonic
       if (wall < clockFloor) throw new Error(`The wall clock is behind ${iso(clockFloor)}, the latest time this key was used. Set the clock before signing.`)
       const stored = db.query<{ floor: number }, [number]>('SELECT floor FROM outgoing WHERE link = ?').get(linkId)?.floor ?? -1
       let outgoingFloor = stored, lastOutgoing = stored
@@ -252,9 +253,12 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
           if (ended || closed) throw new Error('The signing session is closed')
           const nextWall = wallTicks(wallMs), nextMonotonic = monotonicMs()
           const elapsed = (nextMonotonic - monotonic) * 100
-          // A forward step would raise the floors beyond real time and lock the key out.
-          if (!(elapsed >= 0) || nextWall < wall || nextWall - wall > elapsed + maximumStepTicks) throw new Error('The wall clock stepped during a signed session')
-          wall = nextWall; monotonic = nextMonotonic
+          const expectedWall = anchorWall + Math.floor((nextMonotonic - anchorMonotonic) * 100)
+          // A large forward or backward step (>60 s from monotonic elapsed time) ends the session,
+          // while routine sub-minute NTP slews remain monotonic without faulting a live link.
+          if (!(elapsed >= 0) || Math.abs(nextWall - expectedWall) > maximumStepTicks) throw new Error('The wall clock stepped during a signed session')
+          wall = Math.max(wall, expectedWall, nextWall)
+          monotonic = nextMonotonic
           return BigInt(wall)
         },
         state: {

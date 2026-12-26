@@ -66,7 +66,7 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
     },
   })
   function stopPolling() { if (timer) { clearInterval(timer); timer = undefined } }
-  function fail(message = 'TCP connection closed') { if (!failed && !closed) { failed = true; connected = false; stopPolling(); decoder.reset(); session.transportLost(message); socket?.destroy() } }
+  function fail(message = 'TCP connection closed') { if (!failed && !closed) { failed = true; connected = false; stopPolling(); decoder.reset(); session.transportLost(message); signing?.close?.(); socket?.destroy() } }
   function expireIo() {
     if (closed || failed) return true
     if (!matchedHeartbeat && connected && now() >= heartbeatDeadline) { fail('TCP matching heartbeat deadline expired'); return true }
