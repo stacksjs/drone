@@ -131,7 +131,12 @@ async function example() {
     if (epoch === revision) { if (fileInput.current) fileInput.current.value = ''; busy.set(false) }
   }
 }
-function forget() { exampleAbort?.abort(); exampleAbort = null; if (fileInput.current) fileInput.current.value = ''; revision++; current.set(null); offset.set(0); error.set(''); busy.set(false) }
+function forget() {
+  exampleAbort?.abort(); exampleAbort = null
+  if (fileInput.current) fileInput.current.value = ''
+  revision++; current.set(null); offset.set(0); error.set(''); busy.set(false)
+  void nextTick(() => fileInput.current?.focus())
+}
 onDestroy(() => { exampleAbort?.abort(); exampleAbort = null; revision++ })
 </script>
 
@@ -142,7 +147,7 @@ onDestroy(() => { exampleAbort?.abort(); exampleAbort = null; revision++ })
     <p class="mt-3 max-w-2xl text-neutral-400">Verify a runtime journal, inspect faults and move through recorded time. Opened files stay in this tab. Replay has no vehicle connection.</p>
     <div class="flex flex-wrap gap-4 items-end mt-8 pb-6 border-b border-neutral-700">
       <div><label for="diagnostic-file" class="block mb-2 text-sm">Open a diagnostic journal, up to 4 MiB</label><input id="diagnostic-file" ref="diagnosticFile" type="file" accept=".ndjson,.jsonl" @change="openSelected($event)" :disabled="busy()" class="block max-w-full text-neutral-300 text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50"></div>
-      <button type="button" @click="example()" :disabled="busy()" class="px-4 py-3 border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Load deadline example</button>
+      <button type="button" @click="example()" :disabled="busy()" class="px-4 py-3 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Load deadline example</button>
       <button :if="current() || error()" type="button" @click="forget()" class="px-4 py-3 text-neutral-400 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear recording</button>
     </div>
     <p :if="busy()" role="status" class="mt-5 text-neutral-400 text-sm">Verifying record hashes and bounded schema...</p>
@@ -159,12 +164,12 @@ onDestroy(() => { exampleAbort?.abort(); exampleAbort = null; revision++ })
         <div class="flex flex-wrap gap-3 items-end mt-3">
           <div>
             <label for="diagnostic-offset-number" class="block mb-1 text-neutral-400 text-xs">Exact time / ms</label>
-            <input id="diagnostic-offset-number" type="number" :min="firstOffset()" :max="duration()" step="0.1" x-model.number="offset" :aria-invalid="!validOffset()" :aria-describedby="!validOffset() ? 'diagnostic-offset-error' : undefined" :disabled="firstOffset() >= duration()" class="px-3 py-2.5 min-h-11 w-36 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">
+            <input id="diagnostic-offset-number" type="number" :min="firstOffset()" :max="duration()" step="0.1" x-model.number="offset" :aria-invalid="!validOffset()" :aria-describedby="!validOffset() ? 'diagnostic-offset-error' : undefined" :disabled="firstOffset() >= duration()" class="px-3 py-2.5 min-h-11 w-36 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">
           </div>
-          <button type="button" @click="offset.set(firstOffset())" :disabled="firstOffset() >= duration()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Beginning</button>
-          <button type="button" @click="stepEvent(-1)" :disabled="firstOffset() >= duration() || playbackOffset() <= firstOffset()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Previous event</button>
-          <button type="button" @click="stepEvent(1)" :disabled="firstOffset() >= duration() || playbackOffset() >= duration()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Next event</button>
-          <button type="button" @click="offset.set(duration())" :disabled="firstOffset() >= duration()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">End of recording</button>
+          <button type="button" @click="offset.set(firstOffset())" :disabled="firstOffset() >= duration()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Beginning</button>
+          <button type="button" @click="stepEvent(-1)" :disabled="firstOffset() >= duration() || playbackOffset() <= firstOffset()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Previous event</button>
+          <button type="button" @click="stepEvent(1)" :disabled="firstOffset() >= duration() || playbackOffset() >= duration()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Next event</button>
+          <button type="button" @click="offset.set(duration())" :disabled="firstOffset() >= duration()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">End of recording</button>
         </div>
         <p :if="!validOffset()" id="diagnostic-offset-error" role="alert" class="mt-2 text-red-200 text-xs">Enter a time between {{ firstOffset() }} and {{ duration() }} ms.</p>
       </div>

@@ -73,7 +73,7 @@ try {
   console.log('QA review committed; opening sector board')
   const sectorStatus = (page: typeof first, text: string) => page.wait(`document.querySelector('[data-sector-status]')?.textContent.trim() === '${text}'`, `Sector must show ${text}`)
   await second.wait("document.querySelector('[data-sector-panel]')?.textContent.includes('The coordinator has not opened the sector board.')", 'A member cannot open the board')
-  await first.fill('[data-sector-chance]', '60'); await first.click('Open sector board')
+  await first.fill('[data-sector-chance]', '60'); await first.click('Open sector board'); await first.click('Confirm open sector board')
   await sectorStatus(first, 'Nobody is responsible'); await sectorStatus(second, 'Nobody is responsible')
   await first.fill('#sector-recipient', `${data.recipientId}:reviewer:1`); await first.click('Offer')
   await sectorStatus(second, 'Offered, not accepted yet')
@@ -99,7 +99,7 @@ try {
   await second.wait("document.body.textContent.includes('coordinator') && !document.querySelector('#incident-acknowledgement')", 'Native handover acceptance must update authority')
   // Becoming coordinator ends the earlier membership, so the sector waits for an explicit decision.
   await sectorStatus(second, 'The responsible member left or changed role')
-  await second.click('Revoke responsibility'); await sectorStatus(second, 'Nobody is responsible')
+  await second.click('Revoke responsibility'); await second.click('Confirm revoke responsibility'); await sectorStatus(second, 'Nobody is responsible')
   // A long unsubmitted note survives the normal bounded 30-second stream renewal.
   await second.fill('#incident-note', 'Human draft survives normal stream renewal')
   console.log('QA handover committed; awaiting 30s stream renewal')

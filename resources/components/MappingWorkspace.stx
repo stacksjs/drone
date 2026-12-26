@@ -71,23 +71,23 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
     <p class="mt-3 max-w-3xl leading-relaxed text-neutral-400">Inspect clipped survey lanes, exposure records and estimated camera footprints on the owned mission runtime.</p>
     <p class="mt-3 text-emerald-200 text-sm">Synthetic collection only. Reconstruction has not been performed. Physical outputs remain inhibited.</p>
     <div class="flex flex-wrap gap-4 items-end mt-8">
-      <div><label for="mapping-scenario" class="block mb-2 text-sm">Operator scenario</label><select id="mapping-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option :for="name in surveyScenarios" :key="name" :value="name">{{ name }}</option></select></div>
+      <div><label for="mapping-scenario" class="block mb-2 text-sm">Operator scenario</label><select id="mapping-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option :for="name in surveyScenarios" :key="name" :value="name">{{ name }}</option></select></div>
       <div class="min-w-0"><label for="mapping-shutter" class="block mb-2 text-sm">Synthetic shutter</label>
-        <select id="mapping-shutter" x-model="shutter" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200">
+        <select id="mapping-shutter" x-model="shutter" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200">
           <option value="midpoint">Instantaneous midpoint</option>
           <option value="global">Global exposure</option>
           <option value="rolling">Rolling exposure, 12 ms scan</option>
         </select>
       </div>
       <button type="button" @click="execute()" :disabled="busy()" class="px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-60">{{ busy() ? 'Recording…' : 'Run survey scenario' }}</button>
-      <button type="button" @click="clear()" :disabled="!result() && !busy() && !error()" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40">Clear recording</button>
+      <button type="button" @click="clear()" :disabled="!result() && !busy() && !error()" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40">Clear recording</button>
     </div>
     <p :if="busy()" role="status" class="mt-5 text-emerald-200 text-sm">Running the owned sensor, estimator, authority, controls and camera collection loops.</p>
     <p :if="error()" role="alert" class="mt-5 p-4 text-red-200 border border-red-400 rounded">{{ error() }}</p>
     <p :if="!recording() && !busy() && !error()" class="mt-7 py-5 text-neutral-400 border-neutral-700 border-t">No recording yet. Choose a survey or inject a collection fault to inspect its recorded outcome.</p>
     <div :if="recording()" class="grid gap-8 lg:grid-cols-[1fr_1.5fr] mt-9">
       <aside class="min-w-0">
-        <h2 class="font-semibold text-lg">Survey plan</h2>
+        <h3 class="font-semibold text-lg">Survey plan</h3>
         <p class="mt-3 break-all font-mono text-neutral-400 text-xs">{{ recording()?.plan.config.id }}</p>
         <dl class="grid gap-5 grid-cols-2 mt-5 text-sm">
           <div><dt class="text-neutral-400">Area of interest</dt><dd class="mt-1">{{ recording()?.plan.areaM2.toFixed(2) }} m²</dd></div>
@@ -102,14 +102,14 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
           <div><dt class="text-neutral-400">Terrain N / E gradient</dt><dd class="mt-1">{{ vector(recording()?.plan.config.terrain.gradient) }}</dd></div>
         </dl>
         <p class="mt-5 leading-relaxed text-neutral-400 text-sm">The area of interest and its holes clip imaging lanes. They are not flight exclusion zones. Transit segments and image footprints may extend beyond them inside the mission fence.</p>
-        <h3 class="mt-7 font-semibold text-sm">Collection evidence</h3>
+        <h4 class="mt-7 font-semibold text-sm">Collection evidence</h4>
         <p class="mt-3 leading-relaxed text-neutral-400 text-sm">Capture poses use the owned estimator, camera lever arm and an assumed initial north alignment. Absolute heading is not observed. The calibration and geotags are synthetic.</p>
         <dl class="grid gap-3 grid-cols-2 mt-4 text-sm"><div><dt class="text-neutral-400">RTK</dt><dd class="mt-1">Unavailable</dd></div><div><dt class="text-neutral-400">PPK</dt><dd class="mt-1">Unavailable</dd></div><div><dt class="text-neutral-400">Surveyed GCPs</dt><dd class="mt-1">Unavailable</dd></div><div><dt class="text-neutral-400">Reconstruction</dt><dd class="mt-1">Not performed</dd></div></dl>
         <p class="mt-5 break-all font-mono text-neutral-400 text-xs">Calibration: {{ recording()?.plan.config.calibration.id }}</p>
         <a href="https://github.com/stacksjs/drone/blob/main/docs/mapping.md" class="inline-flex items-center mt-5 py-2.5 min-h-11 text-emerald-200 text-sm underline underline-offset-4">Collection, export and remaining survey evidence</a>
       </aside>
       <div class="min-w-0">
-        <h2 class="font-semibold text-lg">Planned lanes and recorded collection</h2>
+        <h3 class="font-semibold text-lg">Planned lanes and recorded collection</h3>
         <svg width="360" height="360" viewBox="0 0 360 360" role="img" aria-label="North-up survey plot of planned boundary and lanes, estimated flight track, and acknowledged exposure footprints" class="mt-4 max-h-96 w-full bg-neutral-900 border border-neutral-700 rounded">
           <text x="180" y="18" text-anchor="middle" fill="#a3a3a3" font-size="11">North</text><text x="340" y="184" text-anchor="middle" fill="#a3a3a3" font-size="11">East</text>
           <polygon :points="polygon(recording()?.plan.config.boundary ?? [])" fill="#262626" stroke="#a3a3a3" stroke-width="1.5" />
@@ -121,7 +121,7 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
         <p class="mt-2 text-neutral-400 text-xs">{{ plotExtent().span.toFixed(1) }} m square extent, north up. Grey: plan. Emerald: vehicle estimate. Amber: acknowledged exposure footprints from estimated camera poses.</p>
         <label for="mapping-row" class="flex flex-wrap gap-3 justify-between mt-7 text-sm">Recorded fixture time <span aria-live="polite" class="font-mono">{{ current()?.atMs }} ms</span></label>
         <input id="mapping-row" type="range" min="0" :max="(recording()?.path.length || 1) - 1" step="1" x-model.number="rowIndex" class="mt-3 min-h-11 w-full accent-emerald-200 cursor-pointer">
-        <div class="flex flex-wrap gap-3 mt-3"><button type="button" @click="rowIndex.set(0)" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200">Beginning</button><button type="button" @click="rowIndex.set((recording()?.path.length || 1) - 1)" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200">End of recording</button></div>
+        <div class="flex flex-wrap gap-3 mt-3"><button type="button" @click="rowIndex.set(0)" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200">Beginning</button><button type="button" @click="rowIndex.set((recording()?.path.length || 1) - 1)" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200">End of recording</button></div>
         <dl class="grid gap-5 grid-cols-2 mt-7 text-sm">
           <div><dt class="text-neutral-400">Recorded mission state</dt><dd class="mt-2 font-mono text-lg" data-mapping-state>{{ current()?.state }}</dd></div>
           <div><dt class="text-neutral-400">Acknowledged photos</dt><dd class="mt-2 font-mono" data-mapping-captures>{{ captures().length }} / {{ recording()?.plan.estimatedPhotos }} estimated</dd></div>
@@ -131,14 +131,14 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
         <p :if="atEnd()" class="mt-4 break-words font-mono text-xs" data-mapping-outcome>Recording outcome: {{ recording()?.status }} / {{ recording()?.reason }}. Modeled board neutral: {{ recording()?.boardNeutral ? 'yes' : 'no' }}.</p>
         <p :if="!atEnd()" class="mt-4 text-neutral-400 text-xs">Later exposure records and the final outcome are withheld during playback.</p>
         <div :if="atEnd()" class="mt-7 pt-5 border-neutral-700 border-t">
-          <h3 class="font-semibold text-sm">Collection quality report</h3>
+          <h4 class="font-semibold text-sm">Collection quality report</h4>
           <p class="mt-3 font-mono text-emerald-200 text-xs" data-mapping-quality>{{ quality()?.status }}</p>
           <dl class="grid gap-4 grid-cols-2 mt-4 text-sm"><div><dt class="text-neutral-400">Sampled area covered</dt><dd class="mt-1">{{ quality()?.observed.coverage.coveredFraction === null ? 'unavailable' : ((quality()?.observed.coverage.coveredFraction ?? 0) * 100).toFixed(1) + '%' }}</dd></div><div><dt class="text-neutral-400">Spacing gaps</dt><dd class="mt-1">{{ quality()?.observed.lanes.filter(lane => lane.plannedSpacingExceeded).length }} lanes</dd></div></dl>
           <p class="mt-3 text-neutral-400 text-xs">Coverage samples estimated footprints on the declared terrain plane. It does not measure image registration or reconstructed surface accuracy.</p>
           <ul :if="quality()?.issues.length" class="mt-3 space-y-2 text-amber-200 text-xs"><li :for="issue in quality()?.issues ?? []" :key="issue" class="break-words">{{ issue }}</li></ul>
         </div>
         <div :if="latestCapture()" class="mt-7 pt-5 border-neutral-700 border-t">
-          <h3 class="font-semibold text-sm">Latest acknowledged exposure</h3>
+          <h4 class="font-semibold text-sm">Latest acknowledged exposure</h4>
           <img :src="photo()" :width="latestCapture()?.width" :height="latestCapture()?.height" data-mapping-raster alt="Latest acknowledged synthetic survey image" class="block mt-3 h-auto max-w-sm w-full border border-neutral-700 rounded [image-rendering:pixelated]">
           <p class="mt-3 text-neutral-300 text-sm" data-mapping-shutter>{{ latestCapture()?.readoutUs === undefined ? 'Instantaneous midpoint' : latestCapture()?.readoutUs === 0 ? 'Global exposure' : 'Rolling exposure, 12 ms from top to bottom' }}</p>
           <p class="mt-3 break-all font-mono text-emerald-200 text-xs" data-mapping-photo>{{ latestCapture()?.filename }} / {{ latestCapture()?.laneId }}</p>
@@ -149,7 +149,7 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
           <p class="mt-3 text-neutral-400 text-xs">Times use a fixture monotonic clock, not UTC. The exported dataset contains image pixels and per-exposure pose/calibration metadata.</p>
         </div>
         <p :if="!latestCapture()" class="mt-7 text-neutral-400 text-sm">No acknowledged image at this playback time.</p>
-        <h3 class="mt-7 font-semibold text-sm">Recorded mission transitions</h3>
+        <h4 class="mt-7 font-semibold text-sm">Recorded mission transitions</h4>
         <ol class="mt-3 space-y-3 text-xs"><li :for="row in transitions()" :key="row.atMs + '-' + row.state + '-' + row.taskId" class="break-words"><span class="font-mono text-emerald-200">{{ row.atMs }} ms / {{ row.state }}</span><span class="block mt-1 text-neutral-400">{{ row.taskId }}</span></li></ol>
         <p class="mt-5 leading-relaxed text-neutral-400 text-xs">A collection fault latches loss and releases modeled thrust. A neutral board after an airborne abort does not establish a safe landing. Survey accuracy needs measured calibration and field evidence.</p>
       </div>

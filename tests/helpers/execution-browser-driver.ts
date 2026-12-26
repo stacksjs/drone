@@ -111,10 +111,12 @@ try {
   assert.equal(await first.evaluate("document.querySelector('[data-execution-id]')?.textContent.trim()"), runId)
   mark('cooperative stop')
   await first.click('Stop synthetic run')
+  await first.click('Confirm stop run')
   await first.wait("document.querySelector('[data-execution-phase]')?.textContent.trim() === 'canceled' && document.querySelector('[data-execution-panel]')?.textContent.includes('producer finished')", 'Real cooperative producer cancellation must finish', 10000)
   assert.equal(await first.evaluate("!!document.querySelector('[data-execution-completion]')"), false)
   mark('finished result discard')
   await first.click('Discard temporary result')
+  await first.click('Confirm discard result')
   await first.wait("!document.querySelector('[data-execution-id]') && !document.querySelector('[data-execution-start]')?.disabled", 'Acknowledged finished discard releases this caller')
   await control('before-admission')
   startBaseline = typeof baseline.startRequests === 'number' ? baseline.startRequests : null

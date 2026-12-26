@@ -102,6 +102,5 @@ export function requestFarmDemoRevisit(index: number): void {
 }
 
 export function resetFarmDemoBus(): void {
-  const store = getStore()
-  store.state = initialBusState()
+  publish(initialBusState())
 }

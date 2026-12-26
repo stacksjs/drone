@@ -17,8 +17,19 @@ const summary = state('')
 const confirm = state(false)
 const setupProfile = useRef<HTMLSelectElement>('setupProfile')
 const taskHeading = useRef<HTMLHeadingElement>('taskHeading')
+const stopTimerBtn = useRef<HTMLButtonElement>('stopTimerBtn')
 const scoreResult = useRef<HTMLSelectElement>('scoreResult')
 const finishDisposition = useRef<HTMLSelectElement>('finishDisposition')
+const clearSessionBtn = useRef<HTMLButtonElement>('clearSessionBtn')
+const discardSessionBtn = useRef<HTMLButtonElement>('discardSessionBtn')
+function openConfirmClear() {
+  confirm.set(true)
+  void nextTick(() => discardSessionBtn.current?.focus())
+}
+function cancelConfirmClear() {
+  confirm.set(false)
+  void nextTick(() => clearSessionBtn.current?.focus())
+}
 let began = 0
 let generation = 0
 function invalidate() {
@@ -56,6 +67,7 @@ function start() {
   invalidate()
   began = trialClock()
   phase.set('running')
+  void nextTick(() => stopTimerBtn.current?.focus())
 }
 function finishEarly() {
   invalidate()
@@ -122,22 +134,22 @@ function reset(event: Event) {
     <h1 id="walk-title" class="mt-3 font-semibold text-3xl">Grower walkthrough</h1>
     <form :if="phase() === 'setup'" @submit.prevent="setup($event)" autocomplete="off" class="grid gap-5 mt-6">
       <p class="text-neutral-300">Use a second device. The participant works in Drone. Keep this screen private and read only the prompts aloud. Keep the tab awake. Reloading loses unsaved work.</p>
-      <label>Task set<select ref="setupProfile" name="profile" id="trial-profile" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+      <label>Task set<select ref="setupProfile" name="profile" id="trial-profile" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
         <option value="grower-walkthrough-v1">Survey and water simulation</option><option value="grower-ground-v1">Harvest and ground checks</option>
         <option value="grower-review-v2">Interpret field results</option>
         <option value="grower-water-v1">Aerial water review</option>
         <option value="grower-irrigation-v1">Soil and irrigation review</option>
       </select></label>
       <p class="text-neutral-300 text-sm">Use the blind kit for ground checks. Keep the completed review kit separate until the walk is finished.</p>
-      <label>Session type<select name="mode" id="trial-mode" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+      <label>Session type<select name="mode" id="trial-mode" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
         <option value="">Choose a session</option><option value="rehearsal">Practice run</option><option value="grower-observed">Observed grower</option>
       </select></label>
-      <label>Tested build<input name="revision" id="trial-revision" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" placeholder="Full Git commit, 40 characters" class="block mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-600 rounded"></label>
+      <label>Tested build<input name="revision" id="trial-revision" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" placeholder="Full Git commit, 40 characters" class="block mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-500 rounded"></label>
       <label>Resume between tasks (optional)
         <input name="checkpoint" id="trial-checkpoint" type="file" accept=".json,application/json" class="block mt-2 w-full text-sm">
         <span class="block mt-2 text-neutral-300 text-sm">Choose the latest checkpoint for this same participant and session. Never repeat an interrupted task from an older file.</span>
       </label>
-      <label class="flex gap-3 items-center py-2 min-h-11 cursor-pointer"><input type="checkbox" name="consent" id="trial-consent" required value="yes"> I have permission to record anonymous task results on this device.</label>
+      <label class="flex gap-3 items-center py-2 min-h-11 cursor-pointer"><input type="checkbox" name="consent" id="trial-consent" required value="yes" :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined"> I have permission to record anonymous task results on this device.</label>
       <button :disabled="opening()" class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded disabled:opacity-50" type="submit">{{ opening() ? 'Opening task cards...' : 'Open task cards' }}</button>
       <p :if="opening()" role="status" class="text-emerald-200 text-sm">Checking session details and checkpoint...</p>
     </form>
@@ -149,18 +161,18 @@ function reset(event: Event) {
         <p class="mt-2 font-mono text-emerald-200 text-sm">{{ current()?.page }}</p>
         <blockquote class="my-5 pl-4 text-lg border-emerald-300 border-l-2">{{ current()?.prompt }}</blockquote>
         <button :if="phase() === 'ready'" type="button" @click="start()" class="py-3 w-full font-semibold text-neutral-950 bg-emerald-200 rounded">Start task</button>
-        <button :if="phase() === 'running'" type="button" @click="stop()" class="py-3 w-full font-semibold text-neutral-950 bg-amber-200 rounded">Stop timer</button>
+        <button :if="phase() === 'running'" ref="stopTimerBtn" type="button" @click="stop()" class="py-3 w-full font-semibold text-neutral-950 bg-amber-200 rounded">Stop timer</button>
         <form :if="phase() === 'score'" @submit.prevent="recordStep($event)" class="grid gap-4 mt-4" autocomplete="off">
           <p data-trial-check class="text-neutral-300">{{ duration() / 1000 }} seconds · {{ current()?.check }}</p>
-          <label>Observed result<select ref="scoreResult" name="result" id="trial-result" required class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+          <label>Observed result<select ref="scoreResult" name="result" id="trial-result" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
             <option value="">Choose result</option><option value="completed">Completed</option><option value="incomplete">Could not complete</option><option value="interrupted">Interrupted or timing unreliable</option>
           </select></label>
-          <label>Main difficulty<select name="confusion" id="trial-confusion" required class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+          <label>Main difficulty<select name="confusion" id="trial-confusion" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
             <option value="">Choose difficulty</option><option value="none">None seen</option><option value="navigation">Finding a control</option><option value="language">Wording</option><option value="evidence">Finding evidence</option><option value="interpretation">Interpreting a result</option><option value="other">Other</option><option value="unsure">Unsure</option>
           </select></label>
-          <label>Help requests<input name="requests" id="trial-requests" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
-          <label>Hints given<input name="hints" id="trial-hints" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
-          <label>Corrections made<input name="corrections" id="trial-corrections" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+          <label>Help requests<input name="requests" id="trial-requests" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
+          <label>Hints given<input name="hints" id="trial-hints" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
+          <label>Corrections made<input name="corrections" id="trial-corrections" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
           <button type="submit" class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Record task</button>
         </form>
         <div :if="phase() === 'ready' && checkpoint()" class="mt-4">
@@ -170,17 +182,17 @@ function reset(event: Event) {
         <button :if="phase() === 'ready' && steps().length > 0" type="button" @click="finishEarly()" class="py-3 underline">Finish early</button>
       </div>
       <form :if="phase() === 'finish'" @submit.prevent="prepare($event)" @input="invalidate()" class="grid gap-4 mt-5">
-        <label>Would you use the report?<select ref="finishDisposition" name="disposition" id="trial-disposition" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+        <label>Would you use the report?<select ref="finishDisposition" name="disposition" id="trial-disposition" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
           <option value="">Choose response</option><option value="would-use">Yes</option><option value="needs-changes">With changes</option><option value="would-decline">No</option><option value="undecided">Undecided</option><option value="not-asked">No response collected</option>
         </select></label>
         <button type="submit" class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Prepare report</button>
       </form>
       <p :if="summary()" data-trial-summary role="status" aria-live="polite" class="mt-4">{{ summary() }}</p>
       <a :if="download()" data-trial-download :href="download()" download="grower-walkthrough.json" class="inline-block py-3 text-emerald-200 underline">Download walkthrough</a>
-      <button :if="!confirm()" type="button" @click="confirm.set(true)" class="block mt-5 py-3 underline">Clear session</button>
+      <button :if="!confirm()" ref="clearSessionBtn" type="button" @click="openConfirmClear()" class="block mt-5 py-3 underline">Clear session</button>
       <div :if="confirm()" class="flex flex-wrap gap-4 items-center mt-5">
-        <button type="button" @click="reset($event)" class="py-3 text-amber-200 underline">Discard session</button>
-        <button type="button" @click="confirm.set(false)" class="py-3 text-neutral-300 underline">Cancel</button>
+        <button ref="discardSessionBtn" type="button" @click="reset($event)" class="py-3 text-amber-200 underline">Discard session</button>
+        <button type="button" @click="cancelConfirmClear()" class="py-3 text-neutral-300 underline">Cancel</button>
       </div>
     </div>
     <p :if="error()" id="trial-error" role="alert" data-trial-error class="mt-4 text-red-200">{{ error() }}</p>

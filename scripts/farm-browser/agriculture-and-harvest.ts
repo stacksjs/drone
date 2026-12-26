@@ -216,6 +216,7 @@ export async function runHarvestSuite(ctx: FarmBrowserContext): Promise<void> {
     assert.equal(await visibleText('[data-harvest-repeat]'), null)
     assert.equal(await visibleText('[data-harvest-map]'), null)
     await click(cdp, { selector: 'button', text: 'Clear harvest review' })
+    await click(cdp, { selector: 'button', text: 'Confirm clear harvest review' })
     assert.equal(await visibleText('[data-harvest-previous]'), null)
     if (process.env.DRONE_TEST_PACKAGED_UI !== '1') {
       const offline = join(practiceRoot, 'Harvest.html')
@@ -235,6 +236,7 @@ export async function runHarvestSuite(ctx: FarmBrowserContext): Promise<void> {
     await waitForText('[data-harvest-detail]', 'No original samples')
     await checkPage()
     await click(cdp, { selector: 'button', text: 'Clear harvest review' })
+    await click(cdp, { selector: 'button', text: 'Confirm clear harvest review' })
     assert.equal(await visibleText('[data-harvest-area]'), null)
     console.log('PASS offline harvest hectares for unequal plots and an unsampled extension')
     console.log('PASS offline harvest repeat, lost coverage, same visit refusal and reset')

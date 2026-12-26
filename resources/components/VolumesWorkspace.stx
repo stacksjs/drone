@@ -80,6 +80,7 @@ const renderedFacets = derived(() => {
   return facets().map(facet => ({
     id: facet.id,
     deltaM: facet.deltaM,
+    belowBase: facet.deltaM < -0.000001,
     pointsAttr: polygon(facet.points),
     fill: facetColor(facet.deltaM, scale),
   }))
@@ -110,9 +111,9 @@ function execute() { clear(); busy.set(true); computation.start() }
     <p class="mt-3 max-w-3xl leading-relaxed text-neutral-400">Integrate a known surface against an explicit base and inspect the boundary, missing coverage and contribution audit.</p>
     <p class="mt-3 text-emerald-200 text-sm">Analytic examples only. No acquisition, reconstruction or physical accuracy validation is performed.</p>
     <div class="flex flex-wrap gap-4 items-end mt-8">
-      <div class="min-w-0"><label for="volume-scenario" class="block mb-2 text-sm">Analysis example</label><select id="volume-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option :for="name in volumeScenarios" :key="name" :value="name">{{ name }}</option></select></div>
+      <div class="min-w-0"><label for="volume-scenario" class="block mb-2 text-sm">Analysis example</label><select id="volume-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option :for="name in volumeScenarios" :key="name" :value="name">{{ name }}</option></select></div>
       <button type="button" @click="execute()" :disabled="busy()" class="px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-60">{{ busy() ? 'Processing…' : 'Process known surface' }}</button>
-      <button type="button" @click="clear()" :disabled="!result() && !busy() && !error()" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear analysis</button>
+      <button type="button" @click="clear()" :disabled="!result() && !busy() && !error()" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear analysis</button>
     </div>
     <p :if="busy()" role="status" class="mt-5 text-emerald-200 text-sm">Clipping the known surface and integrating above and below the declared base.</p>
     <p :if="error()" role="alert" class="mt-5 p-4 break-words text-red-200 border border-red-400 rounded">{{ error() }}</p>
@@ -147,14 +148,25 @@ function execute() { clear(); busy.set(true); computation.start() }
         <div class="min-w-0">
           <h2 class="font-semibold text-lg">Known surface and analysis boundary</h2>
           <svg width="360" height="360" viewBox="0 0 360 360" role="img" aria-label="North-up map of actual known surface triangles or cells clipped to the analysis boundary, with excluded holes and missing coverage" class="mt-4 max-h-96 w-full bg-neutral-900 border border-neutral-700 rounded">
-            <defs><clipPath id="volume-boundary-clip"><path :d="boundaryPath()" clip-rule="evenodd" /></clipPath></defs>
+            <defs>
+              <clipPath id="volume-boundary-clip"><path :d="boundaryPath()" clip-rule="evenodd" /></clipPath>
+              <pattern id="volume-below-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#171717" stroke-width="1.6" stroke-opacity="0.7" /></pattern>
+              <pattern id="volume-missing-hatch" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#404040" /><path d="M0 8 L8 0 M-2 2 L2 -2 M6 10 L10 6 M0 0 L8 8" stroke="#737373" stroke-width="0.9" /></pattern>
+            </defs>
             <text x="180" y="18" text-anchor="middle" fill="#a3a3a3" font-size="11">North</text><text x="340" y="184" text-anchor="middle" fill="#a3a3a3" font-size="11">East</text>
-            <path :d="boundaryPath()" fill="#404040" fill-rule="evenodd" />
-            <g clip-path="url(#volume-boundary-clip)"><polygon :for="facet in renderedFacets()" :key="facet.id" :points="facet.pointsAttr" :fill="facet.fill" stroke="#737373" stroke-width="0.7"><title>{{ facet.id }} / centroid top minus base {{ facet.deltaM.toFixed(3) }} m</title></polygon></g>
+            <path :d="boundaryPath()" fill="url(#volume-missing-hatch)" fill-rule="evenodd" />
+            <g clip-path="url(#volume-boundary-clip)">
+              <polygon :for="facet in renderedFacets()" :key="facet.id" :points="facet.pointsAttr" :fill="facet.fill" stroke="#737373" stroke-width="0.7"><title>{{ facet.id }} / centroid top minus base {{ facet.deltaM.toFixed(3) }} m</title></polygon>
+              <polygon :for="facet in renderedFacets().filter(item => item.belowBase)" :key="facet.id + '-hatch'" :points="facet.pointsAttr" fill="url(#volume-below-hatch)" pointer-events="none" />
+            </g>
             <path :d="boundaryPath()" fill="none" stroke="#e5e5e5" stroke-width="1.6" />
           </svg>
-          <p class="mt-2 leading-relaxed text-neutral-400 text-xs">{{ extent().span.toFixed(2) }} m square extent, north up. Geometry uses metres in E/N coordinates. Facet colour shows centroid top minus base, not a reconstructed orthophoto.</p>
-          <div class="flex flex-wrap gap-4 mt-3 text-xs"><span class="flex gap-2 items-center"><span aria-hidden="true" class="h-3 w-3 bg-emerald-400"></span>Above base</span><span class="flex gap-2 items-center"><span aria-hidden="true" class="h-3 w-3 bg-amber-500"></span>Below base</span><span class="flex gap-2 items-center"><span aria-hidden="true" class="h-3 w-3 bg-neutral-600"></span>Missing coverage</span></div>
+          <p class="mt-2 leading-relaxed text-neutral-400 text-xs">{{ extent().span.toFixed(2) }} m square extent, north up. Geometry uses metres in E/N coordinates. Facet colour and hatch show centroid top minus base, not a reconstructed orthophoto.</p>
+          <div class="flex flex-wrap gap-4 mt-3 text-xs">
+            <span class="flex gap-2 items-center"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" fill="#34d399" /></svg>Above base (solid green)</span>
+            <span class="flex gap-2 items-center"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" fill="#f59e0b" /><path d="M0 12 L12 0 M-3 3 L3 -3 M9 15 L15 9" stroke="#171717" stroke-width="1.8" /></svg>Below base (hatched amber)</span>
+            <span class="flex gap-2 items-center"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" fill="#404040" /><path d="M0 12 L12 0 M0 0 L12 12" stroke="#a3a3a3" stroke-width="1.2" /></svg>Missing coverage (cross-hatched grey)</span>
+          </div>
           <p class="mt-3 text-neutral-400 text-xs">Colour intensity spans 0 to {{ colorScale().toFixed(3) }} m in absolute mean height difference. Exact volume integration splits every contribution at the base crossing. Holes are excluded from the domain.</p>
           <h3 class="mt-7 font-semibold text-sm">Uncertainty and reference</h3>
           <dl class="grid gap-5 grid-cols-2 mt-4 text-sm">
@@ -198,7 +210,7 @@ function execute() { clear(); busy.set(true); computation.start() }
           <table class="w-full text-left text-xs whitespace-nowrap"><caption class="sr-only">Clipped surface contributions, unweighted area and volumes, with signed boundary weights</caption><thead class="text-neutral-300 bg-neutral-900"><tr><th scope="col" class="p-3">Source / part</th><th scope="col" class="p-3">Weight</th><th scope="col" class="p-3">Area m²</th><th scope="col" class="p-3">Above m³</th><th scope="col" class="p-3">Below m³</th><th scope="col" class="p-3">Signed m³</th></tr></thead><tbody><tr :for="piece in pieces()" :key="piece.sourceId + '-' + piece.boundaryPart + '-' + piece.weight" class="border-neutral-800 border-t"><th scope="row" class="p-3 font-normal"><span class="block">{{ piece.sourceId }}</span><span class="block mt-1 text-neutral-400">{{ piece.boundaryPart }}</span></th><td class="p-3 font-mono">{{ piece.weight }}</td><td class="p-3 font-mono">{{ piece.areaM2.toFixed(3) }}</td><td class="p-3 font-mono">{{ piece.aboveBaseM3.toFixed(3) }}</td><td class="p-3 font-mono">{{ piece.belowBaseM3.toFixed(3) }}</td><td class="p-3 font-mono">{{ piece.signedTopMinusBaseM3.toFixed(3) }}</td></tr></tbody></table>
         </div>
         <p :if="!volumeReport()?.integrationPieces.length" class="mt-4 text-neutral-400 text-sm">No covered surface contributions intersect this boundary.</p>
-        <div class="flex flex-wrap gap-3 items-center mt-4 text-sm"><button type="button" @click="page.update(value => Math.max(0, value - 1))" :disabled="page() === 0" class="px-3 py-2.5 min-h-11 border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Previous pieces</button><span role="status">Page {{ page() + 1 }} / {{ pages() }}. {{ volumeReport()?.integrationPieces.length }} pieces.</span><button type="button" @click="page.update(value => Math.min(pages() - 1, value + 1))" :disabled="page() >= pages() - 1" class="px-3 py-2.5 min-h-11 border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Next pieces</button></div>
+        <div class="flex flex-wrap gap-3 items-center mt-4 text-sm"><button type="button" @click="page.update(value => Math.max(0, value - 1))" :disabled="page() === 0" class="px-3 py-2.5 min-h-11 border border-neutral-500 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Previous pieces</button><span role="status">Page {{ page() + 1 }} / {{ pages() }}. {{ volumeReport()?.integrationPieces.length }} pieces.</span><button type="button" @click="page.update(value => Math.min(pages() - 1, value + 1))" :disabled="page() >= pages() - 1" class="px-3 py-2.5 min-h-11 border border-neutral-500 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Next pieces</button></div>
       </section>
       <details class="mt-8 pt-5 border-neutral-700 border-t"><summary class="py-2.5 min-h-11 text-sm focus-visible:outline-emerald-200 cursor-pointer">Warnings, uncertainty assumptions and evidence limits</summary><ul class="mt-4 space-y-3 text-neutral-400 text-sm"><li :for="warning in volumeReport()?.warnings ?? []" :key="warning" class="break-words text-amber-200">{{ warning }}</li><li :for="assumption in volumeReport()?.uncertainty.assumptions ?? []" :key="assumption" class="break-words">{{ assumption }}</li><li :for="limitation in volumeReport()?.limitations ?? []" :key="limitation" class="break-words">{{ limitation }}</li></ul></details>
       <p class="mt-6 text-neutral-400 text-xs">For known-surface import and auditable dataset export, use the native Stacks volume commands. Binary LiDAR, raw-point meshing and surveyed field validation remain separate work.</p>

@@ -148,14 +148,7 @@ const routeLinks: Record<string, NavLink[]> = {
     { href: '/demo', label: 'Farm tour', current: true },
   ],
   '/agriculture': agricultureLinksFor('/agriculture'),
-  '/application': [
-    { href: '/', label: 'stacks / drone' },
-    { href: '/missions', label: 'Missions' },
-    { href: '/agriculture', label: 'Field observations' },
-    { href: '/application', label: 'Application', current: true },
-    { href: '/docs', label: 'Docs' },
-    { href: 'https://github.com/stacksjs/drone/issues/22', label: 'Roadmap', external: true },
-  ],
+  '/application': agricultureLinksFor('/application'),
   '/harvest': agricultureLinksFor('/harvest'),
   '/moisture': agricultureLinksFor('/moisture'),
   '/soil': agricultureLinksFor('/soil'),
@@ -172,7 +165,7 @@ const isHome = activePath === '/'
 <template>
   @if(isHome)
     <header data-site-nav class="flex flex-wrap gap-4 items-center justify-between py-6 border-b border-neutral-700">
-      <a href="/" aria-current="page" class="inline-flex items-center py-2 min-h-11 font-semibold text-lg tracking-tight rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>stacks<span class="mx-2 text-neutral-500">/</span>drone</a>
+      <a href="/" aria-current="page" class="inline-flex items-center py-2 min-h-11 font-semibold text-lg tracking-tight rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>stacks<span aria-hidden="true" class="mx-2 text-neutral-400">/</span>drone</a>
       <nav aria-label="Main navigation" class="flex flex-wrap gap-x-5 gap-y-1 items-center text-neutral-300 text-sm">
         @foreach(links as link)
           @if(link.external)
@@ -206,9 +199,9 @@ const isHome = activePath === '/'
       <nav aria-label="Main navigation" class="flex flex-wrap gap-x-6 gap-y-1 text-sm">
         @foreach(links as link)
           @if(link.current)
-            <a href="{{ link.href }}" aria-current="page" class="inline-flex items-center py-2 min-h-11 text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+            <a href="{{ link.href }}" aria-current="page" class="inline-flex items-center py-2 min-h-11 font-semibold text-emerald-200 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
           @elseif(link.external)
-            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ link.label }}</a>
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ link.label }} <span aria-hidden="true" class="ml-1">↗</span></a>
           @else
             <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
           @endif

@@ -5,6 +5,7 @@ import { cameraRequest } from '../../resources/functions/drone/camera/client'
 import { openPatrolReview } from '../../resources/functions/drone/navigation/review/client'
 import { openIncidentExecution } from '../../resources/functions/drone/public-safety/execution/client'
 import { openIncidentWorkspace } from '../../resources/functions/drone/public-safety/workspace/client'
+import { openFarmDemoPanel, resetFarmDemoBus, subscribeFarmDemoBus } from '../../resources/functions/drone/agriculture/demo-panel-bus'
 
 describe('Wave 7 Chunk 1 UI regressions and client state', () => {
   test('capturePixel resolves child img when @click fires on a focusable wrapper div', () => {
@@ -173,5 +174,19 @@ describe('Wave 7 Chunk 1 UI regressions and client state', () => {
     expect(stopped).toBe(false)
     expect(client.get().connected).toBe(false)
     client.clear()
+  })
+
+  test('resetFarmDemoBus notifies active subscribers with initial state', () => {
+    const seen: string[] = []
+    const unsub = subscribeFarmDemoBus(state => seen.push(state.panel))
+    try {
+      openFarmDemoPanel('debrief')
+      resetFarmDemoBus()
+      expect(seen).toContain('debrief')
+      expect(seen.at(-1)).toBe('tour')
+    }
+    finally {
+      unsub()
+    }
   })
 })

@@ -11,6 +11,8 @@ const confirmingResetDiscussion = state(false)
 const promptItem = derived(() => prompts[answers().length])
 const report = derived(() => partnerReview(answers()))
 const debriefBackBtn = useRef<HTMLButtonElement>('debriefBackBtn')
+const resetDiscussionBtn = useRef<HTMLButtonElement>('resetDiscussionBtn')
+const confirmResetDiscussionBtn = useRef<HTMLButtonElement>('confirmResetDiscussionBtn')
 
 function closeDiscussion() {
   confirmingResetDiscussion.set(false)
@@ -21,11 +23,18 @@ function resetDiscussion() {
   setFarmDemoDebriefAnswers([])
   pendingChoice.set(-1)
   confirmingResetDiscussion.set(false)
+  void nextTick(() => debriefBackBtn.current?.focus({ preventScroll: true }))
 }
 
 function requestResetDiscussion() {
   if (!answers().length) { resetDiscussion(); return }
   confirmingResetDiscussion.set(true)
+  void nextTick(() => confirmResetDiscussionBtn.current?.focus())
+}
+
+function cancelResetDiscussion() {
+  confirmingResetDiscussion.set(false)
+  void nextTick(() => resetDiscussionBtn.current?.focus())
 }
 
 function recordAnswer() {
@@ -57,7 +66,7 @@ onDestroy(() => { unsubscribe() })
       <div class="grid gap-3">
         <button id="option-a" type="button" :aria-pressed="pendingChoice() === 0" @click="pendingChoice.set(0)" class="p-4 min-h-11 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.a }}</button>
         <button id="option-b" type="button" :aria-pressed="pendingChoice() === 1" @click="pendingChoice.set(1)" class="p-4 min-h-11 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.b }}</button>
-        <button id="unsure" type="button" :aria-pressed="pendingChoice() === 2" @click="pendingChoice.set(2)" class="p-4 min-h-11 text-left aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">Unsure</button>
+        <button id="unsure" type="button" :aria-pressed="pendingChoice() === 2" @click="pendingChoice.set(2)" class="p-4 min-h-11 text-left aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-500 rounded-lg">Unsure</button>
         <button id="next-answer" type="button" :disabled="pendingChoice() < 0" @click="recordAnswer()" class="justify-self-end px-5 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg disabled:opacity-50">{{ answers().length === 7 ? 'Review answers' : 'Next question' }}</button>
       </div>
     </div>
@@ -74,10 +83,10 @@ onDestroy(() => { unsubscribe() })
       </article>
     </div>
     <p class="mt-4 text-sm">Confirm each choice to continue. Review answers after all eight. Answers stay in this tab until reset or reload. Save only with permission.</p>
-    <button :if="!confirmingResetDiscussion()" type="button" id="reset-discussion" :disabled="!answers().length" @click="requestResetDiscussion()" class="inline-flex items-center py-3 min-h-11 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2 disabled:opacity-50">Clear answers and start over</button>
+    <button :if="!confirmingResetDiscussion()" ref="resetDiscussionBtn" type="button" id="reset-discussion" :disabled="!answers().length" @click="requestResetDiscussion()" class="inline-flex items-center py-3 min-h-11 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2 disabled:opacity-50">Clear answers and start over</button>
     <div :if="confirmingResetDiscussion()" class="flex flex-wrap gap-3 items-center py-4">
-      <button type="button" id="confirm-reset-discussion" @click="resetDiscussion()" class="px-4 py-2.5 min-h-11 font-semibold text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Confirm clear answers</button>
-      <button type="button" @click="confirmingResetDiscussion.set(false)" class="py-2.5 min-h-11 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Cancel</button>
+      <button ref="confirmResetDiscussionBtn" type="button" id="confirm-reset-discussion" @click="resetDiscussion()" class="px-4 py-2.5 min-h-11 font-semibold text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Confirm clear answers</button>
+      <button type="button" @click="cancelResetDiscussion()" class="py-2.5 min-h-11 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Cancel</button>
     </div>
   </section>
 </template>

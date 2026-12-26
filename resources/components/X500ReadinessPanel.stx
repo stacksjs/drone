@@ -103,15 +103,15 @@ onDestroy(() => {
         <h2 id="live-readiness-title" class="font-semibold text-xl">1. Live host readiness</h2>
         <p class="mt-1 text-neutral-400 text-sm">Read-only check from this machine. Run on your Raspberry Pi 5 to inspect 5 V power, temperature, storage, IMX500 packages and Pixhawk USB.</p>
       </div>
-      <button type="button" @click="refreshReadiness()" :disabled="loading()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">
+      <button type="submit" form="readiness-form" :disabled="loading()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">
         {{ loading() ? 'Checking...' : 'Run readiness checks' }}
       </button>
     </div>
 
-    <form @submit.prevent="refreshReadiness()" class="flex flex-wrap gap-3 items-end mt-4 max-w-xl">
+    <form id="readiness-form" @submit.prevent="refreshReadiness()" class="flex flex-wrap gap-3 items-end mt-4 max-w-xl">
       <div class="flex-1 min-w-[14rem]">
         <label for="readiness-token" class="block mb-1 text-neutral-400 text-xs">Operator token (DRONE_CAMERA_TOKEN)</label>
-        <input id="readiness-token" x-model="operatorToken" type="password" autocomplete="off" maxlength="4096" :aria-invalid="!!loadError()" :aria-describedby="loadError() ? 'readiness-error' : undefined" placeholder="Paste bearer token from .env" class="px-3 py-2.5 min-h-11 w-full text-sm bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input id="readiness-token" x-model="operatorToken" type="password" autocomplete="off" maxlength="4096" :aria-invalid="!!loadError()" :aria-describedby="loadError() ? 'readiness-error' : undefined" placeholder="Paste bearer token from .env" class="px-3 py-2.5 min-h-11 w-full text-sm bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </div>
     </form>
 
@@ -136,6 +136,13 @@ onDestroy(() => {
           <p class="text-neutral-400 text-xs">Tally</p>
           <p class="mt-1 font-mono">{{ readiness()?.counts.pass }} ok / {{ readiness()?.counts.warn }} review / {{ readiness()?.counts.fail }} fix</p>
         </div>
+      </div>
+
+      <div :if="(readiness()?.nextSteps || []).length > 0" class="p-4 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">
+        <h3 class="font-medium text-emerald-200 text-sm">Recommended next steps</h3>
+        <ol class="mt-2 pl-5 space-y-1 list-decimal text-neutral-300">
+          <li :for="(step, idx) in readiness()?.nextSteps || []" :key="idx">{{ step }}</li>
+        </ol>
       </div>
 
       <ul class="border border-neutral-700 divide-neutral-800 divide-y rounded-lg">

@@ -41,6 +41,7 @@ try {
   // The server saves this denial, then the page never receives a readable answer.
   await control('lose-next')
   await page.click('Deny')
+  await page.click('Confirm deny')
   await page.wait(`${state(1, 'Denied')} && ${entries(4)}`, 'The saved denial must appear')
   await page.wait("document.body.textContent.includes('The interrupted request was saved.') && !document.querySelector('[data-patrol-unresolved]')", 'The audit must resolve the lost answer')
   assert.equal(await page.evaluate("[...document.querySelectorAll('button')].some(button => ['Approve', 'Deny', 'Record approval used'].includes(button.textContent.trim()))"), false)

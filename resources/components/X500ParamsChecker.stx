@@ -109,8 +109,8 @@ onDestroy(() => { paramsReadEpoch++ })
     <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Choose your Pixhawk model to see receiver wiring, power module details, and the exact parameters needed for receive-only Pi 5 telemetry.</p>
 
     <div role="group" aria-label="Pixhawk controller model" class="flex flex-wrap gap-3 items-center mt-5">
-      <button type="button" :aria-pressed="controller() === 'pixhawk-6c'" @click="controller.set('pixhawk-6c')" :class="`min-h-11 px-4 py-2.5 text-sm border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${controller() === 'pixhawk-6c' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Pixhawk 6C (FMUv6C)</button>
-      <button type="button" :aria-pressed="controller() === 'pixhawk-6x'" @click="controller.set('pixhawk-6x')" :class="`min-h-11 px-4 py-2.5 text-sm border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${controller() === 'pixhawk-6x' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Pixhawk 6X (FMUv6X)</button>
+      <button type="button" :aria-pressed="controller() === 'pixhawk-6c'" @click="controller.set('pixhawk-6c')" :class="`min-h-11 px-4 py-2.5 text-sm border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${controller() === 'pixhawk-6c' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-500 text-neutral-300'}`">Pixhawk 6C (FMUv6C)</button>
+      <button type="button" :aria-pressed="controller() === 'pixhawk-6x'" @click="controller.set('pixhawk-6x')" :class="`min-h-11 px-4 py-2.5 text-sm border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${controller() === 'pixhawk-6x' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-500 text-neutral-300'}`">Pixhawk 6X (FMUv6X)</button>
       <label class="flex gap-2 items-center ml-2 min-h-11 text-neutral-300 text-sm cursor-pointer">
         <input type="checkbox" x-model="includePm02" class="accent-emerald-200">
         Include PM02 V3 + 4S 5000 mAh battery rows
@@ -163,11 +163,15 @@ onDestroy(() => { paramsReadEpoch++ })
         <label for="qgc-params-file" class="block mb-2 text-sm">Open vehicle.params (up to 1 MiB)</label>
         <input id="qgc-params-file" ref="paramsFile" type="file" accept=".params,.txt" :disabled="loadingParams()" @change="openParamsFile($event)" class="block max-w-full text-neutral-300 text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
       </div>
+      <label class="flex gap-2 items-center min-h-11 text-neutral-300 text-sm cursor-pointer">
+        <input id="qgc-params-pm02" type="checkbox" x-model="includePm02" class="accent-emerald-200">
+        Check PM02 V3 + 4S battery rows (synced with Section 3)
+      </label>
     </div>
 
     <div class="mt-4">
       <label for="qgc-params-text" class="block mb-2 text-neutral-400 text-xs">Or paste parameter export lines directly</label>
-      <textarea id="qgc-params-text" x-model="paramsText" @input="invalidateParams()" :aria-invalid="!!paramsError()" :aria-describedby="paramsError() ? 'qgc-params-error' : undefined" rows="5" placeholder="# Onboard parameters for Vehicle 1&#10;# Stack: PX4 Pro&#10;# Version: 1.18.0 Stable" class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
+      <textarea id="qgc-params-text" x-model="paramsText" @input="invalidateParams()" :aria-invalid="!!paramsError()" :aria-describedby="paramsError() ? 'qgc-params-error' : undefined" rows="5" placeholder="# Onboard parameters for Vehicle 1&#10;# Stack: PX4 Pro&#10;# Version: 1.18.0 Stable" class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
       <div class="flex flex-wrap gap-3 mt-3">
         <button type="button" @click="runParamsCheck()" :disabled="loadingParams()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ loadingParams() ? 'Reading file...' : 'Check parameters' }}</button>
         <button :if="paramsText() || paramsReview() || paramsError()" type="button" @click="clearParams()" class="px-4 py-2.5 min-h-11 text-neutral-400 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear</button>
@@ -183,7 +187,7 @@ onDestroy(() => { paramsReadEpoch++ })
           <p class="text-neutral-400 text-xs">PX4 parameter check result</p>
           <p aria-live="polite" :class="`mt-1 font-mono text-lg ${(paramsReview()?.concerns.length ?? 0) === 0 ? 'text-emerald-200' : 'text-amber-200'}`" data-params-status>{{ (paramsReview()?.concerns.length ?? 0) === 0 ? 'MATCHES X500 V2 REFERENCE' : (paramsReview()?.concerns.length + ' ITEM(S) TO FIX IN QGC') }}</p>
         </div>
-        <p class="font-mono text-neutral-300 text-xs">PX4 {{ paramsReview()?.version }} | Airframe {{ paramsReview()?.airframe }} | Source {{ paramsReview()?.source }}</p>
+        <p class="font-mono text-neutral-300 text-xs">PX4 {{ paramsReview()?.version }} | Airframe {{ paramsReview()?.airframe }} | Source {{ paramsReview()?.source }} | PM02 battery check: {{ includePm02() ? 'included' : 'excluded' }}</p>
       </div>
 
       <ul :if="(paramsReview()?.guidance.length ?? 0) > 0" class="space-y-3">

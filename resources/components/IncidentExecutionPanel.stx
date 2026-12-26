@@ -2,6 +2,7 @@
 import type { PublicSafetyScenario } from '../functions/drone/public-safety/runtime-types'
 import { publicSafetyScenarios } from '../functions/drone/public-safety/runtime-types'
 import { getIncidentWorkspaceModel } from '../functions/drone/public-safety/workspace/bus'
+import { parseStrictNumber } from '../functions/drone/shared/workspace-format'
 
 const model = getIncidentWorkspaceModel()
 const workspace = state(model.get())
@@ -10,21 +11,50 @@ const execution = state(model.execution.get())
 const unsubscribeExecution = model.execution.subscribe(value => execution.set(value))
 const executionScenario = state<PublicSafetyScenario>('nominal')
 const executionSeconds = state(100)
+const confirmClose = state(false)
+const closeExecBtn = useRef<HTMLButtonElement>('closeExecBtn')
+const confirmCloseExecBtn = useRef<HTMLButtonElement>('confirmCloseExecBtn')
 const current = derived(() => workspace().snapshot)
 const available = derived(() => workspace().status === 'current' && !!current())
 const executionReady = derived(() => available() && !!current()?.actions.canRegisterSource && !execution().busy)
 const executionLive = derived(() => ['waiting-for-consumer', 'running', 'stopping'].includes(execution().execution?.phase ?? ''))
+const validExecutionSeconds = derived(() => {
+  const n = parseStrictNumber(executionSeconds())
+  return Number.isInteger(n) && n >= 8 && n <= 120
+})
 
-let lastReset = -1
+let lastReset = -1, lastExecKey = ''
 effect(() => {
   if (workspace().reset !== lastReset) {
     lastReset = workspace().reset
-    executionScenario.set('nominal'); executionSeconds.set(100)
+    executionScenario.set('nominal'); executionSeconds.set(100); confirmClose.set(false)
+  }
+})
+effect(() => {
+  const key = `${execution().execution?.execution ?? ''}:${execution().execution?.phase ?? ''}`
+  if (key !== lastExecKey) {
+    lastExecKey = key
+    confirmClose.set(false)
   }
 })
 onDestroy(() => { unsubscribe(); unsubscribeExecution() })
 
-function startExecution() { void model.execution.start(executionScenario(), Number(executionSeconds())) }
+function startExecution() {
+  if (!validExecutionSeconds()) return
+  void model.execution.start(executionScenario(), parseStrictNumber(executionSeconds()))
+}
+function requestClose() {
+  confirmClose.set(true)
+  void nextTick(() => confirmCloseExecBtn.current?.focus())
+}
+function cancelClose() {
+  confirmClose.set(false)
+  void nextTick(() => closeExecBtn.current?.focus())
+}
+function confirmStop() {
+  confirmClose.set(false)
+  void model.execution.stop()
+}
 </script>
 
 <template>
@@ -34,15 +64,15 @@ function startExecution() { void model.execution.start(executionScenario(), Numb
       <p role="status" aria-live="polite" class="text-emerald-200 text-sm" data-execution-phase>{{ execution().execution?.phase ?? 'no current run' }}</p>
     </div>
     <form @submit.prevent="startExecution()" class="grid gap-4 sm:grid-cols-2 mt-5">
-      <div class="min-w-0"><label for="execution-scenario" class="block mb-2 text-sm">Scenario</label><select id="execution-scenario" x-model="executionScenario" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option :for="scenario in publicSafetyScenarios" :key="scenario" :value="scenario">{{ scenario }}</option></select></div>
-      <div class="min-w-0"><label for="execution-seconds" class="block mb-2 text-sm">Requested virtual seconds</label><input id="execution-seconds" x-model.number="executionSeconds" type="number" required min="8" max="120" step="1" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
-      <button type="submit" :disabled="!executionReady() || execution().hasReservation || execution().unknownStart" class="justify-self-start px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40" data-execution-start>Start synthetic run</button>
+      <div class="min-w-0"><label for="execution-scenario" class="block mb-2 text-sm">Scenario</label><select id="execution-scenario" x-model="executionScenario" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option :for="scenario in publicSafetyScenarios" :key="scenario" :value="scenario">{{ scenario }}</option></select></div>
+      <div class="min-w-0"><label for="execution-seconds" class="block mb-2 text-sm">Requested virtual seconds</label><input id="execution-seconds" x-model.number="executionSeconds" type="number" required min="8" max="120" step="1" :aria-invalid="!validExecutionSeconds() || !!execution().error" :aria-describedby="!validExecutionSeconds() ? 'execution-seconds-error' : execution().error ? 'execution-error-alert' : undefined" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><p :if="!validExecutionSeconds()" id="execution-seconds-error" role="alert" class="mt-2 text-red-200 text-xs">Enter whole seconds between 8 and 120.</p></div>
+      <button type="submit" :disabled="!executionReady() || execution().hasReservation || execution().unknownStart || !validExecutionSeconds()" class="justify-self-start px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40" data-execution-start>Start synthetic run</button>
     </form>
     <div :if="execution().unknownStart && !execution().execution" class="mt-3">
       <button type="button" @click="model.execution.clear()" :disabled="!executionReady()" class="px-4 py-2.5 min-h-11 text-amber-200 text-sm border border-amber-300 rounded focus-visible:outline-2 focus-visible:outline-amber-200 focus-visible:outline-offset-2 disabled:opacity-40" data-execution-reset>Acknowledge unknown history and reset execution form</button>
     </div>
     <p :if="!current()?.actions.canRegisterSource" class="mt-3 text-neutral-400 text-sm">A current source-registering role and coordinate credential are required to start, close or admit a run.</p>
-    <p :if="execution().error" role="alert" class="mt-4 break-words text-red-200 text-sm" data-execution-error>{{ execution().error }}</p>
+    <p :if="execution().error" id="execution-error-alert" role="alert" class="mt-4 break-words text-red-200 text-sm" data-execution-error>{{ execution().error }}</p>
     <p :if="execution().notice" role="status" class="mt-3 break-words text-neutral-300 text-sm">{{ execution().notice }}</p>
     <div :if="execution().execution" class="mt-5 min-w-0">
       <p class="break-all font-mono text-neutral-400 text-xs" data-execution-id>{{ execution().execution?.execution }}</p>
@@ -61,7 +91,11 @@ function startExecution() { void model.execution.start(executionScenario(), Numb
         <p :if="execution().sourceExists" class="mt-3 text-emerald-200 text-sm" data-execution-source-exists>This digest exists in the current source catalog. This does not establish which request inserted it. Open a source explicitly to inspect its imagery.</p>
         <button type="button" @click="model.execution.admit()" :disabled="!executionReady() || execution().execution?.phase !== 'completed' || execution().execution?.admission !== 'unsubmitted' || execution().unknownAdmission || execution().sourceExists" class="mt-4 px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40" data-execution-admit>Admit completed source</button>
       </div>
-      <button type="button" @click="model.execution.stop()" :disabled="!executionReady() || execution().execution?.phase === 'discarded' || execution().execution?.admission === 'submitting'" class="mt-5 px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40" data-execution-close>{{ executionLive() ? 'Stop synthetic run' : 'Discard temporary result' }}</button>
+      <button :if="!confirmClose()" ref="closeExecBtn" type="button" @click="requestClose()" :disabled="!executionReady() || execution().execution?.phase === 'discarded' || execution().execution?.admission === 'submitting'" class="mt-5 px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200 disabled:opacity-40" data-execution-close>{{ executionLive() ? 'Stop synthetic run' : 'Discard temporary result' }}</button>
+      <div :if="confirmClose()" class="flex flex-wrap gap-3 items-center mt-5">
+        <button ref="confirmCloseExecBtn" type="button" @click="confirmStop()" :disabled="!executionReady() || execution().execution?.phase === 'discarded' || execution().execution?.admission === 'submitting'" class="px-4 py-3 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-amber-200 disabled:opacity-40" data-execution-confirm-close>{{ executionLive() ? 'Confirm stop run' : 'Confirm discard result' }}</button>
+        <button type="button" @click="cancelClose()" class="px-3 py-3 text-sm underline focus-visible:outline-emerald-200">Cancel</button>
+      </div>
     </div>
     <button type="button" @click="model.execution.refresh()" :disabled="!executionReady()" class="mt-4 py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200 disabled:opacity-40">Read current execution status</button>
   </section>
