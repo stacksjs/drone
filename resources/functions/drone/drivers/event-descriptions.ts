@@ -11,7 +11,18 @@ export interface EventCatalog { path: string, checksum: number, events: Readonly
 /** One event in the vehicle's own words. `group` marks calibration steps and arming checks. */
 export interface DescribedEvent { name: string, group: string, message: string, description: string | null }
 
-export const eventCatalogLimits = Object.freeze({ packedBytes: 1024 * 1024, unpackedBytes: 16 * 1024 * 1024, events: 8192, arguments: 40, choices: 256, textCharacters: 2000 })
+export const eventCatalogLimits = Object.freeze({
+  packedBytes: 1024 * 1024,
+  unpackedBytes: 16 * 1024 * 1024,
+  events: 8192,
+  arguments: 40,
+  choices: 256,
+  textCharacters: 2000,
+  maxNameChars: 200,
+  maxTemplateChars: 4096,
+  maxChoiceChars: 500,
+  maxSeparatorChars: 16,
+})
 const eventFile = 4
 const sizes: Record<BaseType, number> = { uint8_t: 1, int8_t: 1, uint16_t: 2, int16_t: 2, uint32_t: 4, int32_t: 4, uint64_t: 8, int64_t: 8, float: 4 }
 const isBaseType = (value: unknown): value is BaseType => typeof value === 'string' && Object.hasOwn(sizes, value)
@@ -30,7 +41,7 @@ const integerBounds: Record<Exclude<BaseType, 'float'>, readonly [bigint, bigint
 export function parseEventCatalog(bytes: Uint8Array): Map<number, EventDefinition> {
   const bad = (what: string): never => { throw new Error(`Invalid event description: ${what}`) }
   const entries = (value: unknown, what: string) => value === undefined ? [] : isObject(value) ? Object.entries(value) : bad(what)
-  const text = (value: unknown, what: string) => typeof value === 'string' ? value : bad(what)
+  const text = (value: unknown, what: string, maxLength: number = eventCatalogLimits.maxTemplateChars) => typeof value === 'string' && value.length <= maxLength ? value : bad(what)
   const whole = (value: string, limit: bigint, what: string) => { const number = /^\d{1,20}$/.test(value) ? BigInt(value) : -1n; return number >= 0n && number <= limit ? number : bad(what) }
   const enumValue = (value: string, type: Exclude<BaseType, 'float'>, what: string) => {
     if (!/^-?\d{1,20}$/.test(value)) bad(what)
@@ -49,15 +60,15 @@ export function parseEventCatalog(bytes: Uint8Array): Map<number, EventDefinitio
     if (list.length > eventCatalogLimits.choices) bad(`choices ${name}`)
     choices.set(`${space}::${name}`, { type: enumType, choices: {
       bits: value.is_bitfield === true,
-      separator: value.separator === undefined ? '|' : text(value.separator, name),
-      entries: new Map(list.map(([number, entry]) => [enumValue(number, enumType, name), isObject(entry) ? text(entry.description, name) : bad(name)])),
+      separator: value.separator === undefined ? '|' : text(value.separator, name, eventCatalogLimits.maxSeparatorChars),
+      entries: new Map(list.map(([number, entry]) => [enumValue(number, enumType, name), isObject(entry) ? text(entry.description, name, eventCatalogLimits.maxChoiceChars) : bad(name)])),
     } })
   }
 
   const events = new Map<number, EventDefinition>()
   for (const { id, space, item } of components) for (const [group, content] of entries(item.event_groups, 'groups')) for (const [number, event] of entries(isObject(content) ? content.events : bad(group), group)) {
     if (!isObject(event)) return bad(group)
-    const name = text(event.name, group), key = id * 0x1000000 + Number(whole(number, 0xFFFFFFn, name)), list = event.arguments ?? []
+    const name = text(event.name, group, eventCatalogLimits.maxNameChars), key = id * 0x1000000 + Number(whole(number, 0xFFFFFFn, name)), list = event.arguments ?? []
     if (events.has(key) || events.size >= eventCatalogLimits.events) bad(events.has(key) ? `${name} is listed twice` : 'too many events')
     if (!Array.isArray(list) || list.length > eventCatalogLimits.arguments) return bad(name)
     const types = list.map((argument: unknown): EventArgument | null => {
@@ -125,8 +136,9 @@ const sanitizeDisplay = (text: string) => text
 
 function findBalancedClose(template: string, tag: string, from: number): number {
   const closeToken = `</${tag}>`
+  const limit = Math.min(template.length, from + eventCatalogLimits.maxTemplateChars)
   let depth = 1
-  for (let pos = from; pos < template.length;) {
+  for (let pos = from; pos < limit;) {
     if (template[pos] === '\\') { pos += 2; continue }
     if (template.startsWith(closeToken, pos)) {
       depth--

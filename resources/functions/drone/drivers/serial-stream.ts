@@ -226,7 +226,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
       else if (heartbeatSequence !== null && frame.id === 1) {
         const value = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength).getInt8(30)
         if (frame.sequence === batterySequence && framesSinceBattery < 255) { skipped.sameBatterySequence++; continue }
-        if (value < -1 || value > 100) { skipped.invalidBattery++; continue }
+        if (value < -1 || value > 100) { skipped.invalidBattery++; framesSinceHeartbeat++; continue }
         if (!session.receive(frame, readAt)) return close('protocol-fault')
         batterySequence = frame.sequence
         framesSinceBattery = 0
@@ -244,10 +244,12 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         const payload = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength)
         const bootMs = payload.getUint32(0, true)
         const advance = lastFix === null ? 1 : (bootMs - lastFix) >>> 0
-        if (advance === 0) { skipped.repeatedBootTime++; continue }
-        if (advance >= 0x80000000) { skipped.regressedOrAmbiguousBootTime++; continue }
+        if (advance === 0) { skipped.repeatedBootTime++; framesSinceHeartbeat++; framesSinceBattery++; continue }
+        if (advance >= 0x80000000) { skipped.regressedOrAmbiguousBootTime++; framesSinceHeartbeat++; framesSinceBattery++; continue }
         if (![4, 8, 12, 16, 20, 24].every(offset => Number.isFinite(payload.getFloat32(offset, true)))) {
           skipped.nonFinitePositionOrVelocity++
+          framesSinceHeartbeat++
+          framesSinceBattery++
           continue
         }
         if (!session.receive(frame, readAt)) return close('protocol-fault')
@@ -265,6 +267,10 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         framesSinceHeartbeat++
         framesSinceBattery++
       }
+    }
+    if (resyncedAt.has(frames.length) && heartbeatSequence !== null) {
+      framesSinceHeartbeat = Math.max(framesSinceHeartbeat, 255)
+      framesSinceBattery = Math.max(framesSinceBattery, 255)
     }
     const trailingSkipped = skippedAt.get(frames.length) ?? 0
     if (trailingSkipped > 0 && heartbeatSequence !== null) {

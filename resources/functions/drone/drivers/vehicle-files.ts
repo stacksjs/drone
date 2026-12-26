@@ -33,6 +33,7 @@ export function parseFileReply(frame: MavlinkFrame) {
   const v = messageView(frame), p = frame.payload, size = p[7]!
   if (size > vehicleFileLimits.dataBytes) throw new Error('File packet exceeds its data field')
   const code = p[6]!
+  if (code === refused && size < 1) throw new Error('Malformed empty file refusal packet')
   return {
     addressed: p[1] === 245 && p[2] === 191, sequence: v.getUint16(3, true), session: p[5]!, operation: p[8]!, offset: v.getUint32(11, true),
     accepted: code === acknowledged, refusal: code === refused ? p[15]! : null, data: p.subarray(15, 15 + size),
@@ -70,7 +71,7 @@ export interface FileCopyPoint { offset: number, sizeBytes: number, checksum: nu
 export async function downloadVehicleFile(protocol: Pick<AutopilotProtocol, 'readFile' | 'readFileChecksum'>, path: string, write: (bytes: Uint8Array, offset: number, next: FileCopyPoint) => void | Promise<void>, options: DriverOperationOptions & { from?: FileCopyPoint } = {}) {
   filePath(path)
   const { from, ...operation } = options, once = generated(path)
-  if (from && (once || ![from.offset, from.sizeBytes, from.checksum].every(n => Number.isInteger(n) && n >= 0) || from.offset > from.sizeBytes || from.checksum > 0xFFFFFFFF)) throw new RangeError('File copy must continue from a point this function reported')
+  if (from && (once || ![from.offset, from.sizeBytes, from.checksum].every(n => Number.isInteger(n) && n >= 0) || from.offset > from.sizeBytes || from.sizeBytes > vehicleFileLimits.fileBytes || from.checksum > 0xFFFFFFFF)) throw new RangeError('File copy must continue from a point this function reported')
   let offset = from?.offset ?? 0, sizeBytes = from?.sizeBytes ?? null, checksum = from?.checksum ?? 0
   while (sizeBytes === null || offset < sizeBytes) {
     const part = await protocol.readFile(path, offset, vehicleFileLimits.readBytes, operation)

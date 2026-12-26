@@ -35,7 +35,8 @@ export interface SigningStoreStatus {
   retiredKeys: number
   physicalCommands: false
 }
-interface KeyRow { generation: number, fingerprint: string, secret: Uint8Array, created_at: number, clock_floor: number }
+interface KeyMetaRow { generation: number, fingerprint: string, created_at: number, clock_floor: number }
+interface KeyRow extends KeyMetaRow { secret: Uint8Array }
 interface StoreClock { wallMs?: () => number, monotonicMs?: () => number }
 
 const iso = (ticks: number) => new Date(epochMs + ticks / 100).toISOString()
@@ -142,13 +143,14 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
   }
   let closed = false
   const active = () => db.query<KeyRow, []>('SELECT generation, fingerprint, secret, created_at, clock_floor FROM signing_key').get()
+  const activeMeta = () => db.query<KeyMetaRow, []>('SELECT generation, fingerprint, created_at, clock_floor FROM signing_key').get()
   const latestGeneration = () => db.query<{ value: number }, []>('SELECT max(value) AS value FROM (SELECT max(generation) AS value FROM signing_key UNION ALL SELECT max(generation) FROM retired_key)').get()!.value
   function idle() {
     if (closed) throw new Error('The signing store is closed')
     if (links.size) throw new Error('Close every signed session before changing its key')
   }
   function retireActive(at: number) {
-    const key = active()
+    const key = activeMeta()
     if (!key) return
     db.query('INSERT INTO retired_key VALUES (?, ?, ?)').run(key.fingerprint, key.generation, at)
     // The key is erased with its timestamps. They mean nothing for another key.
@@ -158,7 +160,7 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
   return {
     status(): SigningStoreStatus {
       if (closed) throw new Error('The signing store is closed')
-      const key = active()
+      const key = activeMeta()
       return {
         schema: 'drone-signing-store-v1', generation: latestGeneration(), fingerprint: key?.fingerprint ?? null,
         createdAt: key ? iso(key.created_at) : null, clockFloor: key ? iso(key.clock_floor) : null,
@@ -173,7 +175,7 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
       idle()
       const secret = admitKey(key), at = wallTicks(wallMs)
       try {
-        if (active()?.fingerprint === signingFingerprint(secret)) throw new Error('Rotation requires a different key')
+        if (activeMeta()?.fingerprint === signingFingerprint(secret)) throw new Error('Rotation requires a different key')
         db.transaction(() => {
           const generation = latestGeneration() + 1
           retireActive(at)
@@ -187,7 +189,7 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
     /** Erases the key. Signed sessions stay unavailable until a rotation. */
     retire() {
       idle()
-      if (!active()) throw new Error('No active signing key')
+      if (!activeMeta()) throw new Error('No active signing key')
       db.transaction(() => retireActive(wallTicks(wallMs))).immediate()
       floors.clear()
       lastIncoming.clear()
@@ -252,12 +254,15 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
         timestamp() {
           if (ended || closed) throw new Error('The signing session is closed')
           const nextWall = wallTicks(wallMs), nextMonotonic = monotonicMs()
+          if (!Number.isFinite(nextMonotonic)) throw new Error('The monotonic clock is invalid during a signed session')
           const elapsed = (nextMonotonic - monotonic) * 100
           const expectedWall = anchorWall + Math.floor((nextMonotonic - anchorMonotonic) * 100)
           // A large forward or backward step (>60 s from monotonic elapsed time) ends the session,
           // while routine sub-minute NTP slews remain monotonic without faulting a live link.
-          if (!(elapsed >= 0) || Math.abs(nextWall - expectedWall) > maximumStepTicks) throw new Error('The wall clock stepped during a signed session')
-          wall = Math.max(wall, expectedWall, nextWall)
+          if (!(elapsed >= 0) || !Number.isSafeInteger(expectedWall) || Math.abs(nextWall - expectedWall) > maximumStepTicks) throw new Error('The wall clock stepped during a signed session')
+          const next = Math.max(wall, expectedWall, nextWall)
+          if (!Number.isSafeInteger(next) || next > maximumTicks) throw new Error('The signing timestamp range is exhausted')
+          wall = next
           monotonic = nextMonotonic
           return BigInt(wall)
         },

@@ -116,7 +116,11 @@ export function createMavlinkSigning(options: MavlinkSigningOptions): MavlinkSig
       catch { return false }
     },
     get fault() { return faultMessage },
-    close() { key.fill(0) },
+    close() {
+      failed = true
+      faultMessage ??= 'Signing session closed'
+      key.fill(0)
+    },
     latest: () => latest(clock(), outgoing, latestIncoming()),
   }
 }

@@ -86,7 +86,8 @@ export function parameterValueProblem(description: ParameterDescription, value: 
   if (maximum !== null && stored > same(maximum)) return `${id} cannot be above ${maximum}${unit}`
   if (bits.length) {
     const known = bits.reduce((mask, bit) => mask | (1n << BigInt(bit.index)), 0n)
-    if (stored < 0 || (BigInt(stored) & ~known) !== 0n) return `${id} sets a switch the vehicle does not describe`
+    const raw = BigInt.asUintN(bitWidths[type], BigInt(stored))
+    if ((raw & ~known) !== 0n) return `${id} sets a switch the vehicle does not describe`
   }
   else if (values.length && minimum === null && maximum === null && !values.some(choice => same(choice.value) === stored)) return `${id} has no option ${value}`
   return null
