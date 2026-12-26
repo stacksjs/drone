@@ -15,8 +15,8 @@ export function allocateVtolLift(wrench: Wrench) {
   // roll/pitch attitude authority instead of collapsing all differential torque to zero.
   if (rpPeak > 1e-12) {
     const headroom = Math.min(model.maxRotorThrustN / 2, rpPeak)
-    if (t <= 0) t = headroom
-    else if (t >= model.maxRotorThrustN) t = model.maxRotorThrustN - headroom
+    if (t < headroom) t = headroom
+    else if (t > model.maxRotorThrustN - headroom) t = model.maxRotorThrustN - headroom
   }
   function addWithinBounds(base: number[], differential: number[]) {
     let scale = 1

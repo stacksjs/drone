@@ -113,7 +113,7 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
   function captured<T>(work: () => T): T { return owned(() => structuredClone(work())) }
   function stepHost(nowMs: number) {
     const faults = captured(() => runtimeFaults(scenario, nowMs, 'host')), boardState = board.tick(nowMs)
-    if (nowMs > 600) truth = captured(() => stepPlant(boardState.actuators, 0.004, { windMps: faults.windMps ?? [0, 0, 0], currentMps: faults.currentMps ?? [0, 0, 0] }))
+    if (nowMs > 600) truth = owned(() => clonePlantState(stepPlant(boardState.actuators, 0.004, { windMps: faults.windMps ?? [0, 0, 0], currentMps: faults.currentMps ?? [0, 0, 0] })))
     if (faults.hostLost) hostLostAt ??= nowMs
     if (nowMs >= 600 && observeIndependent) owned(() => observeIndependent(clonePlantState(truth), nowMs, [...boardState.actuators], hostLostAt === null))
     if (hostLostAt !== null) {

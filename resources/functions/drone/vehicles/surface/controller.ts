@@ -1,8 +1,9 @@
-import type { VehicleController, VehicleControllerContext, VehicleControlOutput, VehicleMeasurement } from '../types'
+import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { wrapAngleRad } from '../../internal/math'
 import { qualifySurfaceMeasurement } from './sensors'
 import { createVehicleControllerClock } from '../clock'
 import { vehicleReference } from '../measurements'
+import { createVehicleReplayGuard } from '../replay'
 import { surfaceHull, surfaceHullMotion } from './plant'
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
 /**
@@ -12,7 +13,8 @@ const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
  */
 export const surfaceControlEnvelope = Object.freeze({ maxRollRad: 0.35, maxPitchRad: 0.3, minUnderKeelM: 0.4 })
 export function createSurfaceController(): VehicleController {
-  let reference: string | null = null, sequence = 0, lastMeasurement: VehicleMeasurement | null = null, signature: string | null = null, capture = -Infinity, latched = ''
+  const replay = createVehicleReplayGuard('surface-sensor-replay')
+  let latched = ''
   const clock = createVehicleControllerClock(60)
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'surface', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
   return { step(c) {
@@ -28,18 +30,8 @@ export function createSurfaceController(): VehicleController {
       const fresh = (at: number | null | undefined, max: number) => at !== null && at !== undefined && Number.isFinite(at) && at <= c.nowMs && c.nowMs - at <= max
       if (e.nowMs !== c.nowMs || !fresh(a.capturedAtMs, 60) || !fresh(p.capturedAtMs, 200) || !fresh(p.predictedToMs, 40) || p.positionM.length !== 3 || p.velocityMps.length !== 3 || [...p.positionM, ...p.velocityMps, ...a.eulerRad].some(v => !Number.isFinite(v))) throw new Error('surface-estimate-epoch')
       const m = qualifySurfaceMeasurement(c.measurement, c.nowMs, estimateReference)
-      if (reference !== null && reference !== estimateReference) throw new Error('surface-estimate-reference-changed')
-      if (reference !== null) {
-        if (m.sequence < sequence) throw new Error('surface-sensor-replay')
-        if (m.sequence === sequence) {
-          signature ??= JSON.stringify(lastMeasurement)
-          if (JSON.stringify(m) !== signature) throw new Error('surface-sensor-replay')
-        }
-        else if (m.capturedAtMs <= capture) throw new Error('surface-sensor-replay')
-      }
-      if (m.sequence !== sequence || reference === null) {
-        reference = m.reference; sequence = m.sequence; lastMeasurement = m; signature = null; capture = m.capturedAtMs
-      }
+      if (replay.reference !== null && replay.reference !== estimateReference) throw new Error('surface-estimate-reference-changed')
+      replay.check(m)
       const speed = Math.hypot(p.velocityMps[0]!, p.velocityMps[1]!), sensedSpeed = Number(m.values.speedMps)
       const clearance = Number(m.values.closestRangeM) - surfaceHull.hullRadiusM - 3 * Number(m.values.rangeSigmaM)
       // Conservative stop envelope, modeled acceleration guarantee 0.5 m/s², receipt + command reaction.
@@ -47,8 +39,12 @@ export function createSurfaceController(): VehicleController {
       if (!m.values.onSurface || Math.abs(p.positionM[2]!) > 0.3 || speed > 2 || Math.abs(p.positionM[0]!) > 50 || Math.abs(p.positionM[1]!) > 50) throw new Error('surface-operating-envelope')
       const roll = a.eulerRad[0], pitch = a.eulerRad[1]
       if (Math.abs(roll) > surfaceControlEnvelope.maxRollRad || Math.abs(pitch) > surfaceControlEnvelope.maxPitchRad) throw new Error('surface-attitude-envelope')
-      // Slant range projected by estimated tilt, less the keel that sits below the transducer.
-      const underKeel = Number(m.values.travelTimeS) * Number(m.values.soundSpeedMps) / 2 * Math.cos(roll) * Math.cos(pitch) - (surfaceHullMotion.keelDraftM - Number(m.values.draftM))
+      // Slant range projected by capture-time attitude when matched, else current tilt, less keel draft.
+      const pose = c.measurementPose
+      const beamVertical = pose && pose.reference === m.reference && pose.capturedAtMs === m.capturedAtMs && Array.isArray(pose.quaternionWxyz) && pose.quaternionWxyz.length === 4 && pose.quaternionWxyz.every(Number.isFinite)
+        ? 1 - 2 * (pose.quaternionWxyz[1]! * pose.quaternionWxyz[1]! + pose.quaternionWxyz[2]! * pose.quaternionWxyz[2]!)
+        : Math.cos(roll) * Math.cos(pitch)
+      const underKeel = Number(m.values.travelTimeS) * Number(m.values.soundSpeedMps) / 2 * Math.max(0, beamVertical) - (surfaceHullMotion.keelDraftM - Number(m.values.draftM))
       if (underKeel < surfaceControlEnvelope.minUnderKeelM) throw new Error('surface-under-keel-clearance')
       const dn = c.mission.targetM[0] - p.positionM[0]!, de = c.mission.targetM[1] - p.positionM[1]!, distance = Math.hypot(dn, de)
       const desiredSpeed = Math.min(0.7, distance * 0.8)

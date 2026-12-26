@@ -1,6 +1,7 @@
 import type { SensorVector } from '../../sensors/types'
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { vehicleReference } from '../measurements'
+import { createVehicleReplayGuard } from '../replay'
 import { bladeElementRotor, collectiveForThrust, empiricalInducedRatio, empiricalInflowMaximumAdvance, helicopterModel } from './plant'
 import type { RotorInflowModel } from './plant'
 import { qualifyHelicopterMeasurement } from './sensors'
@@ -108,7 +109,8 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
   const autorotationEnabled = options.powerLossResponse === 'autorotation-v1'
   const servos = options.swashplate ? createSwashplateServos(options.swashplate) : null
   let autorotating = false, flaring = false, lowTorqueSinceMs: number | null = null, autoCollective: number = k.flatPitchRad
-  let reference: string | null = null, sequence = 0, lastMeasurement: unknown = null, signature: string | null = null, capture = -Infinity, latched = ''
+  const replay = createVehicleReplayGuard('helicopter-sensor-replay')
+  let latched = ''
   const clock = createVehicleControllerClock(60)
   let spoolTarget = 0, governor = 0, throttle = 0, airborne = false, heading: number | null = null
   const approach = { key: '', downM: 0 }
@@ -179,18 +181,8 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
       if (!rate || rate.evidence !== 'modeled-qualified-imu' || rate.reference !== estimateReference || !fresh(rate.capturedAtMs, 40) || !Array.isArray(rate.angularRateRadS) || rate.angularRateRadS.length !== 3 || !rate.angularRateRadS.every(Number.isFinite)) throw new Error('helicopter-rate-unavailable')
       if (!Array.isArray(c.mission.targetM) || c.mission.targetM.length !== 3 || !c.mission.targetM.every(Number.isFinite)) throw new Error('helicopter-target-invalid')
       const measurement = qualifyHelicopterMeasurement(c.measurement, c.nowMs, estimateReference)
-      if (reference !== null && reference !== estimateReference) throw new Error('helicopter-estimate-reference-changed')
-      if (reference !== null) {
-        if (measurement.sequence < sequence) throw new Error('helicopter-sensor-replay')
-        if (measurement.sequence === sequence) {
-          signature ??= JSON.stringify(lastMeasurement)
-          if (JSON.stringify(measurement) !== signature) throw new Error('helicopter-sensor-replay')
-        }
-        else if (measurement.capturedAtMs <= capture) throw new Error('helicopter-sensor-replay')
-      }
-      if (measurement.sequence !== sequence || reference === null) {
-        reference = measurement.reference; sequence = measurement.sequence; lastMeasurement = measurement; signature = null; capture = measurement.capturedAtMs
-      }
+      if (replay.reference !== null && replay.reference !== estimateReference) throw new Error('helicopter-estimate-reference-changed')
+      replay.check(measurement)
       const omega = Number(measurement.values.rotorSpeedRadS), grounded = measurement.values.onSurface === true
       const [pn, pe, pd] = p.positionM as SensorVector, [vn, ve, vd] = p.velocityMps as SensorVector, [roll, pitch, yaw] = a.eulerRad
       const [wx, wy, wz] = rate.angularRateRadS

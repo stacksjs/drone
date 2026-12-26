@@ -134,6 +134,11 @@ export function createCargoDeliveryCoordinator(input: unknown, mechanism: Modele
       lastPollMs = nowMs
       if (!pending || closed) return null
       const c = observed, m = c?.measurement, pose = c?.measurementPose
+      if (!refused && nowMs >= pending.expiresAtMs) {
+        refused = 'receipt-not-confirmed'
+        delivery.reason ??= refused
+        delivery.outcome = releaseAttempted ? 'uncertain' : 'not-released'
+      }
       // Emit an already-decided rejection or uncertain terminal ACK without deadlocking on an unqualified observation.
       // A carrier without authority reports nothing.
       if (refused && c?.enabled && c.nowMs === nowMs) {

@@ -1,16 +1,19 @@
 import type { SensorVector } from '../../sensors/types'
-import type { VehicleController, VehicleControllerContext, VehicleControlOutput, VehicleMeasurement } from '../types'
+import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { rotateNedToBody } from '../../controls/physics'
+import { multiplyQuaternion } from '../../estimation/frames'
 import { allocateSubseaWrench } from './allocation'
 import { createVehicleControllerClock } from '../clock'
 import { vehicleReference } from '../measurements'
+import { createVehicleReplayGuard } from '../replay'
 import { subseaModel } from './plant'
 import { qualifySubseaMeasurement } from './sensors'
 import { pressureDepthM } from './navigation'
 
 function vector(v: unknown): v is SensorVector { return Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) }
 export function createSubseaController(): VehicleController {
-  let reference: string | null = null, sequence = 0, lastMeasurement: VehicleMeasurement | null = null, signature: string | null = null, capture = -Infinity, latched = ''
+  const replay = createVehicleReplayGuard('subsea-sensor-replay')
+  let latched = ''
   const clock = createVehicleControllerClock(40)
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'subsea', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
   return { step(c) {
@@ -41,18 +44,8 @@ export function createSubseaController(): VehicleController {
       const estimateReference = vehicleReference(e)
       const m = qualifySubseaMeasurement(c.measurement, c.nowMs, estimateReference)
       if (!m) throw new Error('subsea-sensor-invalid')
-      if (reference !== null && reference !== estimateReference) throw new Error('subsea-reference-changed')
-      if (reference !== null) {
-        if (m.sequence < sequence) throw new Error('subsea-sensor-replay')
-        if (m.sequence === sequence) {
-          signature ??= JSON.stringify(lastMeasurement)
-          if (JSON.stringify(m) !== signature) throw new Error('subsea-sensor-replay')
-        }
-        else if (m.capturedAtMs <= capture) throw new Error('subsea-sensor-replay')
-      }
-      if (m.sequence !== sequence || reference === null) {
-        reference = m.reference; sequence = m.sequence; lastMeasurement = m; signature = null; capture = m.capturedAtMs
-      }
+      if (replay.reference !== null && replay.reference !== estimateReference) throw new Error('subsea-reference-changed')
+      replay.check(m)
       const sensedDepth = pressureDepthM(Number(m.values.pressurePa), Number(m.values.surfacePressurePa), Number(m.values.waterDensityKgM3))
       if (m.values.leak || Number(m.values.tetherTensionN) >= 40 || !m.values.linkConnected || m.values.emergency) throw new Error('subsea-leak-tether-or-emergency')
       // The 0.1 m surface uncertainty band matches pressure qualification, not a deeper operating limit.
@@ -67,8 +60,14 @@ export function createSubseaController(): VehicleController {
       const forceNed = desiredVelocity.map((n, i) => (subseaModel.massKg + subseaModel.addedMassKg) * 2.2 * (n - p.velocityMps[i]!) + (i === 2 ? subseaModel.excessBuoyancyN : 0)) as SensorVector
       const rates = m.values.angularRateBodyRadS
       if (!vector(rates)) throw new Error('subsea-body-rate-invalid')
-      const sign = a.quaternionWxyz[0] < 0 ? -1 : 1
-      const torqueNm = rates.map((n, i) => -12 * sign * a.quaternionWxyz[i + 1]! - 3 * n) as SensorVector
+      const targetYaw = c.targetYawRad ?? 0
+      if (!Number.isFinite(targetYaw)) throw new Error('subsea-target-invalid')
+      const q = a.quaternionWxyz
+      const qConj: [number, number, number, number] = [q[0], -q[1], -q[2], -q[3]]
+      const qDes: [number, number, number, number] = [Math.cos(targetYaw / 2), 0, 0, Math.sin(targetYaw / 2)]
+      const qErr = multiplyQuaternion(qConj, qDes)
+      const sign = qErr[0] < 0 ? -1 : 1
+      const torqueNm = rates.map((n, i) => 12 * sign * qErr[i + 1]! - 3 * n) as SensorVector
       const allocation = allocateSubseaWrench({ forceN: rotateNedToBody(a.quaternionWxyz, forceNed), torqueNm })
       return result(c, allocation.thrustersN, c.mission.state === 'paused' ? 'subsea-paused-depth-hold' : 'subsea-six-axis-track', false)
     }

@@ -239,7 +239,34 @@ export function planSiteCoverage(options: SiteCoverageOptions) {
     position = to
     remaining.delete(best)
   }
-  const workableAreaM2 = Math.max(0, polygonAreaM2(boundaryM) - keepOuts.reduce((sum, zone) => sum + polygonAreaM2(zone), 0))
+  const workableAreaM2 = keepOuts.length === 0 ? polygonAreaM2(boundaryM) : (() => {
+    const allPolygons = [boundaryM, ...keepOuts]
+    const allEdges = allPolygons.flatMap(edges)
+    const xs: number[] = []
+    for (const poly of allPolygons) for (const pt of poly) xs.push(pt[0])
+    for (let i = 0; i < allEdges.length; i++) {
+      const [a, b] = allEdges[i]!, d1 = sub(b, a)
+      for (let j = i + 1; j < allEdges.length; j++) {
+        const [c, d] = allEdges[j]!, d2 = sub(d, c), denom = cross(d1, d2)
+        if (Math.abs(denom) <= 1e-12) continue
+        const ca = sub(c, a), t = cross(ca, d2) / denom, u = cross(ca, d1) / denom
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) xs.push(a[0] + t * d1[0])
+      }
+    }
+    xs.sort((a, b) => a - b)
+    let area = 0
+    for (let i = 0; i + 1 < xs.length; i++) {
+      const dx = xs[i + 1]! - xs[i]!
+      if (dx <= 1e-9) continue
+      const xm = (xs[i]! + xs[i + 1]!) / 2
+      const covered = subtract(
+        insideIntervals([xm, 0], [0, 1], boundaryM),
+        keepOuts.flatMap(zone => insideIntervals([xm, 0], [0, 1], zone)),
+      )
+      for (const [y0, y1] of covered) area += dx * (y1 - y0)
+    }
+    return Math.max(0, area)
+  })()
   return {
     laneHeadingRad: heading,
     headlandM: headland,

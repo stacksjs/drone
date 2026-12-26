@@ -139,6 +139,9 @@ export function createNavigator(input: { fenceRadiusM: number, minDownM: number,
         const planned = planNavigationPath({ map, startM: o.positionM, goalM: goal, marginM: planMarginM, startMarginM: envelope.clearanceM, ...options })
         if (!planned) return blocked('navigation-no-observed-route')
         route = planned.slice(1); plannedAt = o.nowMs; previousGoal = [...goal]; replans++
+        if (command && (!observed(command) || !navigationSegmentClear(o.positionM, command, map, envelope.clearanceM))) {
+          command = [...o.positionM]
+        }
         if (terrain && intent.mode !== 'land') {
           const followed = followTerrain([o.positionM, ...route], intent.clearanceM)
           if (followed === 'unmapped') return blocked('navigation-terrain-unmapped')
@@ -155,6 +158,7 @@ export function createNavigator(input: { fenceRadiusM: number, minDownM: number,
       const scale = distance === 0 ? 1 : Math.min(1, navigationPolicy.speedMps * dt / 1000 / distance)
       const next = waypoint.map((n, i) => command![i]! + (n - command![i]!) * scale) as SensorVector
       if (!observed(next)) return blocked('navigation-observed-coverage')
+      if (Math.hypot(next[0], next[1]) + envelope.clearanceM > options.fenceRadiusM || next[2] < options.minDownM || next[2] > 0) return blocked('navigation-braking-envelope')
       if (!navigationSegmentClear(o.positionM, next, map, envelope.clearanceM)) return blocked('navigation-command-segment')
       command = next
       return { state: 'navigating', reason: intent.mode === 'land' ? 'selected-range-landing-site' : 'observed-braking-constrained-route', targetM: [...command], route: route.map(p => [...p]), marginM: envelope.clearanceM, perceptionAgeMs: ageMs, mode: intent.mode, replans, physicalFlightEnabled: false }

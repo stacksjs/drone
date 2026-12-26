@@ -382,7 +382,8 @@ export function createChargeDomain(profile: ChargeProfile) {
     },
     request(v: Readonly<ChargeApproval>, atMs: number, hostAvailable: boolean, flightQueued: boolean) {
       if (episodes.some(e => e.id === v.id)) return { state: 'refused' as const, reason: 'charge-approval-consumed' }
-      if (episodes.length >= 2) return { state: 'refused' as const, reason: 'charge-capacity' }
+      const attemptedCount = episodes.filter(e => e.state !== 'refused').length
+      if (attemptedCount >= 2 || episodes.length >= 16) return { state: 'refused' as const, reason: 'charge-capacity' }
       const item: Episode = { id: v.id, occurrenceId: v.occurrenceId, issuedAtMs: v.issuedAtMs, decision: v.decision, requestedAtMs: atMs, state: 'refused', reason: '', attemptedAtMs: null, startedAtMs: null, verifiedAtMs: null, isolatedAtMs: null, scope: null, loadBaselineWh: host?.usedWh ?? 0, creditWh: 0 }
       episodes.push(item)
       const qualification = ready(atMs)
@@ -412,7 +413,10 @@ export function createChargeDomain(profile: ChargeProfile) {
       else if (phase === 'pending' || phase === 'verified') beginOff(active?.verifiedAtMs === null ? 'charge-stopped-unverified' : 'charge-stop-requested', active?.verifiedAtMs === null)
     },
     launchEligibility: ready,
-    remainingWh(usedWh: number) { return Math.max(0, Math.min(20, 20 - usedWh + totalCreditWh)) },
+    remainingWh(usedWh: number) {
+      if (!Number.isFinite(usedWh) || usedWh < 0) throw new RangeError('Invalid consumed energy')
+      return Math.max(0, Math.min(chargeModel.capacityWh, chargeModel.capacityWh - usedWh + totalCreditWh))
+    },
     snapshot(hostAvailable: boolean) {
       return structuredClone({ phase, reason, latch, binding, output: output.snapshot(), plant: plant.snapshot(), independent: { offObservedAtMs }, source: { nowMs: now, sequence: sourceSequence, queued: queue.length, latest }, host: { observedAtMs: host?.nowMs ?? null, latest: hostPacket, updates: hostUpdates, acceptedFrames, revokes, rows, transitions, electricalIsolation, isolatedAtMs, offRequestedAtMs, offObservedAtMs: hostOffObservedAtMs, isolationDeadlineMs, baseline, lastQualified: previousQualified, lowerWh, upperWh, verifiedCreditWh: totalCreditWh }, episodes, currentEligibility: hostAvailable && ready(now) === '' })
     },

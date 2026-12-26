@@ -76,7 +76,8 @@ export function siteCoverageMissions(coverage: SiteCoverage, options: SiteMissio
   const move = { acceptanceM: 0.22, maxArrivalSpeedMps: 0.08, settleMs: 300 }
   const fixedMs = 20 + 1000 + 1000 + 3000
   const returnDistM = Math.hypot(...waypoints.at(-1)!.pointM)
-  const returnParts = timeout(returnDistM) <= 60000 ? 1 : Math.max(1, Math.ceil(returnDistM / maxLegM - 1e-9))
+  const maxReturnLegM = Math.max(0.5, (60000 - siteMissionDefaults.turnAllowanceMs) / 1000 * speed * 0.999)
+  const returnParts = timeout(returnDistM) <= 60000 ? 1 : Math.max(1, Math.ceil(returnDistM / maxReturnLegM))
   const returnLegTimeoutMs = timeout(returnDistM / returnParts)
   const homeMs = returnParts * returnLegTimeoutMs
   if (fixedMs + homeMs > vehicleMissionLimits.maximumMs) throw new RangeError('The return from the last site waypoint alone exceeds the mission time limit')
@@ -85,7 +86,10 @@ export function siteCoverageMissions(coverage: SiteCoverage, options: SiteMissio
   // The final mission is filled backwards from the end with its return budgeted; the rest is packed forwards.
   let split = waypoints.length
   while (split > 0 && fits(waypoints.slice(split - 1), true)) split--
-  if (split === waypoints.length) throw new RangeError('The last site leg and the return exceed the mission time limit; lower maxLegM')
+  if (split === waypoints.length) {
+    const taskOverflow = 4 + returnParts + 1 > siteMissionDefaults.tasks
+    throw new RangeError(taskOverflow ? 'The return exceeds the mission task limit; increase planningSpeedMps or reduce distance from origin' : 'The last site leg and the return exceed the mission time limit; lower maxLegM')
+  }
   const chunks: SiteWaypoint[][] = []
   let index = 0
   while (index < split) {

@@ -46,11 +46,11 @@ export function createSubseaNavigation(): VehicleNavigation {
         while (history.length > 140 || history.length > 1 && nowMs - history[0]!.at > 500) history.shift()
       }
       const checked = qualifySubseaMeasurement(measurement, nowMs, ref)
+      const encoded = checked ? JSON.stringify(checked) : ''
       // Pressure is independent of bottom lock, but never independent of packet identity or clock scope.
       if (pressureLast && (!validTime || ref !== pressureLast.reference)) pressureContextLost = true
       pressureHealthy = false
       if (checked && validTime && !pressureContextLost) {
-        const encoded = JSON.stringify(checked)
         const replay = pressureLast && (checked.sequence < pressureLast.sequence || checked.sequence === pressureLast.sequence && encoded !== pressureSignature || checked.sequence > pressureLast.sequence && checked.capturedAtMs <= pressureLast.capturedAtMs)
         if (!replay) {
           pressure = { depth: pressureDepthM(Number(checked.values.pressurePa), Number(checked.values.surfacePressurePa), Number(checked.values.waterDensityKgM3)), at: checked.capturedAtMs }
@@ -60,7 +60,6 @@ export function createSubseaNavigation(): VehicleNavigation {
       if (started && measurement !== null && !checked) fault ||= 'subsea-sensor-unqualified'
       if (started && last && nowMs - last.capturedAtMs + 1 > 120) fault ||= 'subsea-sensor-stale'
       if (checked && !fault && validAttitude) {
-        const encoded = JSON.stringify(checked)
         if (last && (checked.sequence < last.sequence || checked.sequence === last.sequence && encoded !== signature || checked.sequence > last.sequence && checked.capturedAtMs <= last.capturedAtMs)) fault = 'subsea-sensor-replay'
         else if (!last || checked.sequence !== last.sequence) {
           const q = attitudeAt(checked.capturedAtMs)
