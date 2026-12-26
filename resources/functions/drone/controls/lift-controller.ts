@@ -229,12 +229,18 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
             return clampControl(command, limit) * outputScale[i]!
           }) as SensorVector
         : rates.map((n, i) => ratePid[i]!.step(n - input.angularRateRadS[i]!, input.angularRateRadS[i]!, dt) * outputScale[i]!) as SensorVector
+      if (observer && observedRate !== null && input.rateCapturedAtMs < observedAtMs) {
+        return inhibit('rate-clock-regressed')
+      }
       if (observer && observedRate && input.rateCapturedAtMs > observedAtMs) {
         const interval = (input.rateCapturedAtMs - observedAtMs) / 1000, gain = interval / (interval + 1 / (2 * Math.PI * observer.cutoffHz))
         const acting = torqueAt((input.rateCapturedAtMs + observedAtMs) / 2)
         disturbance = disturbance.map((d, i) => d + gain * (observer.inertiaKgM2[i]! * (input.angularRateRadS[i]! - observedRate![i]!) / interval - acting[i]! - d)) as SensorVector
       }
-      if (observer) { observedRate = [...input.angularRateRadS] as SensorVector; observedAtMs = input.rateCapturedAtMs }
+      if (observer && (observedRate === null || input.rateCapturedAtMs > observedAtMs)) {
+        observedRate = [...input.angularRateRadS] as SensorVector
+        observedAtMs = input.rateCapturedAtMs
+      }
       if (feedback.some(n => !Number.isFinite(n))) return inhibit('invalid-state-feedback')
       // The geometric variant cancels the gyroscopic moment of the measured body rate.
       if (attitudeControl === 'geometric-so3-v1') {
@@ -273,9 +279,10 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
         const achieved = [acceleration[0] * ratio, acceleration[1] * ratio, model.gravityMps2 - vertical * ratio]
         for (let i = 0; i < 3; i++) {
           const residual = achieved[i]! - acceleration[i]!, integral = velocityPid[i]!.state().integral
-          const step = liftControlGains.velocity.trackingGain * residual * dt
+          const trackingGain = i === 2 ? liftControlGains.verticalVelocity.trackingGain : liftControlGains.velocity.trackingGain
+          const step = trackingGain * residual * dt
           if (step * integral >= 0 || Math.abs(residual) < 1e-12) continue
-          velocityPid[i]!.track(Math.sign(residual) * Math.min(Math.abs(step), Math.abs(integral)) / (liftControlGains.velocity.trackingGain * dt), dt)
+          velocityPid[i]!.track(Math.sign(residual) * Math.min(Math.abs(step), Math.abs(integral)) / (trackingGain * dt), dt)
         }
       }
       previous = allocation.motorsN

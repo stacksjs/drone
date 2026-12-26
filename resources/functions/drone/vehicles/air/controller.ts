@@ -23,9 +23,8 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
   const energyControl = options.energyControl ?? 'bounded-energy-v1'
   if (!(airEnergyControls as readonly string[]).includes(energyControl)) throw new TypeError('Unknown fixed-wing energy control')
   const tecs = energyControl === 'tecs-v1' ? createTecs() : null
-  const soaring = options.soaring ?? null, centring = soaring ? createThermalCentring(soaring) : null
+  const soaring = options.soaring ? { ...options.soaring } : null, centring = soaring ? createThermalCentring(soaring) : null
   let lastThrottle = 0, lastSpeed: number | null = null, speedRate = 0, lift = 0, pausedAtMs: number | null = null
-  let lastControlMs: number | null = null
   const clock = createVehicleControllerClock(60)
   let lastSequence = -1, lastCaptured = -Infinity, signature = '', reference: string | null = null, fault = ''
   let hasFlown = false, lastTask = '', landingContact = false
@@ -45,12 +44,12 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
   }
   return {
     step(c) {
-      if (!clock.step(c.nowMs, c.enabled).ok) fault ||= 'air-control-clock-gap'
+      const tick = clock.step(c.nowMs, c.enabled)
+      if (!tick.ok) fault ||= 'air-control-clock-gap'
       if (!c.enabled) {
         tecs?.reset()
         centring?.reset()
         pausedAtMs = null
-        lastControlMs = null
         lastSpeed = null
         speedRate = 0
         lift = 0
@@ -120,7 +119,7 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
       let thermal: { centreM: [number, number] } | null = null
       if (soaring && centring) {
         // Air mass lift from total energy, less the propeller's work, plus the polar sink.
-        const dtS = lastControlMs === null ? 0.02 : clamp((c.nowMs - lastControlMs) / 1000, 0.001, 0.06)
+        const dtS = clamp(tick.dtS, 0.001, 0.06)
         if (lastSpeed !== null) speedRate += (dtS / (soaring.speedRateTauS + dtS)) * ((speed - lastSpeed) / dtS - speedRate)
         lastSpeed = speed
         const energyRate = -velocity[2]! + speed * speedRate / airModel.gravityMps2 - lastThrottle * airModel.maxThrustN * speed / (airModel.massKg * airModel.gravityMps2)
@@ -162,7 +161,7 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
         pitchTarget = clamp(trimAlpha - airSinkPolarMps(Math.max(airModel.minimumMps, speed), bankTarget) / Math.max(8, speed) + (speed - targetSpeed) * 0.04, -0.14, 0.22)
       }
       else if (tecs && !contact) {
-        const dtS = lastControlMs === null ? 0.02 : clamp((c.nowMs - lastControlMs) / 1000, 0.001, 0.06)
+        const dtS = clamp(tick.dtS, 0.001, 0.06)
         const energy = tecs.step({ dtS, heightM: -position[2]!, climbRateMps: -velocity[2]!, airspeedMps: speed, climbDemandMps: climbTarget, airspeedDemandMps: targetSpeed, minimumAirspeedMps: airModel.minimumMps, gravityMps2: airModel.gravityMps2, trimPitchRad: trimAlpha })
         throttle = energy.throttle; pitchTarget = energy.pitchRad
       }
@@ -173,7 +172,6 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
         throttle = contact ? 1 : clamp(0.25 + energyError * 0.012, 0, 1)
         if (!contact) pitchTarget -= clamp((targetSpeed - speed) * 0.025, 0, 0.08)
       }
-      lastControlMs = c.nowMs
       lastThrottle = throttle
       const pressureArea = Math.max(1, 0.5 * airModel.densityKgM3 * speed ** 2 * airModel.areaM2)
       // A steady banked turn needs a constant nose-up body pitch rate, q = yaw rate * sin(roll) * cos(pitch).

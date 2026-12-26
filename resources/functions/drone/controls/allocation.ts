@@ -57,7 +57,7 @@ export function allocateQuadXPriority(wrench: Wrench, previous: Motors, dtS: num
     const clipped = allocateQuadX(wrench, previous, dtS)
     return { ...clipped, rollPitchScale: Number.NaN, yawScale: Number.NaN, collectiveShiftN: Number.NaN, clipped: true }
   }
-  const a = Math.max(0, Math.max(aLow, Math.min(1, aHigh)))
+  const a = Math.min(1, Math.max(0, aLow, Math.min(1, aHigh)))
   const cLow = Math.max(...lo.map((n, i) => n - a * rp[i]!)), cHigh = Math.min(...hi.map((n, i) => n - a * rp[i]!))
   const c = Math.max(cLow, Math.min(cHigh, t))
   let b = 1

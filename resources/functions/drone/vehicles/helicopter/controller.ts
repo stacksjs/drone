@@ -252,7 +252,10 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
       const load = bladeElementRotor(collective, Math.max(omega, 1), m.rotorRadiusM, m.rotorSolidity, bodyClimb, inPlane).torqueNm
         + bladeElementRotor(tailPitch, tailSpeed, m.tailRadiusM, m.tailSolidity, 0, 0).torqueNm * m.tailGearRatio
       const speedError = spoolTarget - omega
-      governor = clamp(governor + k.governorIntegral * speedError * dt, 0.3)
+      const unclampedThrottle = load / m.maximumMotorTorqueNm + k.governorGain * speedError + governor
+      if ((unclampedThrottle < 1 || speedError < 0) && (unclampedThrottle > 0 || speedError > 0)) {
+        governor = clamp(governor + k.governorIntegral * speedError * dt, 0.3)
+      }
       throttle = clamp(load / m.maximumMotorTorqueNm + k.governorGain * speedError + governor, 0, 1)
       const reason = holding ? (airborne ? 'helicopter-landed-flat-pitch' : 'helicopter-rotor-spool') : c.mission.state === 'paused' ? 'helicopter-paused-hold' : 'helicopter-cyclic-track'
       return result(c, [collective, cyclicForward, cyclicRight, tailPitch, throttle], reason, false)

@@ -1,5 +1,6 @@
 import type { SensorVector } from '../sensors/types'
 import type { JerkLimitedMove } from '../controls/trajectory'
+import { wrapAngleRad } from '../internal/math'
 import { planJerkLimitedMove } from '../controls/trajectory'
 
 /**
@@ -134,17 +135,41 @@ export function planCameraPath(shape: CameraPathShape, poiM: SensorVector, limit
     const steps = Math.min(20_000, Math.max(2, Math.ceil(move.durationS / h)))
     const dt = move.durationS / steps
     let prevYawRate: number | null = null, prevPitchRate: number | null = null
+    let prevYaw: number | null = null, prevPitch: number | null = null
+    let prevFdYawRate: number | null = null, prevFdPitchRate: number | null = null
     for (let k = 0; k <= steps; k++) {
       const t = k === steps ? move.durationS : k * dt
       const s = at(move, t)
-      const dx = poiM[0] - s.p[0], dy = poiM[1] - s.p[1], dz = poiM[2] - s.p[2]
-      const range = Math.hypot(dx, dy, dz)
+      const look = pointing(s.p, poiM)
       peaks.speedMps = Math.max(peaks.speedMps, Math.hypot(s.velocity[0], s.velocity[1], s.velocity[2]))
       peaks.accelerationMps2 = Math.max(peaks.accelerationMps2, Math.hypot(s.acceleration[0], s.acceleration[1], s.acceleration[2]))
       peaks.jerkMps3 = Math.max(peaks.jerkMps3, Math.hypot(s.jerk[0], s.jerk[1], s.jerk[2]))
-      peaks.minimumRangeM = Math.min(peaks.minimumRangeM, range)
+      peaks.minimumRangeM = Math.min(peaks.minimumRangeM, look.range)
       const { yawRate, pitchRate } = analyticGimbalRates(s.p, s.velocity)
       peaks.gimbalRateRadS = Math.max(peaks.gimbalRateRadS, Math.abs(yawRate), Math.abs(pitchRate))
+      if (prevYaw !== null && dt > 0) {
+        const yawDelta = wrapAngleRad(look.yaw - prevYaw)
+        const pitchDelta = look.pitch - prevPitch!
+        if (Math.abs(yawDelta) > Math.PI / 2) {
+          // Passing through or across the nadir/zenith gimbal-lock singularity causes an uncommandable ~180 deg yaw flip.
+          peaks.gimbalRateRadS = Number.POSITIVE_INFINITY
+          peaks.gimbalAccelerationRadS2 = Number.POSITIVE_INFINITY
+        }
+        else {
+          const fdYawRate = yawDelta / dt
+          const fdPitchRate = pitchDelta / dt
+          peaks.gimbalRateRadS = Math.max(peaks.gimbalRateRadS, Math.abs(fdYawRate), Math.abs(fdPitchRate))
+          if (prevFdYawRate !== null) {
+            peaks.gimbalAccelerationRadS2 = Math.max(
+              peaks.gimbalAccelerationRadS2,
+              Math.abs(fdYawRate - prevFdYawRate) / dt,
+              Math.abs(fdPitchRate - prevFdPitchRate!) / dt,
+            )
+          }
+          prevFdYawRate = fdYawRate
+          prevFdPitchRate = fdPitchRate
+        }
+      }
       if (prevYawRate !== null && dt > 0) {
         peaks.gimbalAccelerationRadS2 = Math.max(
           peaks.gimbalAccelerationRadS2,
@@ -154,6 +179,8 @@ export function planCameraPath(shape: CameraPathShape, poiM: SensorVector, limit
       }
       prevYawRate = yawRate
       prevPitchRate = pitchRate
+      prevYaw = look.yaw
+      prevPitch = look.pitch
     }
     return peaks
   }

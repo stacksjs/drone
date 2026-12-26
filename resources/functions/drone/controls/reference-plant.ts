@@ -202,7 +202,7 @@ export function createReferencePlant(input: ReferencePlantInput) {
       const wind = disturbance.windMps ?? [0, 0, 0], external = disturbance.forceN ?? [0, 0, 0], twist = disturbance.torqueNm ?? [0, 0, 0]
       if (!Array.isArray(command) || command.length !== 4 || !command.every(n => Number.isFinite(n) && n >= 0 && n <= model.maxMotorThrustN)) throw new RangeError('Invalid reference motor command')
       if (!Number.isFinite(dtS) || dtS <= 0 || dtS > 0.01 || ![wind, external, twist].every(validVector)) throw new RangeError('Invalid reference step or disturbance')
-      const before = state.slice(3, 6), pieces = Math.ceil(dtS / 0.002 - 1e-9), h = dtS / pieces
+      const before = state.slice(3, 6), pieces = Math.max(1, Math.ceil(dtS / 0.002 - 1e-9)), h = dtS / pieces
       const slope = (s: number[]) => derivative(s, command, wind, external, twist)
       const ahead = (k: number[], t: number) => state.map((n, i) => n + t * k[i]!)
       for (let piece = 0; piece < pieces; piece++) {

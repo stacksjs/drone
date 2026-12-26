@@ -118,12 +118,19 @@ export function createAirshipController(): VehicleController {
       // Differential propeller thrust yaws only while the vector leaves a lever; otherwise the stern thruster yaws.
       // With a lever, the stern thruster nulls measured sideslip in transit or cross-track drift in the hold, and
       // differential thrust cancels its moment.
+      const limit = airshipModel.maximumPropellerThrustN
       const lever = 2 * airshipModel.propellerArmM[1] * Math.cos(measured), sway = -vn * s0 + ve * c0, crossTrack = -dn * s0 + de * c0
       const swayN = lever < k.minimumYawLeverM ? 0 : holdYaw === null ? -heaveMass * k.velocityGain * airSway : heaveMass * k.velocityGain * (clamp(0.35 * crossTrack, 0.5) - sway)
-      const stern = clamp(swayN !== 0 ? swayN : -torque / airshipModel.sternArmM, airshipModel.maximumSternThrustN), residual = torque + airshipModel.sternArmM * stern
+      let stern = clamp(lever >= k.minimumYawLeverM ? swayN : -torque / airshipModel.sternArmM, airshipModel.maximumSternThrustN)
+      const residual = torque + airshipModel.sternArmM * stern
       const differential = lever >= k.minimumYawLeverM ? residual / lever : 0
-      const limit = airshipModel.maximumPropellerThrustN
-      const actuators = [clamp(totalN / 2 + differential, limit), clamp(totalN / 2 - differential, limit), vectorCommand, stern]
+      const leftProp = clamp(totalN / 2 + differential, limit), rightProp = clamp(totalN / 2 - differential, limit)
+      if (lever >= k.minimumYawLeverM) {
+        // Only borrow the stern thruster for yaw when propeller saturation leaves unachieved torque.
+        const unachievedTorque = residual - ((leftProp - rightProp) / 2) * lever
+        if (Math.abs(unachievedTorque) > 1e-9) stern = clamp(stern - unachievedTorque / airshipModel.sternArmM, airshipModel.maximumSternThrustN)
+      }
+      const actuators = [leftProp, rightProp, vectorCommand, stern]
       return result(c, actuators, c.mission.state === 'paused' ? 'airship-paused-hold' : 'airship-vectored-track', false)
     }
     catch (error) { latched = error instanceof Error ? error.message : 'airship-control-fault'; return result(c, neutral, latched, true) }
