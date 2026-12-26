@@ -165,6 +165,11 @@ export function checkParityAudit(inventory: Inventory, issues: WorkItem[], audit
   }
 }
 export interface ParityEvidenceOptions { timeoutMs?: number, env?: Record<string, string | undefined> }
+export function matchesExactPassingTestOutput(output: string, testName: string): boolean {
+  if (!testName.trim()) return false
+  const escaped = testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?:^|\\n)(?:\\(pass\\)|✓) (?:[^\\n]* > )?${escaped}(?: \\[|\\r?\\n|$)`).test(output)
+}
 export async function runParityEvidence(audit: ParityAudit, root = process.cwd(), options: ParityEvidenceOptions = {}) {
   const results: { testFile: string, testName: string, kind: Evidence['kind'], testSha256: string, passed: boolean, detail: string }[] = []
   const seen = new Set<string>()
@@ -177,7 +182,7 @@ export async function runParityEvidence(audit: ParityAudit, root = process.cwd()
     try {
       const result = await runParityProcess([process.execPath, 'test', `./${e.testFile}`, '--test-name-pattern', `(?:^| )${escaped}$`], { cwd: root, env: options.env, timeoutMs: options.timeoutMs ?? 60000, stdoutBytes: 1_000_000, stderrBytes: 1_000_000, label: 'Parity evidence' })
       const output = `${result.stdout}\n${result.stderr}`
-      passed = result.exitCode === 0 && /\b1 pass\b/.test(output) && /\b0 fail\b/.test(output)
+      passed = result.exitCode === 0 && /\b1 pass\b/.test(output) && /\b0 fail\b/.test(output) && matchesExactPassingTestOutput(output, e.testName)
       detail = passed ? 'One selected behavior passed; evidence environment unchanged' : output.slice(-4000)
     }
     catch (error) { detail = (error instanceof Error ? error.message : String(error)).slice(-4000) }

@@ -16,7 +16,7 @@ import { getIncidentWorkspaceModel, resetIncidentWorkspaceModel } from '../../re
 import { formatQuantity, formatVector, parseStrictNumber } from '../../resources/functions/drone/shared/workspace-format'
 import { overallTextClass, severityLabel, statusBadgeClass, statusLabel } from '../../resources/functions/drone/x500/status-ui'
 import { createBrowserStartupObserver } from '../helpers/browser-startup-process'
-import { hasExecutableTestDeclaration } from '../../scripts/parity'
+import { hasExecutableTestDeclaration, matchesExactPassingTestOutput } from '../../scripts/parity'
 
 describe('Wave 7 UI helper modules and test harness guards', () => {
   test('workspace-format formats finite values, rejects non-finite inputs and parses strict numbers', () => {
@@ -133,5 +133,12 @@ describe('Wave 7 UI helper modules and test harness guards', () => {
     expect(hasExecutableTestDeclaration(source, 'todo evidence case')).toBe(false)
     expect(hasExecutableTestDeclaration(source, 'failing evidence case')).toBe(false)
     expect(hasExecutableTestDeclaration(source, 'conditional skip')).toBe(false)
+  })
+
+  test('matchesExactPassingTestOutput accepts top-level and describe-scoped passes while rejecting suffix collisions', () => {
+    expect(matchesExactPassingTestOutput('(pass) Pi bench > clock reversal [1.2ms]\n', 'clock reversal')).toBe(true)
+    expect(matchesExactPassingTestOutput('✓ top-level test [0.5ms]\n', 'top-level test')).toBe(true)
+    expect(matchesExactPassingTestOutput('(pass) prefixed clock reversal [1.2ms]\n', 'clock reversal')).toBe(false)
+    expect(matchesExactPassingTestOutput('(pass) suite > prefixed clock reversal [1.2ms]\n', 'clock reversal')).toBe(false)
   })
 })
