@@ -6,7 +6,7 @@ import type { SerialTelemetryReader } from '../../resources/functions/drone/seri
 import { openSerialTelemetry } from '../../resources/functions/drone/serial'
 import type { AutopilotAdapter } from '../../resources/functions/drone/udp'
 import { createUdpAdapter } from '../../resources/functions/drone/udp'
-import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
+import { optionalStringOption, parseStrictNonNegativeInt, parseStrictPositiveInt } from '../../resources/functions/drone/shared/cli-options'
 import { discoverSerialControllers } from '../../resources/functions/drone/x500/usb'
 import { explainOpenError, formatTelemetryLine } from '../../resources/functions/drone/x500/watch'
 
@@ -64,20 +64,16 @@ export default defineCommand({
       }
 
       driver ??= 'px4'
-      const rawBaud = baudOption ?? '115200'
-      const baud = Number(rawBaud)
-      if (portOption === undefined && (!/^\d{1,6}$/.test(rawBaud) || !Number.isSafeInteger(baud))) {
-        throw new TypeError('Invalid serial baud rate')
-      }
-      if (portOption !== undefined && (!/^\d{1,5}$/.test(portOption) || Number(portOption) > 65535)) {
-        throw new TypeError('Invalid loopback UDP port')
-      }
+      const baud = portOption === undefined
+        ? parseStrictPositiveInt(baudOption ?? '115200', 'Invalid serial baud rate', 999999)
+        : 115200
+      const port = portOption === undefined ? undefined : parseStrictNonNegativeInt(portOption, 'Invalid loopback UDP port', 65535)
 
       process.once('SIGINT', interrupt)
       process.once('SIGTERM', interrupt)
 
-      adapter = portOption !== undefined
-        ? await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: Number(portOption) })
+      adapter = port !== undefined
+        ? await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: port })
         : openSerialTelemetry({ device: serialPath!, driver, baud })
 
       if (stop.signal.aborted) return

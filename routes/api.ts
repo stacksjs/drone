@@ -59,11 +59,16 @@ route.use(incidentDataExposureBoundary)
 route.use(incidentHttpBoundary)
 route.use(patrolHttpBoundary)
 
-export const api = createTypedRouter().get('/drone/capabilities', DroneStatus)
+function registerCapabilitiesApi() {
+  return createTypedRouter().get('/drone/capabilities', DroneStatus)
+}
+let capabilitiesApi!: ReturnType<typeof registerCapabilitiesApi>
 route.group({ middleware: 'throttle:180,1' }, () => {
+  capabilitiesApi = registerCapabilitiesApi()
   route.get('/x500/readiness', X500Readiness)
   route.get('/camera/state', CameraState)
 })
+export const api = capabilitiesApi
 // Authenticate before reading the bounded wire body. The typed builder has no parseBody option.
 route.post('/camera/command', CameraCommand).parseBody(false).middleware('throttle:120,1')
 export type AppRoutes = typeof api

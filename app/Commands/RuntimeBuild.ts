@@ -1,6 +1,7 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { buildRuntime } from '../../resources/functions/drone/runtime/build'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'runtime:build',
@@ -16,8 +17,15 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      if (options.target !== 'host' && options.target !== 'pico2') throw new Error('Target must be host or pico2')
-      await printAsync(JSON.stringify(await buildRuntime({ target: options.target, project: options.project, sdk: options.sdk, toolchain: options.toolchain, watchdogTest: options.watchdogTest, deltas: options.deltas, sensors: options.sensors }), null, 2))
+      const target = optionalStringOption(options.target, 'Target must be host or pico2') ?? 'host'
+      if (target !== 'host' && target !== 'pico2') throw new Error('Target must be host or pico2')
+      const project = optionalStringOption(options.project, 'Invalid --project path')
+      const sdk = optionalStringOption(options.sdk, 'Invalid --sdk path')
+      const toolchain = optionalStringOption(options.toolchain, 'Invalid --toolchain path')
+      if (typeof options.watchdogTest !== 'boolean' || typeof options.deltas !== 'boolean' || typeof options.sensors !== 'boolean') {
+        throw new TypeError('Boolean firmware build flags cannot be repeated with values')
+      }
+      await printAsync(JSON.stringify(await buildRuntime({ target, project, sdk, toolchain, watchdogTest: options.watchdogTest, deltas: options.deltas, sensors: options.sensors }), null, 2))
     }
     catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },

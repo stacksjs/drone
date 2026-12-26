@@ -4,7 +4,7 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { AutopilotAdapter } from '../../resources/functions/drone/udp'
 import type { SerialTelemetryReader } from '../../resources/functions/drone/serial'
 import { openSerialTelemetry } from '../../resources/functions/drone/serial'
-import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
+import { optionalStringOption, parseStrictNonNegativeInt, parseStrictPositiveInt } from '../../resources/functions/drone/shared/cli-options'
 import { createUdpAdapter } from '../../resources/functions/drone/udp'
 
 export default defineCommand({
@@ -27,14 +27,13 @@ export default defineCommand({
       const baudOption = optionalStringOption(options.baud, 'Invalid serial baud rate')
       if (options.summary && serial === undefined) throw new Error('Select a serial device for the session summary')
       if (serial !== undefined && portOption !== undefined || baudOption !== undefined && serial === undefined) throw new Error('Select either a serial device and optional baud rate or a loopback UDP port')
-      if (baudOption !== undefined && !/^\d{1,6}$/.test(baudOption)) throw new Error('Invalid serial baud rate')
-      const port = portOption ?? '14551'
-      if (!/^\d{1,5}$/.test(port) || Number(port) > 65535) throw new Error('Invalid loopback UDP port')
+      const baud = baudOption === undefined ? undefined : parseStrictPositiveInt(baudOption, 'Invalid serial baud rate', 999999)
+      const port = parseStrictNonNegativeInt(portOption ?? '14551', 'Invalid loopback UDP port', 65535)
       process.once('SIGINT', interrupt)
       process.once('SIGTERM', interrupt)
       adapter = serial !== undefined
-        ? openSerialTelemetry({ device: serial, driver, ...(baudOption === undefined ? {} : { baud: Number(baudOption) }) })
-        : await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: Number(port) })
+        ? openSerialTelemetry({ device: serial, driver, ...(baud === undefined ? {} : { baud }) })
+        : await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: port })
       if (stop.signal.aborted) return
       const source = 'device' in adapter ? adapter.device : `127.0.0.1:${adapter.localPort}`
       await printAsync(options.summary ? JSON.stringify({ kind: 'serial-open-v1', driver }) : `Receive-only ${driver} telemetry on ${source}`)

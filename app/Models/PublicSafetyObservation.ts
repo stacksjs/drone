@@ -6,7 +6,7 @@ export default defineModel({
   traits: { useTimestamps: true, useApi: false, useSearch: false, useSeeder: false },
   dashboard: { enabled: false },
   indexes: [
-    { name: 'public_safety_observation_sequence', columns: ['source_id', 'created_sequence'] },
+    { name: 'public_safety_observation_sequence', columns: ['source_id', 'created_sequence'], unique: true },
   ],
   attributes: {
     sourceId: { required: true, fillable: true, foreignKey: { table: 'public_safety_sources', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(Number.MAX_SAFE_INTEGER) } },

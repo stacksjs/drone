@@ -12,7 +12,7 @@ export default defineModel({
   ],
   attributes: {
     observationId: { required: true, fillable: true, foreignKey: { table: 'public_safety_observations', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(Number.MAX_SAFE_INTEGER) } },
-    previousReviewId: { required: false, fillable: true, foreignKey: { table: 'public_safety_reviews', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(Number.MAX_SAFE_INTEGER) } },
+    previousReviewId: { required: false, nullable: true, fillable: true, foreignKey: { table: 'public_safety_reviews', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(Number.MAX_SAFE_INTEGER) } },
     disposition: { required: true, fillable: true, validation: { rule: schema.enum(reviewDispositions) } },
     note: { required: true, fillable: true, hidden: true, validation: { rule: schema.string().min(1).max(2048) } },
     actorId: { required: true, fillable: true, foreignKey: { table: 'users', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(Number.MAX_SAFE_INTEGER) } },

@@ -19,9 +19,9 @@ export default defineModel({
     requestDigest: { required: true, fillable: true, hidden: true, validation: { rule: schema.string().min(64).max(64) } },
     actorUserId: { required: true, fillable: true, foreignKey: { table: 'users', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1) } },
     atIso: { required: true, fillable: true, validation: { rule: schema.string().min(24).max(24) } },
-    decision: { required: false, fillable: true, validation: { rule: schema.enum(['retain', 'release']) } },
-    caseReference: { required: false, fillable: true, hidden: true, validation: { rule: schema.string().min(1).max(128) } },
-    reviewDueAt: { required: false, fillable: true, validation: { rule: schema.string().min(24).max(24) } },
-    targetUserId: { required: false, fillable: true, foreignKey: { table: 'users', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1) } },
+    decision: { required: false, nullable: true, fillable: true, validation: { rule: schema.enum(['retain', 'release']) } },
+    caseReference: { required: false, nullable: true, fillable: true, hidden: true, validation: { rule: schema.string().min(1).max(128) } },
+    reviewDueAt: { required: false, nullable: true, fillable: true, validation: { rule: schema.string().min(24).max(24) } },
+    targetUserId: { required: false, nullable: true, fillable: true, foreignKey: { table: 'users', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1) } },
   },
 } as const)

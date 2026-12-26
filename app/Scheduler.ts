@@ -1,7 +1,8 @@
 import process from 'node:process'
 import { schedule } from '@stacksjs/scheduler'
 
-let sigintRegistered = false
+let shutdownRegistered = false
+let shutdownStarted = false
 
 /**
  * **Scheduler**
@@ -12,13 +13,17 @@ let sigintRegistered = false
  * @see https://docs.stacksjs.com/scheduling
  */
 export default function (): void {
-  if (!sigintRegistered) {
-    sigintRegistered = true
-    process.once('SIGINT', () => {
+  if (!shutdownRegistered) {
+    shutdownRegistered = true
+    const shutdown = () => {
+      if (shutdownStarted) return
+      shutdownStarted = true
       schedule.gracefulShutdown()
         .then(() => { process.exitCode = 0 })
         .catch(() => { process.exitCode = 1 })
-    })
+    }
+    process.once('SIGINT', shutdown)
+    process.once('SIGTERM', shutdown)
   }
   // Run the Inspire job every hour. An example, so it ships commented out
   // like the others: live, it put an always-on scheduler daemon on every

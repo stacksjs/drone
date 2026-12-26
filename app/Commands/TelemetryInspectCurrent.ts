@@ -4,6 +4,7 @@ import { px4CsvLimit, uint } from '../../resources/functions/drone/drivers/px4-c
 import { inspectPx4Current } from '../../resources/functions/drone/drivers/px4-current'
 import { compareSurveyEnergy } from '../../resources/functions/drone/agriculture/survey-energy'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'telemetry:inspect-current <file> <gapLimitUs>',
@@ -16,20 +17,22 @@ export default defineCommand({
   async handle(options, file, gapLimitUs) {
     try {
       const limit = uint(String(gapLimitUs))
-      const layout = options.sites === undefined ? '7' : String(options.sites)
+      const survey = optionalStringOption(options.survey, 'Invalid survey scope')
+      const sitesOption = optionalStringOption(options.sites, 'Invalid survey layout')
+      const capacityOption = optionalStringOption(options.capacityWh, 'Invalid pack energy')
+      const layout = sitesOption ?? '7'
       if (!['7', '12', 'both'].includes(layout)
-        || (options.survey === undefined && (options.sites !== undefined || options.capacityWh !== undefined)))
+        || (survey === undefined && (sitesOption !== undefined || capacityOption !== undefined)))
         throw new TypeError('Invalid survey options')
-      if (options.capacityWh !== undefined && !/^(0|[1-9]\d?)(\.\d{1,3})?$/.test(String(options.capacityWh)))
+      if (capacityOption !== undefined && (!/^(?:[1-9]\d{0,3}(?:\.\d{1,3})?|0\.\d{1,3})$/.test(capacityOption) || !(Number(capacityOption) > 0 && Number(capacityOption) <= 5000)))
         throw new TypeError('Invalid pack energy')
-      const capacity = options.capacityWh === undefined ? undefined : Number(options.capacityWh)
+      const capacity = capacityOption === undefined ? undefined : Number(capacityOption)
       const samples: { offsetUs: number, watts: number }[] = []
       const report = inspectPx4Current(await readMissionFile(file, { preserveBom: true, maxBytes: px4CsvLimit }), limit,
-        options.survey === undefined ? undefined : (offsetUs, watts) => samples.push({ offsetUs, watts }))
+        survey === undefined ? undefined : (offsetUs, watts) => samples.push({ offsetUs, watts }))
       const sites: (7 | 12)[] = layout === 'both' ? [7, 12] : [layout === '12' ? 12 : 7]
-      const scope = options.survey
-      const results = scope === undefined ? [] : sites.map(count =>
-        compareSurveyEnergy(scope, samples, report.sampledLoad.completeSpan, count, capacity))
+      const results = survey === undefined ? [] : sites.map(count =>
+        compareSurveyEnergy(survey, samples, report.sampledLoad.completeSpan, count, capacity))
       const energy = results.length === 2 ? { surveyLayouts: results } : { surveyEnergy: results[0] }
       await printAsync(JSON.stringify({ ...report, ...energy }))
       if (report.concerns.length || results.some(row => row.result !== 'below-budget')) process.exitCode = 2

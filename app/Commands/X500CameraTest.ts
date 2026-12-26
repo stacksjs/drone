@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 import { formatX500CameraTestReport, runX500CameraTest } from '../../resources/functions/drone/x500/camera-test'
 
 export default defineCommand({
@@ -12,7 +13,11 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const report = await runX500CameraTest({ live: Boolean(options.live), output: options.output })
+      if ((options.live !== undefined && typeof options.live !== 'boolean') || (options.json !== undefined && typeof options.json !== 'boolean')) {
+        throw new TypeError('Boolean flags cannot be repeated with values')
+      }
+      const output = optionalStringOption(options.output, 'Invalid --output directory')
+      const report = await runX500CameraTest({ live: Boolean(options.live), output })
       if (options.json) await printAsync(JSON.stringify(report, null, 2))
       else await printAsync(formatX500CameraTestReport(report))
       if (report.overall === 'fail') process.exitCode = 1
