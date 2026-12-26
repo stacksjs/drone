@@ -510,8 +510,8 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
 
 export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
   const { entries, photos, manifest, summary, checkpoints } = await renderCampaign(routePath, campaignPath, 'publish', destination, undefined)
-  if (summary.profile === 'plane-registration-v2') await writePhotoArchive(destination, entries, manifest, photos)
-  else await writeCompletedArtifact(destination, entries, manifest)
+  if (summary.profile === 'plane-registration-v2') await writePhotoArchive(destination, entries, manifest, photos, { owned: true })
+  else await writeCompletedArtifact(destination, entries, manifest, { owned: true })
   return { ...summary, manifestSha256: pestHash(manifest), checkpoints }
 }
 

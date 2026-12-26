@@ -38,9 +38,11 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
     return { offsets, masked }
   }
   let lookup: ReturnType<typeof geometry> | undefined
-  async function render(capture: PayloadCaptureResult) {
+  async function render(capture: PayloadCaptureResult, options: { owned?: boolean } = {}) {
     const { jpeg: rawJpeg, ...rest } = capture
-    const snapshot = { ...structuredClone(rest), jpeg: new Uint8Array(rawJpeg) }
+    if (!(rawJpeg instanceof Uint8Array) || (typeof SharedArrayBuffer !== 'undefined' && rawJpeg.buffer instanceof SharedArrayBuffer))
+      throw new TypeError('Capture image must be unshared bytes')
+    const snapshot = { ...structuredClone(rest), jpeg: options.owned ? rawJpeg : new Uint8Array(rawJpeg) }
     check(snapshot.camera)
     if (pestHash(snapshot.jpeg) !== snapshot.sha256) throw new TypeError('Capture hash mismatch')
     let source: Awaited<ReturnType<typeof decode>> | undefined = await decode(snapshot.jpeg)
@@ -72,8 +74,8 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
     }
     return { manifest, png, raster: output }
   }
-  async function save(capture: PayloadCaptureResult, directory: string) {
-    const { manifest, png } = await render(capture)
+  async function save(capture: PayloadCaptureResult, directory: string, options: { owned?: boolean } = {}) {
+    const { manifest, png } = await render(capture, options)
     const metadata = JSON.stringify(manifest) + '\n'
     const files = await writeCompletedArtifact(join(directory, 'corrected'), [
       { path: 'image.png', contents: png }, { path: 'calibration.json', contents: text },

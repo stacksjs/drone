@@ -35,8 +35,8 @@ export interface ArchivePhoto { path: string, source: string, bytes: number, sha
 export const photoArchiveLimits = Object.freeze({ photos: 1920, bytes: 2 ** 31, single: 32 * 1024 * 1024 })
 
 export async function writePhotoArchive(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string,
-  photos: readonly ArchivePhoto[] = []) {
-  return publishDirectory(directory, entries, manifestJson, {}, 2304, photos)
+  photos: readonly ArchivePhoto[] = [], options: { directories?: readonly string[], owned?: boolean } = {}) {
+  return publishDirectory(directory, entries, manifestJson, options, 2304, photos)
 }
 
 // A private source backup has five fixed members per camera request.

@@ -168,5 +168,27 @@ export function createCalibratedCamera(calibration: VisionCalibration, heldOut: 
       if (optical[2] < report.minDepthM || optical[2] > report.maxDepthM || Math.hypot(optical[0], optical[1]) / optical[2] > 2) return null
       return project(optical[0] / optical[2], optical[1] / optical[2])
     },
+    projectBodyPointVisible(dx: number, dy: number, dz: number): boolean {
+      if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)
+        || Math.abs(dx) > 5000 || Math.abs(dy) > 5000 || Math.abs(dz) > 5000) fail('body point')
+      const a = dx - c.extrinsics.translationM[0]
+      const b = dy - c.extrinsics.translationM[1]
+      const d = dz - c.extrinsics.translationM[2]
+      const [w, qx, qy, qz] = c.extrinsics.quaternionWxyz
+      const x = -qx, y = -qy, z = -qz
+      const ox = (1 - 2 * (y * y + z * z)) * a + 2 * (x * y - z * w) * b + 2 * (x * z + y * w) * d
+      const oy = 2 * (x * y + z * w) * a + (1 - 2 * (x * x + z * z)) * b + 2 * (y * z - x * w) * d
+      const oz = 2 * (x * z - y * w) * a + 2 * (y * z + x * w) * b + (1 - 2 * (x * x + y * y)) * d
+      if (oz < report.minDepthM || oz > report.maxDepthM || Math.hypot(ox, oy) / oz > 2) return false
+      const nx = ox / oz, ny = oy / oz
+      const k = c.intrinsics.distortion
+      const r2 = nx * nx + ny * ny
+      const radial = 1 + k[0] * r2 + k[1] * r2 * r2 + k[4] * r2 * r2 * r2
+      const distX = nx * radial + 2 * k[2] * nx * ny + k[3] * (r2 + 2 * nx * nx)
+      const distY = ny * radial + k[2] * (r2 + 2 * ny * ny) + 2 * k[3] * nx * ny
+      const px = (distX * i.fx + i.cx - crop[0]) * width / crop[2]
+      const py = (distY * i.fy + i.cy - crop[1]) * height / crop[3]
+      return px >= 0 && px < width && py >= 0 && py < height
+    },
   }
 }

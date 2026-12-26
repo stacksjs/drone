@@ -8,9 +8,11 @@ import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { jpegDimensions } from './capture'
 import { payloadJson } from './bench'
 /** Exclusive new local directory. JSON is the completion marker; incomplete directories are retained for diagnosis. */
-export async function savePayloadCapture(capture: PayloadCaptureResult, directory: string) {
+export async function savePayloadCapture(capture: PayloadCaptureResult, directory: string, options: { owned?: boolean } = {}) {
   const { jpeg: rawJpeg, ...rest } = capture
-  const jpeg = new Uint8Array(rawJpeg)
+  if (!(rawJpeg instanceof Uint8Array) || (typeof SharedArrayBuffer !== 'undefined' && rawJpeg.buffer instanceof SharedArrayBuffer))
+    throw new TypeError('Capture image must be unshared bytes')
+  const jpeg = options.owned ? rawJpeg : new Uint8Array(rawJpeg)
   const snapshot = { ...structuredClone(rest), jpeg }
   const dimensions = jpegDimensions(jpeg, snapshot.camera)
   if (createHash('sha256').update(jpeg).digest('hex') !== snapshot.sha256 || jpeg.length > snapshot.camera.maxImageBytes || jpeg.length !== snapshot.byteLength || dimensions.width !== snapshot.camera.width || dimensions.height !== snapshot.camera.height) throw new TypeError('Capture image and manifest disagree')
@@ -30,8 +32,8 @@ export async function captureSingleStill(session: ReturnType<typeof createPayloa
     correction?.check(session.describe())
     const capture = await session.capture()
     session.close()
-    const files = await savePayloadCapture(capture, output)
-    const corrected = await correction?.save(capture, files.directory)
+    const files = await savePayloadCapture(capture, output, { owned: true })
+    const corrected = await correction?.save(capture, files.directory, { owned: true })
     const { command, capturedAtMs, clockUncertaintyMs, receivedAtMs, byteLength } = capture
     return { files: { ...files, corrected }, timing: { issuedAtMs: command.issuedAtMs, capturedAtMs,
       clockUncertaintyMs, receivedAtMs, jpegBytes: byteLength } }

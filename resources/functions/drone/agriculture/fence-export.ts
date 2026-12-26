@@ -37,9 +37,14 @@ async function sheet({ report, reference, current }: Inspection, decisions: Deci
         continue
       }
       const image = createImageData(s.width, 9, { hasAlpha: true, bitDepth: 8 })
+      const data = image.data
       for (let index = 0; index < s.width * 9; index++) {
         const value = view.bytes[index]!
-        image.data.set([value, value, value, 255], index * 4)
+        const offset = index * 4
+        data[offset] = value
+        data[offset + 1] = value
+        data[offset + 2] = value
+        data[offset + 3] = 255
       }
       const encoded = await encode(image, 'png')
       const png = Buffer.from(encoded.buffer, encoded.byteOffset, encoded.byteLength).toString('base64')

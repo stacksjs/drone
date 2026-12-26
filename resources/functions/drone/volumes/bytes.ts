@@ -21,7 +21,7 @@ const nativeBytes = (() => {
   catch { return null }
 })()
 
-export function captureSurfaceBytes(input: unknown): Uint8Array<ArrayBuffer> {
+export function captureSurfaceBytes(input: unknown, owned = false): Uint8Array<ArrayBuffer> {
   if (!nativeBytes) return reject('unavailable')
   let length: unknown, byteLength: unknown, offset: unknown, backing: unknown, backingLength: unknown, resizable: unknown
   try {
@@ -40,7 +40,8 @@ export function captureSurfaceBytes(input: unknown): Uint8Array<ArrayBuffer> {
   }
   if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 8 || byteLength !== length || typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || typeof backingLength !== 'number' || !Number.isSafeInteger(backingLength) || backingLength < length || offset > backingLength - length || resizable !== false) return reject()
   if (length > 8388608) return reject('budget')
-  const owned = new Uint8Array(length)
-  Reflect.apply(nativeBytes.set, owned, [input, 0])
-  return owned
+  if (owned && offset === 0 && backingLength === length) return input as Uint8Array<ArrayBuffer>
+  const copy = new Uint8Array(length)
+  Reflect.apply(nativeBytes.set, copy, [input, 0])
+  return copy
 }
