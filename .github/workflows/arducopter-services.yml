@@ -94,6 +94,7 @@ jobs:
           campaign --fence=height-return | tee "$RUNNER_TEMP/fence-height-return.json"
           campaign --fence=area-report | tee "$RUNNER_TEMP/fence-area-report.json"
           campaign --fence=area-return | tee "$RUNNER_TEMP/fence-area-return.json"
+          campaign --fence=overlap | tee "$RUNNER_TEMP/fence-overlap.json"
           campaign --recovery | tee "$RUNNER_TEMP/recovery.json"
         shell: bash
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -116,4 +117,5 @@ jobs:
             ${{ runner.temp }}/fence-height-return.json
             ${{ runner.temp }}/fence-area-report.json
             ${{ runner.temp }}/fence-area-return.json
+            ${{ runner.temp }}/fence-overlap.json
             ${{ runner.temp }}/recovery.json

@@ -16,8 +16,9 @@ type Truth = () => Promise<{ north: number, east: number }>
  * `clear` loads the circle and the notch, set to return, and reaches the same places by a detour around them.
  * The `height` flights load no shape. They set a height limit that the same plan climbs through.
  * The `area` flights load a circle to stay inside, with one place of the plan outside it, and a closed circle off the route.
+ * The `overlap` flight loads two circles to stay inside. Every place is inside one of them, and home is outside the second.
  */
-export const fenceFlights = ['report', 'return', 'notch-report', 'notch-return', 'block-report', 'block-return', 'clear', 'height-report', 'height-return', 'area-report', 'area-return'] as const
+export const fenceFlights = ['report', 'return', 'notch-report', 'notch-return', 'block-report', 'block-return', 'clear', 'height-report', 'height-return', 'area-report', 'area-return', 'overlap'] as const
 export type FenceFlight = typeof fenceFlights[number]
 
 const altitudeM = 12, radiusM = 6
@@ -43,6 +44,8 @@ const areaRegions = (radius: number): GeofenceRegion[] => [
   { kind: 'circle', rule: 'stay-inside', center: at(...areaCenter), radiusM: radius },
   { kind: 'circle', rule: 'stay-outside', center: at(10, 12), radiusM: 3 },
 ]
+/** The second circle starts before the first one ends, so the route from home to `far` never leaves both. */
+const secondCenter: Place = [26, 0]
 const distance = (from: { north: number, east: number }, to: Place) => Math.hypot(from.north - to[0], from.east - to[1])
 
 /**
@@ -135,6 +138,7 @@ async function followMission(adapter: Adapter, driver: AutopilotDriverId, pastLi
  */
 export async function flyFencedMission(adapter: Adapter, driver: AutopilotDriverId, flight: FenceFlight, truth?: Truth) {
   if (flight === 'height-report' || flight === 'height-return') return flyHeightLimit(adapter, driver, flight === 'height-report' ? 'report' : 'return', truth)
+  if (flight === 'overlap') return flyOverlap(adapter, driver, truth)
   if (flight === 'area-report' || flight === 'area-return') return flyStayInside(adapter, driver, flight === 'area-report' ? 'report' : 'return', truth)
   const p = adapter.protocol, profile = flightProfiles[driver], { shared, action, values } = settings[driver]
   const clear = flight === 'clear', response: Reaction = flight.endsWith('report') ? 'report' : 'return'
@@ -292,5 +296,49 @@ async function flyStayInside(adapter: Adapter, driver: AutopilotDriverId, respon
     assert(flown.closestToFarM > 5, `The vehicle kept flying the plan: ${facts}`)
     assert(flown.fromRallyM < profile.toleranceM, `The vehicle did not land on the rally point: ${facts}`)
   }
+  return result
+}
+
+/**
+ * Two overlapping circles to stay inside, with the vehicle standing in only one of them. Both firmwares ask for every
+ * circle, so neither may arm. ArduCopter has a setting that accepts any one circle. PX4 needs one region that holds the route.
+ */
+async function flyOverlap(adapter: Adapter, driver: AutopilotDriverId, truth?: Truth) {
+  const p = adapter.protocol, profile = flightProfiles[driver], { shared, action, values } = settings[driver]
+  const regions: GeofenceRegion[] = [areaRegions(areaM)[0]!, { kind: 'circle', rule: 'stay-inside', center: at(...secondCenter), radiusM: areaM }]
+  assert.equal((await p.uploadFence(regions)).accepted, true)
+  assert.equal((await p.uploadRally([{ ...at(...rally), frame: 6, altitudeM: 0 }])).accepted, true)
+  assert.deepEqual((await p.downloadFence()).map(({ kind, rule }) => [kind, rule]), regions.map(({ kind, rule }) => [kind, rule]))
+  const written = []
+  for (const [id, value] of [...Object.entries(shared), ...driver === 'ardupilot' ? [['FENCE_OPTIONS', 0] as const] : [], [action, values.return] as const]) written.push(await write(p, id, value))
+  const items = planOf(driver, [home, far, home].map(place => waypoint(driver, place)))
+  // The driver's own check asks for every circle too, so it has to name both.
+  const route = checkRouteAgainstFence(items, regions, { driver, start: at(...home), marginM })
+  assert.deepEqual([...new Set(route.blocked.map(leg => leg.region))].sort(), [0, 1])
+  // Long enough for either firmware to check where it stands against the new fence.
+  await Bun.sleep(1500)
+  assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
+
+  const error = await p.arm().then(() => null, (reason: unknown) => reason)
+  assert(error instanceof DriverProtocolError && error.code === 'rejected' && adapter.read()?.armed === false, `The vehicle did not refuse to arm: ${String(error)}`)
+  const reason = driver === 'px4' ? 'outside geofence' : 'breaching', deadline = performance.now() + 5000
+  let message: string | undefined
+  while (!(message = p.messages().find(({ text }) => text.includes(reason))?.text)) {
+    assert(performance.now() < deadline, `The fence was not named as the reason: ${JSON.stringify(p.messages().map(({ text }) => text))}`)
+    await Bun.sleep(50)
+  }
+  if (driver === 'px4') assert.equal((await p.uploadFence([areaRegions(widerAreaM)[0]!])).accepted, true)
+  else written.push(await write(p, 'FENCE_OPTIONS', 2))
+  await Bun.sleep(1500)
+  if (profile.requestProgress) await p.setMessageRate(42, 5)
+
+  // Negative while the vehicle is inside at least one of the two circles.
+  const outsideBothM = (position: Position) => Math.min(distance(position, areaCenter), distance(position, secondCenter)) - areaM
+  const { deepestM: closestToLeavingM, ...flown } = await followMission(adapter, driver, outsideBothM, 20, truth)
+  const result = { shape: 'overlap', regions: regions.length, response: 'return', settings: written, items: items.length, route, areaM, refused: { message, error: error.message }, closestToLeavingM, ...flown }
+  const facts = JSON.stringify(result)
+  assert(!flown.modes.includes('rtl') && flown.closestToFarM < 2.5, `The plan was not finished: ${facts}`)
+  assert(closestToLeavingM < 0, `The vehicle left both circles: ${facts}`)
+  assert(flown.fromHomeM < profile.toleranceM, `The plan did not end at home: ${facts}`)
   return result
 }
