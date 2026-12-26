@@ -3,6 +3,7 @@ import { createSocket } from 'node:dgram'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
+import { reapPidGroup } from '../helpers/spawn-isolated'
 import { describe, expect, test } from 'bun:test'
 import fixtures from '../fixtures/mavlink.json'
 import { decodeDatagram, encodeFrame, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
@@ -39,7 +40,7 @@ function dataFrames() {
 
 test('native receiver accepts a PX4 heartbeat with loopback telemetry and never sends a MAVLink reply', async () => {
   const peer = await bindPeer()
-  const child = spawn('./buddy', ['telemetry:receive', 'px4', '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn('./buddy', ['telemetry:receive', 'px4', '--port', '0'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
   const exited = once(child, 'close')
   const lines = createInterface({ input: child.stdout })
   const output = lines[Symbol.asyncIterator]()
@@ -47,7 +48,7 @@ test('native receiver accepts a PX4 heartbeat with loopback telemetry and never 
   child.stderr.on('data', chunk => { stderr += String(chunk) })
   let replies = 0
   peer.on('message', () => replies++)
-  const guard = setTimeout(() => child.kill('SIGKILL'), 20000)
+  const guard = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 20000)
   try {
     let ready: RegExpMatchArray | null = null
     while (!ready) {
@@ -88,7 +89,7 @@ test('native receiver accepts a PX4 heartbeat with loopback telemetry and never 
   finally {
     clearTimeout(guard)
     lines.close()
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    reapPidGroup(child.pid, 'SIGKILL')
     await exited
     peer.close()
   }

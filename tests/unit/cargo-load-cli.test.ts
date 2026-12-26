@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { reapPidGroup, waitForClose } from '../helpers/spawn-isolated'
 import { command } from '@stacksjs/testing'
 import { spawn } from 'node:child_process'
 
@@ -98,14 +99,15 @@ test('actual closed cargo stdout fails with the fixed awaited generic stderr and
 }, 40000)
 
 async function cargoBin(args: string[], closeStdout = false) {
-  const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], { cwd: process.cwd(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const closed = waitForClose(child)
   let stdout = '', stderr = '', timedOut = false, overBudget = false
   if (closeStdout) child.stdout.destroy()
-  else child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8'); if (Buffer.byteLength(stdout) > 32768) { overBudget = true; child.kill('SIGKILL') } })
-  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); if (Buffer.byteLength(stderr) > 8192) { overBudget = true; child.kill('SIGKILL') } })
-  const guard = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, 30000)
+  else child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8'); if (Buffer.byteLength(stdout) > 32768) { overBudget = true; reapPidGroup(child.pid, 'SIGKILL') } })
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); if (Buffer.byteLength(stderr) > 8192) { overBudget = true; reapPidGroup(child.pid, 'SIGKILL') } })
+  const guard = setTimeout(() => { timedOut = true; reapPidGroup(child.pid, 'SIGKILL') }, 30000)
   let code: number | null
-  try { code = await new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve) }) }
-  finally { clearTimeout(guard) }
+  try { code = await closed }
+  finally { clearTimeout(guard); reapPidGroup(child.pid, 'SIGKILL'); await closed }
   return { code, stdout, stderr, timedOut, overBudget }
 }

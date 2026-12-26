@@ -1,40 +1,27 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { runIsolatedBun } from '../helpers/spawn-isolated'
 
 // Real HTTP/Auth/Gates and disposable file-backed SQLite. This does not authorize a vehicle.
 async function runFixture(variant: string, nativeRoutes = false) {
-  const directory = await mkdtemp(join(tmpdir(), 'drone-patrol-review-'))
-  try {
-    const config = join(directory, 'bunfig.toml')
-    await writeFile(config, 'preload=[]\n')
-    const child = Bun.spawn([process.execPath, `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/patrol-review/create-read.ts`], {
-      cwd: directory, env: { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(directory, 'review.sqlite'), PATROL_REVIEW_CASE: variant, PATROL_NATIVE_ROUTES: String(nativeRoutes) }, stdout: 'pipe', stderr: 'pipe',
-    })
-    let timedOut = false
-    const guard = setTimeout(() => {
-      timedOut = true
-      child.kill()
-    }, 60000)
-    try {
-      const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
-      // Only fixture-selected PASS and bounded scalar diagnostic lines are released, never credentials.
-      for (const line of stdout.split('\n')) {
-        if (line.startsWith('PASS ') || line.startsWith('{\"label\"')) console.log(line)
-      }
-      expect(timedOut).toBe(false)
-      expect(code, `${stdout}\n${stderr}`).toBe(0)
-      expect(stdout).toContain('PASS native patrol create and owner read without execution')
-      if (variant === 'corruption') expect(stdout).toContain('PASS native patrol corrupt stored dates, due tuples and raw JSON bounds refuse without read repair')
-      if (variant === 'invalid-primitives') expect(stdout).toContain('PASS native patrol exact primitive boundaries reject trailing newline and nonselected frames')
-      if (variant === 'quota') expect(stdout).toContain('PASS native single-process sixteen-schedule capacity and exact creation receipt at capacity')
-      if (variant === 'rollback') expect(stdout).toContain('PASS actual audit INSERT failure rolls back patrol schedule and both occurrence rows')
-      if (variant === 'access') expect(stdout).toContain('PASS native patrol current access, private projections, canonical intent and original-token create receipts')
-    }
-    finally { clearTimeout(guard) }
-  }
-  finally { await rm(directory, { recursive: true, force: true }) }
+  const result = await runIsolatedBun({
+    prefix: 'drone-patrol-review-',
+    script: `${import.meta.dir}/../fixtures/patrol-review/create-read.ts`,
+    dbFile: 'review.sqlite',
+    env: {
+      PATROL_REVIEW_CASE: variant,
+      PATROL_NATIVE_ROUTES: String(nativeRoutes),
+    },
+    timeoutMs: 60_000,
+    logPrefixes: ['PASS ', '{"label"'],
+  })
+  expect(result.timedOut).toBe(false)
+  expect(result.code, `${result.stdout}\n${result.stderr}`).toBe(0)
+  expect(result.stdout).toContain('PASS native patrol create and owner read without execution')
+  if (variant === 'corruption') expect(result.stdout).toContain('PASS native patrol corrupt stored dates, due tuples and raw JSON bounds refuse without read repair')
+  if (variant === 'invalid-primitives') expect(result.stdout).toContain('PASS native patrol exact primitive boundaries reject trailing newline and nonselected frames')
+  if (variant === 'quota') expect(result.stdout).toContain('PASS native single-process sixteen-schedule capacity and exact creation receipt at capacity')
+  if (variant === 'rollback') expect(result.stdout).toContain('PASS actual audit INSERT failure rolls back patrol schedule and both occurrence rows')
+  if (variant === 'access') expect(result.stdout).toContain('PASS native patrol current access, private projections, canonical intent and original-token create receipts')
 }
 
 test('native patrol owner creates immutable declared intent and reads its private bounded audit', () => runFixture('create-read'), 70000)

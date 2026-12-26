@@ -125,6 +125,7 @@ export async function checkDriverRecovery({ driver, root, options, start, parame
     signedAdapter.close()
 
     const raw = await openRaw(options, link), values = () => raw.frames.filter(frame => frame.id === 22).map(frame => new DataView(frame.payload.buffer, frame.payload.byteOffset).getFloat32(0, true))
+    cleanups.push(() => raw.close())
     const forger = createMavlinkSigning({ key: crypto.getRandomValues(new Uint8Array(32)), linkId: 4, timestamp: () => raw.signing.latest() })
     let sequence = 0
     const set = (value: number, signing?: typeof forger) => encodeFrameV2(23, setParameterPayload(parameter, value, 9, encoding, 1, 1), sequence++ % 256, 245, 191, signing)
@@ -196,7 +197,10 @@ export async function checkDriverRecovery({ driver, root, options, start, parame
     return { restart: { ...restart, interval }, signing: { provisioned, refused, restarts: signedRestarts, rotation: { oldKeyRefused: true, leadSeconds: leadSeconds(replacement) } } }
   }
   finally {
-    for (const cleanup of cleanups.reverse()) await cleanup()
+    for (const cleanup of cleanups.reverse()) {
+      try { await cleanup() }
+      catch {}
+    }
     await kill()
   }
 }

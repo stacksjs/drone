@@ -329,8 +329,8 @@ export async function runObserverSuite(ctx: FarmBrowserContext): Promise<void> {
     console.log('PASS observer checkpoint download, reload, changed file rejection, offline restore, Buddy review and reset')
   }
   finally {
-    rmSync(trialRoot, { recursive: true, force: true })
-    await restoreNetwork()
     await setDownloadDirectory(cdp, null)
+    await restoreNetwork()
+    rmSync(trialRoot, { recursive: true, force: true })
   }
 }

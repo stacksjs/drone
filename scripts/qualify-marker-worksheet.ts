@@ -133,7 +133,8 @@ try {
   console.log(run.stdout)
 }
 catch (error) {
-  console.error(await cdp.evaluate('document.body.innerText.slice(0,500)'))
+  try { console.error(await cdp.evaluate('document.body.innerText.slice(0,500)')) }
+  catch {}
   throw error
 }
 finally { await close() }

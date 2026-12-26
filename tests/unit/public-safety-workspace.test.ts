@@ -1,28 +1,17 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { runIsolatedBun } from '../helpers/spawn-isolated'
 
 // Public workspace reads use genuine native Auth/Gates and disposable file SQLite.
 // They do not qualify wire streaming, browser rendering or physical observation.
 test('native workspace composes one current bounded incident view under real authority', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'drone-incident-access-workspace-'))
-  let child: ReturnType<typeof Bun.spawn> | undefined
-  try {
-    const config = join(root, 'bunfig.toml'); await writeFile(config, 'preload=[]\n')
-    const running = child = Bun.spawn([process.execPath, `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/public-safety-access/workspace.ts`], { cwd: root, env: { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite') }, stdout: 'pipe', stderr: 'pipe' })
-    const timeout = setTimeout(() => { if (running.exitCode === null) running.kill('SIGKILL') }, 90000)
-    try {
-      const [code, stdout, stderr] = await Promise.all([running.exited, new Response(running.stdout).text(), new Response(running.stderr).text()])
-      expect(code, `${stdout}\n${stderr}`).toBe(0)
-      expect(stdout).toContain('PASS native workspace coherent bounded selected-source and viewer projection')
-    }
-    finally { clearTimeout(timeout) }
-  }
-  finally {
-    if (child?.exitCode === null) { child.kill('SIGKILL'); await child.exited }
-    await rm(root, { recursive: true, force: true })
-  }
+  const result = await runIsolatedBun({
+    prefix: 'drone-incident-access-workspace-',
+    script: `${import.meta.dir}/../fixtures/public-safety-access/workspace.ts`,
+    timeoutMs: 90_000,
+  })
+  expect(result.timedOut).toBe(false)
+  expect(result.code, `${result.stdout}\n${result.stderr}`).toBe(0)
+  expect(result.stdout).toContain('PASS native workspace coherent bounded selected-source and viewer projection')
 }, 120000)
 
 for (const [fixture, title, marker] of [
@@ -31,22 +20,13 @@ for (const [fixture, title, marker] of [
   ['workspace-deadline', 'native workspace checks actual post-COMMIT token, incident and pending-offer deadlines', 'PASS native workspace actual token, incident and offer COMMIT expiry'],
 ] as const) {
   test(title, async () => {
-    const root = await mkdtemp(join(tmpdir(), 'drone-incident-access-workspace-'))
-    let child: ReturnType<typeof Bun.spawn> | undefined
-    try {
-      const config = join(root, 'bunfig.toml'); await writeFile(config, 'preload=[]\n')
-      const running = child = Bun.spawn([process.execPath, `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/public-safety-access/${fixture}.ts`], { cwd: root, env: { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite') }, stdout: 'pipe', stderr: 'pipe' })
-      const timeout = setTimeout(() => { if (running.exitCode === null) running.kill('SIGKILL') }, 90000)
-      try {
-        const [code, stdout, stderr] = await Promise.all([running.exited, new Response(running.stdout).text(), new Response(running.stderr).text()])
-        expect(code, `${stdout}\n${stderr}`).toBe(0)
-        expect(stdout).toContain(marker)
-      }
-      finally { clearTimeout(timeout) }
-    }
-    finally {
-      if (child?.exitCode === null) { child.kill('SIGKILL'); await child.exited }
-      await rm(root, { recursive: true, force: true })
-    }
+    const result = await runIsolatedBun({
+      prefix: 'drone-incident-access-workspace-',
+      script: `${import.meta.dir}/../fixtures/public-safety-access/${fixture}.ts`,
+      timeoutMs: 90_000,
+    })
+    expect(result.timedOut).toBe(false)
+    expect(result.code, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.stdout).toContain(marker)
   }, 120000)
 }

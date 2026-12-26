@@ -32,13 +32,16 @@ async function withWorkspace<T>(binary: string, role: 'participant' | 'observer'
     throw error
   }
   finally {
+    clearTimeout(timeout)
     reapProcessGroup(child, 'SIGTERM')
+    const killTimer = setTimeout(() => reapProcessGroup(child, 'SIGKILL'), 5000)
     try {
       const [code] = await closed
       if (!failed) assert.equal(code, 0)
     }
     finally {
-      clearTimeout(timeout)
+      clearTimeout(killTimer)
+      reapProcessGroup(child, 'SIGKILL')
       rmSync(directory, { recursive: true, force: true })
     }
   }

@@ -206,7 +206,7 @@ describe('native capture and simulator replay', () => {
   beforeAll(async () => {
     const built = await buildRuntime()
     nativeDirectory = built.directory
-  })
+  }, 120_000)
   test('the native C++ codec preserves independently encoded records byte-for-byte', async () => {
     const wire = Buffer.concat(['imu', 'barometer', 'gnss'].map(kind => Buffer.from(bytes(kind as SensorKind))))
     const result = await runBoundedBinary(join(nativeDirectory, 'drone_sensor_tests'), ['--roundtrip'], { stdin: wire, timeoutMs: 30_000 })

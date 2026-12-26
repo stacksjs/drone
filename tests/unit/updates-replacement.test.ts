@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { runBoundedProcess } from '../helpers/spawn-isolated'
 import { Database } from 'bun:sqlite'
 import { command } from '@stacksjs/testing'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -133,9 +134,8 @@ test('a killed process leaves either the old store usable or the replacement com
   for (const cut of ['replacement-created', 'predecessor-closed'] as const) {
     const item = await setup(), input = join(item.root, 'worker.json')
     await writeFile(input, JSON.stringify({ cut, options: item.options }))
-    const child = Bun.spawn([process.execPath, '--no-env-file', resolve(import.meta.dir, '../fixtures/updates/replace-worker.ts'), input], { stdout: 'ignore', stderr: 'pipe', timeout: 20000, killSignal: 'SIGTERM' })
-    const stderr = await new Response(child.stderr).text(); await child.exited
-    expect({ signal: child.signalCode, stderr }).toEqual({ signal: 'SIGKILL', stderr: '' })
+    const result = await runBoundedProcess(process.execPath, ['--no-env-file', resolve(import.meta.dir, '../fixtures/updates/replace-worker.ts'), input], { timeoutMs: 20_000 })
+    expect({ signal: result.signal, stderr: result.stderr }).toEqual({ signal: 'SIGKILL', stderr: '' })
     const old = await inspectRuntimeTrustStore(item.reference)
     if (cut === 'replacement-created') {
       expect(old).toEqual(item.before)

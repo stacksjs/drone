@@ -9,8 +9,8 @@ import { setOffline } from './lib/cdp-browser'
 import strip from '../examples/survey-strip.json'
 import fixture from '../examples/survey-two-packs.json'
 
-const { cdp, close } = await launch({ shared: false, viewport: { width: 800, height: 1054 } })
 const root = await mkdtemp(join(tmpdir(), 'campaign-browser-'))
+const { cdp, close } = await launch({ shared: false, viewport: { width: 800, height: 1054 } })
 try {
   const short = { ...fixture, holes: [[[-.1, -.1], [.1, -.1], [.1, .1], [-.1, .1]]] }
   const rim = { ...fixture, holes: [[[-.1125, -.1125], [.1125, -.1125], [.1125, .1125], [-.1125, .1125]]] }

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { runBoundedProcess } from '../helpers/spawn-isolated'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -238,9 +239,10 @@ describe('actual native kernel process', () => {
     }
   }, 20000)
   test('invalid CLI parameters cannot silently execute a default bench run', async () => {
-    const child = Bun.spawn([process.execPath, '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'runtime:bench', '--ticks', 'nan'], { stdout: 'pipe', stderr: 'pipe' })
-    expect(await child.exited).toBe(1)
-    expect(await new Response(child.stderr).text()).toContain('Option "ticks" must be a base-10 integer')
+    const result = await runBoundedProcess(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'runtime:bench', '--ticks', 'nan'], { timeoutMs: 30_000 })
+    expect(result.timedOut).toBe(false)
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('Option "ticks" must be a base-10 integer')
   })
   test('the source CLI starts like the shipped one, without the application preloader', () => {
     const count = (...flags: string[]) => {

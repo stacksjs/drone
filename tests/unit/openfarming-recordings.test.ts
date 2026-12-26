@@ -1,6 +1,8 @@
 import type { Telemetry } from '../../resources/functions/drone/types'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
+import { collectStream, reapPidGroup, waitForClose } from '../helpers/spawn-isolated'
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -229,8 +231,13 @@ test('the command records a flight from a loopback link without sending the vehi
   await new Promise<void>(resolve => free.close(() => resolve()))
   let replies = 0
   peer.on('message', () => replies++)
-  const child = Bun.spawn(['./buddy', 'openfarming:record', '12', root, '--port', String(port), '--origin=50,10', '--no-camera'], { stdout: 'pipe', stderr: 'pipe' })
-  const guard = setTimeout(() => child.kill('SIGKILL'), 40_000)
+  const child = spawn('./buddy', ['openfarming:record', '12', root, '--port', String(port), '--origin=50,10', '--no-camera'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const exited = waitForClose(child)
+  const stdoutPromise = collectStream(child.stdout)
+  const stderrPromise = collectStream(child.stderr)
+  let childExited = false
+  void exited.then(() => { childExited = true })
+  const guard = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 40_000)
   let sequence = 0, bootMs = 1000
   const send = (armed: boolean) => {
     const battery = new Uint8Array(31), position = new Uint8Array(28)
@@ -244,10 +251,14 @@ test('the command records a flight from a loopback link without sending the vehi
     peer.send(Buffer.concat(frames.map(([id, payload]) => encodeFrame(id, payload, sequence++ % 256, 1, 1))), port, '127.0.0.1')
   }
   try {
-    while (!existsSync(join(root, 'flight-12', 'track.jsonl'))) { send(true); await Bun.sleep(250) }
+    while (!existsSync(join(root, 'flight-12', 'track.jsonl'))) {
+      if (childExited) throw new Error(`openfarming:record exited early: ${await stderrPromise}`)
+      send(true)
+      await Bun.sleep(250)
+    }
     for (let i = 0; i < 10; i++) { send(true); await Bun.sleep(250) }
-    while (child.exitCode === null) { send(false); await Bun.sleep(250) }
-    const output = await new Response(child.stdout).text()
+    while (!childExited) { send(false); await Bun.sleep(250) }
+    const [output] = await Promise.all([stdoutPromise, stderrPromise, exited])
     expect(JSON.parse(output.trim().split('\n').at(-1)!)).toMatchObject({ camera: 'none', pictures: 0 })
     const flight = readRecording(join(root, 'flight-12'))
     expect(flight.ended).toBe(true)
@@ -257,7 +268,8 @@ test('the command records a flight from a loopback link without sending the vehi
   }
   finally {
     clearTimeout(guard)
-    if (child.exitCode === null) child.kill('SIGKILL')
+    reapPidGroup(child.pid, 'SIGKILL')
+    await exited
     peer.close()
   }
 }, 45_000)

@@ -153,9 +153,9 @@ export async function runHerdSuite(ctx: FarmBrowserContext): Promise<void> {
     console.log('PASS offline herd marks, wrong image refusal, downloaded reference through Buddy, undo and resume')
   }
   finally {
-    rmSync(herdRoot, { recursive: true, force: true })
-    await restoreNetwork()
     await setDownloadDirectory(cdp, null)
+    await restoreNetwork()
+    rmSync(herdRoot, { recursive: true, force: true })
   }
 }
 
@@ -410,9 +410,9 @@ export async function runMappingSuite(ctx: FarmBrowserContext): Promise<void> {
     console.log('PASS disk-backed survey cost and storage follow the previewed direction and clear on fallback to memory')
   }
   finally {
-    rmSync(fieldRoot, { recursive: true, force: true })
-    await restoreNetwork()
     await setDownloadDirectory(cdp, null)
+    await restoreNetwork()
+    rmSync(fieldRoot, { recursive: true, force: true })
   }
   if (process.env.DRONE_TEST_PACKAGED_UI !== '1') assert(await navigate(cdp, participantUrl('mapping')))
   await click(cdp, { selector: 'button', text: 'Run survey scenario' })

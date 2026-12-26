@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { runSpawnSync } from './lib/bounded-spawn'
 import { checkFieldTargets, checkHeldOutTargets } from '../resources/functions/drone/mapping/field-checks'
 import { measurePhotoMarks, photoModel } from '../resources/functions/drone/mapping/photo-marks'
 import type { SurveyTarget } from '../resources/functions/drone/mapping/field-checks'
@@ -38,10 +38,13 @@ const inventory = names.map((name) => {
 const imagesSha256 = hash(inventory)
 assert.equal(imagesSha256, '4db723b4c42c5a37fb67975fed11128009a9ddcda00a497ae846b80568d9a775')
 function colmap(...args: string[]) {
-  return execFileSync('colmap', args, {
+  const result = runSpawnSync('colmap', args, {
     cwd, encoding: 'utf8', timeout: 1800000, stdio: ['ignore', 'pipe', 'inherit'],
     env: { ...process.env, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '2' },
   })
+  if (result.error) throw result.error
+  assert.equal(result.status, 0, `colmap ${args[0] ?? ''} failed with status=${result.status} signal=${result.signal ?? 'none'}`)
+  return result.stdout ?? ''
 }
 const version = colmap('-h').split('\n')[0]!
 assert.match(version, /^COLMAP 3\.10\b/)

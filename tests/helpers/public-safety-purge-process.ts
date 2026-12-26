@@ -3,25 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ISOLATED_BUNFIG, reapPidGroup, runBoundedProcess } from './spawn-isolated'
-
-function collectStream(stream: NodeJS.ReadableStream | null): Promise<string> {
-  if (!stream) return Promise.resolve('')
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    stream.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
-    stream.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    stream.on('error', reject)
-  })
-}
-
-function waitForClose(child: ChildProcess): Promise<number | null> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(child.exitCode)
-  return new Promise(resolve => {
-    child.once('close', code => resolve(code))
-    child.once('error', () => resolve(child.exitCode))
-  })
-}
+import { collectStream, ISOLATED_BUNFIG, reapPidGroup, runBoundedProcess, waitForClose } from './spawn-isolated'
 
 export async function qualifyPurgeProcessRecovery(stage: 'unlink-before-result-commit' | 'aliases-before-result-commit' | 'directory-before-result-commit' = 'unlink-before-result-commit'): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), 'drone-incident-access-purge-process-'))

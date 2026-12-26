@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { runDetachedCommand } from '../../../scripts/lib/bounded-spawn'
 import { setupHandoverFixture } from './handover-setup'
 import { createExecutionCallbackObserver } from '../../helpers/execution-worker-observation'
 
@@ -265,8 +266,13 @@ const server = await route.serve({ hostname: '127.0.0.1', port: 0, nativeRoutes:
 if (process.env.EXECUTION_BROWSER_EVIDENCE) { await mkdir(process.env.EXECUTION_BROWSER_EVIDENCE, { recursive: true }); await writeFile(join(process.env.EXECUTION_BROWSER_EVIDENCE, 'compiled.html'), html) }
 await writeFile(join(root, 'execution-credentials.json'), JSON.stringify({ url: `http://127.0.0.1:${server.port}`, key: seeded.key, sourceDigest: seeded.source.digest, token: fixture.senderToken, control: secret }), { mode: 0o600 })
 try {
-  const child = Bun.spawn([process.execPath, `--config=${join(root, 'bunfig.toml')}`, '--no-env-file', join(source, 'tests/helpers/execution-browser-driver.ts')], { cwd: root, env: process.env, stdout: 'inherit', stderr: 'inherit' })
-  assert.equal(await child.exited, 0, 'Isolated real execution browser driver must pass')
+  const child = await runDetachedCommand(
+    process.execPath,
+    [`--config=${join(root, 'bunfig.toml')}`, '--no-env-file', join(source, 'tests/helpers/execution-browser-driver.ts')],
+    { cwd: root, env: process.env, timeoutMs: 180_000 },
+  )
+  assert.equal(child.timedOut, false, 'Isolated real execution browser driver must not time out')
+  assert.equal(child.exitCode, 0, 'Isolated real execution browser driver must pass')
 }
 finally {
   releaseStart?.(); releaseCredit?.(); releaseWorkspace?.(); releasePreAdmissionReads()

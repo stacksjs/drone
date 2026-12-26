@@ -179,6 +179,6 @@ try {
   }
 }
 finally {
-  rmSync(practiceRoot, { recursive: true, force: true })
   await close?.()
+  rmSync(practiceRoot, { recursive: true, force: true })
 }

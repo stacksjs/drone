@@ -1,39 +1,55 @@
 import { expect, test } from 'bun:test'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { collectStream, ISOLATED_BUNFIG, reapPidGroup, runBoundedProcess, waitForClose } from '../helpers/spawn-isolated'
 
 // Every old state is produced with immutable published B services and actual SQLite/filesystem.
 // Interrupted/blocked states use fresh-process public reconciliation after genuine SIGKILL barriers.
 for (const state of ['complete', 'intent', 'prepared', 'interrupted', 'blocked']) test(`native purge migrations preserve actual published B ${state} evidence`, async () => {
   const root = await mkdtemp(join(tmpdir(), 'drone-incident-access-purge-migration-'))
   const config = join(root, 'bunfig.toml')
-  await writeFile(config, 'preload=[]\n')
+  await writeFile(config, ISOLATED_BUNFIG)
   const fixture = `${import.meta.dir}/../fixtures/public-safety-access/purge-migration.ts`
-  const env = { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite') }
-  let active: ReturnType<typeof Bun.spawn> | undefined
-  const spawn = (mode: string) => Bun.spawn([process.execPath, `--config=${config}`, '--no-env-file', fixture, mode, state], { cwd: root, env, stdout: 'pipe', stderr: 'pipe' })
+  const env: NodeJS.ProcessEnv = {
+    APP_ENV: 'test',
+    APP_DEBUG: 'false',
+    NODE_ENV: 'test',
+    DB_CONNECTION: 'sqlite',
+    DB_DATABASE_PATH: join(root, 'access.sqlite'),
+  }
+  let active: ChildProcess | undefined
   async function run(mode: string) {
-    const child = active = spawn(mode)
-    const timeout = setTimeout(() => { if (child.exitCode === null) { try { process.kill(child.pid, 'SIGKILL') } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error } } }, 120000)
-    try {
-      const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
-      expect(code, `${mode} ${state}\n${stdout}\n${stderr}`).toBe(0)
-      return stdout
-    }
-    finally { clearTimeout(timeout); active = undefined }
+    const result = await runBoundedProcess(
+      process.execPath,
+      ['--no-install', `--config=${config}`, '--no-env-file', fixture, mode, state],
+      { cwd: root, env, timeoutMs: 120_000 },
+    )
+    expect(result.timedOut).toBe(false)
+    expect(result.code, `${mode} ${state}\n${result.stdout}\n${result.stderr}`).toBe(0)
+    return result.stdout
   }
   try {
     await run('stage')
     if (state === 'complete') await run('seed')
     else {
-      const child = active = spawn('seed'), output = new Response(child.stdout).text(), errors = new Response(child.stderr).text()
-      const deadline = Date.now() + 120000
-      while (!existsSync(join(root, 'kill-ready')) && child.exitCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
-      expect(existsSync(join(root, 'kill-ready')), `${state}\n${child.exitCode === null ? 'Native barrier not reached' : `${await output}\n${await errors}`}`).toBe(true)
-      process.kill(child.pid, 'SIGKILL')
-      await child.exited
+      const child = active = spawn(
+        process.execPath,
+        ['--no-install', `--config=${config}`, '--no-env-file', fixture, 'seed', state],
+        { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
+      )
+      const exited = waitForClose(child)
+      const output = collectStream(child.stdout)
+      const errors = collectStream(child.stderr)
+      const deadline = Date.now() + 120_000
+      while (!existsSync(join(root, 'kill-ready')) && child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      expect(existsSync(join(root, 'kill-ready')), `${state}\n${child.exitCode === null && child.signalCode === null ? 'Native barrier not reached' : `${await output}\n${await errors}`}`).toBe(true)
+      reapPidGroup(child.pid, 'SIGKILL')
+      await exited
       expect(child.signalCode).toBe('SIGKILL')
       await Promise.all([output, errors])
       active = undefined
@@ -43,10 +59,9 @@ for (const state of ['complete', 'intent', 'prepared', 'interrupted', 'blocked']
     expect(await run('upgrade')).toContain(`PASS actual published B ${state} schema/data upgrade is lossless`)
   }
   finally {
-    if (active?.exitCode === null) {
-      try { process.kill(active.pid, 'SIGKILL') }
-      catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error }
-      await active.exited
+    if (active) {
+      reapPidGroup(active.pid, 'SIGKILL')
+      await waitForClose(active)
     }
     await rm(root, { recursive: true, force: true })
   }

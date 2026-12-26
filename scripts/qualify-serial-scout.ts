@@ -28,8 +28,9 @@ export async function qualifySerialScout(installed: string, root: string) {
     assert(device)
     assert.match(device, /^\/dev\/pts\/\d+$/)
     const receiver = spawn(executable, ['telemetry:receive', 'px4', '--serial', device, '--summary'],
-      { cwd: installed, stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000, detached: true })
+      { cwd: installed, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
     const ended = once(receiver, 'close')
+    const receiverTimeout = setTimeout(() => reapProcessGroup(receiver, 'SIGKILL'), 180000)
     const output = createInterface({ input: receiver.stdout })[Symbol.asyncIterator]()
     let errors = ''
     receiver.stderr.on('data', data => { errors += data })
@@ -60,10 +61,11 @@ export async function qualifySerialScout(installed: string, root: string) {
       await send()
       const camera = spawn(executable, ['payloads:capture', '--driver', 'imx500', '--project', installed, '--output', series,
         '--rectify', join(root, 'lens.json'), '--series', join(installed, 'examples/survey-series.json'), '--frames', '134'],
-      { cwd: root, timeout: 150000, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
+      { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
         env: { HOME: root, DRONE_CAMERA_PYTHON: resolve('tests/fixtures/camera/still.py'), FIXTURE_CAMERA_COUNT: '1',
           FIXTURE_JPEG: join(root, 'scene.jpg'), FIXTURE_SYNC_DELAY: '1' } })
       const captured = once(camera, 'close')
+      const cameraTimeout = setTimeout(() => reapProcessGroup(camera, 'SIGKILL'), 150000)
       let receipt = '', failure = ''
       camera.stdout.on('data', data => { receipt += data })
       camera.stderr.on('data', data => { failure += data })
@@ -77,7 +79,8 @@ export async function qualifySerialScout(installed: string, root: string) {
         assert.equal((await captured)[0], 0, failure)
       }
       finally {
-        if (camera.exitCode === null && camera.signalCode === null) reapProcessGroup(camera, 'SIGKILL')
+        clearTimeout(cameraTimeout)
+        reapProcessGroup(camera, 'SIGKILL')
         await captured
       }
       const capture = JSON.parse(receipt)
@@ -121,7 +124,8 @@ export async function qualifySerialScout(installed: string, root: string) {
       return { synthetic: true, positionBatchesDuringCapture: during, telemetry, bench }
     }
     finally {
-      if (receiver.exitCode === null && receiver.signalCode === null) reapProcessGroup(receiver, 'SIGKILL')
+      clearTimeout(receiverTimeout)
+      reapProcessGroup(receiver, 'SIGKILL')
       await ended
     }
   }

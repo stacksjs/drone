@@ -734,8 +734,8 @@ export async function runGroundSuite(ctx: FarmBrowserContext): Promise<void> {
     console.log('PASS blind pest and fence maps, wrong worksheet refusal, offline downloads, resume and native comparison')
   }
   finally {
-    rmSync(groundRoot, { recursive: true, force: true })
-    await restoreNetwork()
     await setDownloadDirectory(cdp, null)
+    await restoreNetwork()
+    rmSync(groundRoot, { recursive: true, force: true })
   }
 }

@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { reapPidGroup, waitForClose } from '../helpers/spawn-isolated'
 
 const failure = 'Farming collection preview unavailable: invalid declaration, rejected collection or output failure\n'
 const example = resolve('examples/farming-collection.json')
@@ -10,8 +11,9 @@ const example = resolve('examples/farming-collection.json')
 async function command(request: string, directory: string, entry: 'source' | 'buddy' = 'source', mode: 'normal' | 'delayed' | 'closed' | 'both-closed' = 'normal') {
   const path = process.execPath.slice(0, process.execPath.lastIndexOf('/')) + ':' + (process.env.PATH ?? '')
   const child = spawn(entry === 'source' ? process.execPath : './buddy', entry === 'source' ? ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'farming:collect', request, directory] : ['farming:collect', request, directory], {
-    cwd: process.cwd(), env: { ...process.env, PATH: path }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: process.cwd(), env: { ...process.env, PATH: path }, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
   })
+  const closed = waitForClose(child)
   const stdout: Buffer[] = [], stderr: Buffer[] = []
   let stdoutBytes = 0, stderrBytes = 0, overflow = false, timedOut = false, stdoutEof = false, stderrEof = false, pausedAfterMarker = false
   if (mode === 'closed' || mode === 'both-closed') child.stdout.destroy()
@@ -23,13 +25,13 @@ async function command(request: string, directory: string, entry: 'source' | 'bu
     const remaining = Math.max(0, 16777217 - stdoutBytes)
     stdoutBytes += chunk.length
     if (remaining) stdout.push(chunk.subarray(0, remaining))
-    if (stdoutBytes > 16777216) { overflow = true; child.kill('SIGKILL') }
+    if (stdoutBytes > 16777216) { overflow = true; reapPidGroup(child.pid, 'SIGKILL') }
   })
   child.stderr.on('data', (chunk: Buffer) => {
     const remaining = Math.max(0, 4097 - stderrBytes)
     stderrBytes += chunk.length
     if (remaining) stderr.push(chunk.subarray(0, remaining))
-    if (stderrBytes > 4096) { overflow = true; child.kill('SIGKILL') }
+    if (stderrBytes > 4096) { overflow = true; reapPidGroup(child.pid, 'SIGKILL') }
   })
   let resume: ReturnType<typeof setTimeout> | undefined
   const marker = mode === 'delayed' ? setInterval(() => {
@@ -37,16 +39,17 @@ async function command(request: string, directory: string, entry: 'source' | 'bu
     clearInterval(marker!)
     resume = setTimeout(() => { pausedAfterMarker = child.exitCode === null; child.stdout.resume() }, 200)
   }, 20) : undefined
-  const guard = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, 120000)
+  const guard = setTimeout(() => { timedOut = true; reapPidGroup(child.pid, 'SIGKILL') }, 120000)
   try {
-    const exitCode = await new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve) })
+    const exitCode = await closed
     return { stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), exitCode, overflow, timedOut, stdoutEof, stderrEof, pausedAfterMarker }
   }
   finally {
     clearTimeout(guard)
     if (marker !== undefined) clearInterval(marker)
     if (resume !== undefined) clearTimeout(resume)
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    reapPidGroup(child.pid, 'SIGKILL')
+    await closed
   }
 }
 

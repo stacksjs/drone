@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { command } from '@stacksjs/testing'
-import { spawn } from 'node:child_process'
+import { runClosedStdoutProcess } from '../helpers/spawn-isolated'
 
 test('native Buddy delivery prints bounded modeled custody, landing and reserve facts', async () => {
   const result = await command(['cargo:deliver']).withTimeout(30000)
@@ -78,18 +78,8 @@ test('native delivery final options reject coercion without echoing caller detai
 }, 130000)
 
 test('a closed delivery stdout exits with an awaited fixed error and no success payload', async () => {
-  const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cargo:deliver'], { stdio: ['ignore', 'pipe', 'pipe'] })
-  child.stdout.destroy()
-  let stderr = '', timedOut = false
-  child.stderr.on('data', (chunk: Buffer) => {
-    stderr += chunk.toString('utf8')
-    if (Buffer.byteLength(stderr) > 8192) child.kill('SIGKILL')
-  })
-  const guard = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, 30000)
-  let code: number | null
-  try { code = await new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve) }) }
-  finally { clearTimeout(guard) }
-  expect(timedOut).toBe(false)
-  expect(code).toBe(1)
-  expect(stderr).toBe('Cargo delivery simulation failed: invalid input, unavailable result or output failure\n')
+  const result = await runClosedStdoutProcess(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cargo:deliver'], { timeoutMs: 30_000 })
+  expect(result.timedOut).toBe(false)
+  expect(result.code).toBe(1)
+  expect(result.stderr).toBe('Cargo delivery simulation failed: invalid input, unavailable result or output failure\n')
 }, 40000)

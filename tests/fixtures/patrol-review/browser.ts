@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { runDetachedCommand } from '../../../scripts/lib/bounded-spawn'
 import { intent, openNativeFixture } from './http-fixture'
 
 const fixture = await openNativeFixture()
@@ -33,8 +34,13 @@ try {
   } })
   try {
     await writeFile(join(fixture.root, 'credentials.json'), JSON.stringify({ url: `http://127.0.0.1:${front.port}`, token: token.plainTextToken, readOnly: readOnly.plainTextToken, control }), { mode: 0o600 })
-    const driver = Bun.spawn([process.execPath, `--config=${join(fixture.root, 'bunfig.toml')}`, '--no-env-file', join(fixture.source, 'tests/helpers/patrol-review-browser-driver.ts')], { cwd: fixture.root, env: process.env, stdout: 'inherit', stderr: 'inherit' })
-    assert.equal(await driver.exited, 0, 'The browser driver must pass')
+    const driver = await runDetachedCommand(
+      process.execPath,
+      [`--config=${join(fixture.root, 'bunfig.toml')}`, '--no-env-file', join(fixture.source, 'tests/helpers/patrol-review-browser-driver.ts')],
+      { cwd: fixture.root, env: process.env, timeoutMs: 180_000 },
+    )
+    assert.equal(driver.timedOut, false, 'The browser driver must not time out')
+    assert.equal(driver.exitCode, 0, 'The browser driver must pass')
     const stored = await fixture.call('GET', '/api/patrol/reviews/browser', token.plainTextToken)
     assert.deepEqual(stored.data.audit.map((entry: { action: string }) => entry.action), ['created', 'approved', 'consumed', 'denied'])
     const waiting = await fixture.call('GET', '/api/patrol/reviews/waiting', token.plainTextToken)

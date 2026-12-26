@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { planFarmingObservation } from '../../resources/functions/drone/agriculture/farming-plan'
+import { reapPidGroup, waitForClose } from '../helpers/spawn-isolated'
 
 const failure = 'Farming planning preview unavailable: invalid declaration, rejected plan or output failure\n'
 const example = resolve('examples/farming-plan.json')
@@ -11,8 +12,9 @@ const example = resolve('examples/farming-plan.json')
 async function command(args: string[], entry: 'source' | 'buddy' = 'source', output: 'normal' | 'delayed' | 'closed' | 'both-closed' = 'normal') {
   const path = process.execPath.slice(0, process.execPath.lastIndexOf('/')) + ':' + (process.env.PATH ?? '')
   const child = spawn(entry === 'source' ? process.execPath : './buddy', entry === 'source' ? ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'farming:plan', ...args] : ['farming:plan', ...args], {
-    cwd: process.cwd(), env: { ...process.env, PATH: path }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: process.cwd(), env: { ...process.env, PATH: path }, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
   })
+  const closed = waitForClose(child)
   const stdout: Buffer[] = [], stderr: Buffer[] = []
   let stdoutBytes = 0, stderrBytes = 0, overflow = false, timedOut = false
   if (output === 'closed' || output === 'both-closed') child.stdout.destroy()
@@ -22,24 +24,25 @@ async function command(args: string[], entry: 'source' | 'buddy' = 'source', out
     const remaining = Math.max(0, 524289 - stdoutBytes)
     stdoutBytes += chunk.length
     if (remaining) stdout.push(chunk.subarray(0, remaining))
-    if (stdoutBytes > 524288) { overflow = true; child.kill('SIGKILL') }
+    if (stdoutBytes > 524288) { overflow = true; reapPidGroup(child.pid, 'SIGKILL') }
   })
   child.stderr.on('data', (chunk: Buffer) => {
     const remaining = Math.max(0, 4097 - stderrBytes)
     stderrBytes += chunk.length
     if (remaining) stderr.push(chunk.subarray(0, remaining))
-    if (stderrBytes > 4096) { overflow = true; child.kill('SIGKILL') }
+    if (stderrBytes > 4096) { overflow = true; reapPidGroup(child.pid, 'SIGKILL') }
   })
   const resume = output === 'delayed' ? setTimeout(() => child.stdout.resume(), 200) : null
-  const guard = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, 60000)
+  const guard = setTimeout(() => { timedOut = true; reapPidGroup(child.pid, 'SIGKILL') }, 60000)
   try {
-    const exitCode = await new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve) })
+    const exitCode = await closed
     return { stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), exitCode, overflow, timedOut }
   }
   finally {
     clearTimeout(guard)
     if (resume !== null) clearTimeout(resume)
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    reapPidGroup(child.pid, 'SIGKILL')
+    await closed
   }
 }
 

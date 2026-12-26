@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { runDetachedCommand } from '../../../scripts/lib/bounded-spawn'
 import { setupHandoverFixture } from './handover-setup'
 import { randomUUID } from 'node:crypto'
 
@@ -83,8 +84,13 @@ try {
     console.log('PASS native workspace browser verify control')
   }
   else {
-  const child = Bun.spawn([process.execPath, `--config=${join(root, 'bunfig.toml')}`, '--no-env-file', join(source, 'tests/helpers/workspace-browser-driver.ts')], { cwd: root, env: process.env, stdout: 'inherit', stderr: 'inherit' })
-  assert.equal(await child.exited, 0, 'Isolated native browser driver must pass')
+    const child = await runDetachedCommand(
+      process.execPath,
+      [`--config=${join(root, 'bunfig.toml')}`, '--no-env-file', join(source, 'tests/helpers/workspace-browser-driver.ts')],
+      { cwd: root, env: process.env, timeoutMs: 180_000 },
+    )
+    assert.equal(child.timedOut, false, 'Isolated native browser driver must not time out')
+    assert.equal(child.exitCode, 0, 'Isolated native browser driver must pass')
   }
 }
 finally { clearInterval(monitor); console.log(`QA native server maximum100ms timer drift ms: ${drift}`); releaseObservation?.(); await server.stop(true); await fixture.database.closeDatabaseConnection() }

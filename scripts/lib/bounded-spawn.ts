@@ -22,17 +22,29 @@ export function spawnDetached(
   options: Omit<SpawnOptions, 'detached'> = {},
 ): DetachedProcess {
   const child = spawn(command, [...args], { ...options, detached: true })
-  const pid = child.pid
-  if (typeof pid !== 'number' || pid <= 0)
-    throw new Error(`Failed to spawn detached process: ${command}`)
+  let spawnError: Error | null = null
   const exited = new Promise<number | null>(resolve => {
+    let settled = false
+    const finish = (code: number | null) => {
+      if (settled) return
+      settled = true
+      resolve(code)
+    }
+    child.once('error', (error: Error) => {
+      spawnError = error
+      finish(child.exitCode)
+    })
     if (child.exitCode !== null || child.signalCode !== null) {
-      resolve(child.exitCode)
+      finish(child.exitCode)
       return
     }
-    child.once('close', code => resolve(code))
-    child.once('error', () => resolve(child.exitCode))
+    child.once('close', code => finish(code))
   })
+  const pid = child.pid
+  if (typeof pid !== 'number' || pid <= 0) {
+    const detail = (spawnError as Error | null)?.message
+    throw new Error(`Failed to spawn detached process: ${command}${detail ? ` (${detail})` : ''}`)
+  }
   return {
     pid,
     get exitCode() {
@@ -74,9 +86,20 @@ export async function runDetachedCommand(
     const stdoutPromise = captureStdout && child.stdout
       ? new Promise<string>((resolve, reject) => {
           const chunks: Buffer[] = []
+          let settled = false
+          const finish = () => {
+            if (settled) return
+            settled = true
+            resolve(Buffer.concat(chunks).toString('utf8'))
+          }
           child.stdout!.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
-          child.stdout!.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-          child.stdout!.on('error', reject)
+          child.stdout!.once('end', finish)
+          child.stdout!.once('close', finish)
+          child.stdout!.once('error', (err) => {
+            if (settled) return
+            settled = true
+            reject(err)
+          })
         })
       : Promise.resolve('')
     const [exitCode, stdout] = await Promise.all([child.exited, stdoutPromise])
@@ -84,10 +107,8 @@ export async function runDetachedCommand(
   }
   finally {
     clearTimeout(timer)
-    if (child.exitCode === null) {
-      reapProcessGroup(child, 'SIGKILL')
-      await child.exited
-    }
+    reapProcessGroup(child, 'SIGKILL')
+    await child.exited
   }
 }
 

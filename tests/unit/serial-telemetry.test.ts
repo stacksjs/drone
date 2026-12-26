@@ -206,61 +206,65 @@ test('an empty serial observation and batched frames have no measurable frequenc
 
 test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tty bytes with no outbound traffic and ends on detach', async () => {
   const root = await mkdtemp(join(tmpdir(), 'drone-serial-test-'))
-  const helper = join(root, 'pty')
-  const compiled = runTestSpawnSync('cc', ['-std=c17', '-Wall', '-Wextra', '-Werror', '-o', helper, 'tests/fixtures/serial-telemetry-peer.c', '-lutil'], { encoding: 'utf8', timeout: 30_000 })
-  expect(compiled.stderr).toBe('')
-  expect(compiled.status).toBe(0)
-  const peer = spawn(helper, { detached: true, stdio: ['pipe', 'pipe', 'inherit'] })
-  const peerExit = once(peer, 'close')
-  const peerLines = createInterface({ input: peer.stdout })
-  const peerOutput = peerLines[Symbol.asyncIterator]()
-  const deadline = setTimeout(() => reapPidGroup(peer.pid, 'SIGKILL'), 30000)
-  async function peerCommand(text: string) {
-    peer.stdin.write(`${text}\n`)
-    return (await peerOutput.next()).value
-  }
-  async function send(...chunks: Uint8Array[]) {
-    expect(await peerCommand(`send ${Buffer.concat(chunks).toString('hex')}`)).toBe('sent')
-  }
-  async function withReceiver(baud: number, run: (receiver: { sample: () => Promise<Record<string, unknown>>, stop: () => void, exit: () => Promise<{ code: unknown, signal: unknown, error: string }> }) => Promise<void>, summary = false) {
-    const stdinArgs = ['telemetry:receive', 'px4', '--serial', path, '--baud', String(baud)]
-    if (summary) stdinArgs.push('--summary')
-    const command = process.env.DRONE_SERIAL_TEST_CLI
-    const child = spawn(command ?? './buddy', stdinArgs, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    const exited = once(child, 'close')
-    const lines = createInterface({ input: child.stdout })
-    const output = lines[Symbol.asyncIterator]()
-    let stderr = ''
-    child.stderr.on('data', data => { stderr += String(data) })
-    const guard = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 18000)
-    const exit = async () => { const [code, signal] = await exited; return { code, signal, error: stderr } }
-    try {
-      let ready = false
-      while (!ready) {
-        const line = await output.next()
-        if (line.done) throw new Error(`Receiver stopped before opening the tty. ${stderr}`)
-        ready = summary ? line.value === JSON.stringify({ kind: 'serial-open-v1', driver: 'px4' }) : line.value === `Receive-only px4 telemetry on ${path}`
-      }
-      expect(await peerCommand('rate')).toBe(String(baud))
-      await run({
-        stop() { reapPidGroup(child.pid, 'SIGTERM') },
-        exit,
-        async sample() {
-          const line = await output.next()
-          if (line.done) throw new Error(`Receiver ended before reporting a sample. ${stderr}`)
-          return JSON.parse(line.value)
-        },
-      })
-    }
-    finally {
-      clearTimeout(guard)
-      lines.close()
-      reapPidGroup(child.pid, 'SIGKILL')
-      await exited
-    }
-  }
-  const path = (await peerOutput.next()).value as string
+  let peer: ReturnType<typeof spawn> | undefined
+  let peerExit: Promise<unknown[]> | undefined
+  let peerLines: ReturnType<typeof createInterface> | undefined
+  let deadline: ReturnType<typeof setTimeout> | undefined
   try {
+    const helper = join(root, 'pty')
+    const compiled = runTestSpawnSync('cc', ['-std=c17', '-Wall', '-Wextra', '-Werror', '-o', helper, 'tests/fixtures/serial-telemetry-peer.c', '-lutil'], { encoding: 'utf8', timeout: 30_000 })
+    expect(compiled.stderr).toBe('')
+    expect(compiled.status).toBe(0)
+    peer = spawn(helper, { detached: true, stdio: ['pipe', 'pipe', 'inherit'] })
+    peerExit = once(peer, 'close')
+    peerLines = createInterface({ input: peer.stdout! })
+    const peerOutput = peerLines[Symbol.asyncIterator]()
+    deadline = setTimeout(() => reapPidGroup(peer?.pid, 'SIGKILL'), 30000)
+    async function peerCommand(text: string) {
+      peer!.stdin!.write(`${text}\n`)
+      return (await peerOutput.next()).value
+    }
+    async function send(...chunks: Uint8Array[]) {
+      expect(await peerCommand(`send ${Buffer.concat(chunks).toString('hex')}`)).toBe('sent')
+    }
+    const path = (await peerOutput.next()).value as string
+    async function withReceiver(baud: number, run: (receiver: { sample: () => Promise<Record<string, unknown>>, stop: () => void, exit: () => Promise<{ code: unknown, signal: unknown, error: string }> }) => Promise<void>, summary = false) {
+      const stdinArgs = ['telemetry:receive', 'px4', '--serial', path, '--baud', String(baud)]
+      if (summary) stdinArgs.push('--summary')
+      const command = process.env.DRONE_SERIAL_TEST_CLI
+      const child = spawn(command ?? './buddy', stdinArgs, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      const exited = once(child, 'close')
+      const lines = createInterface({ input: child.stdout })
+      const output = lines[Symbol.asyncIterator]()
+      let stderr = ''
+      child.stderr.on('data', data => { stderr += String(data) })
+      const guard = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 18000)
+      const exit = async () => { const [code, signal] = await exited; return { code, signal, error: stderr } }
+      try {
+        let ready = false
+        while (!ready) {
+          const line = await output.next()
+          if (line.done) throw new Error(`Receiver stopped before opening the tty. ${stderr}`)
+          ready = summary ? line.value === JSON.stringify({ kind: 'serial-open-v1', driver: 'px4' }) : line.value === `Receive-only px4 telemetry on ${path}`
+        }
+        expect(await peerCommand('rate')).toBe(String(baud))
+        await run({
+          stop() { reapPidGroup(child.pid, 'SIGTERM') },
+          exit,
+          async sample() {
+            const line = await output.next()
+            if (line.done) throw new Error(`Receiver ended before reporting a sample. ${stderr}`)
+            return JSON.parse(line.value)
+          },
+        })
+      }
+      finally {
+        clearTimeout(guard)
+        lines.close()
+        reapPidGroup(child.pid, 'SIGKILL')
+        await exited
+      }
+    }
     expect(path).toMatch(/^\/dev\/pts\/\d+$/)
     await withReceiver(115200, async ({ sample, stop, exit }) => {
       await send(heartbeat(3, 1), heartbeat(12, 2, 2), battery(10, 3), position(20, 100, 4))
@@ -373,10 +377,10 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
     }, true)
   }
   finally {
-    clearTimeout(deadline)
-    peerLines.close()
-    reapPidGroup(peer.pid, 'SIGKILL')
-    await peerExit
+    if (deadline) clearTimeout(deadline)
+    peerLines?.close()
+    reapPidGroup(peer?.pid, 'SIGKILL')
+    if (peerExit) await peerExit
     await rm(root, { recursive: true, force: true })
   }
 }, 35000)

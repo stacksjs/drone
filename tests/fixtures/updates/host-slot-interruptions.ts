@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { buildRuntime } from '../../../resources/functions/drone/runtime/build'
 import { enrollRuntimeTrust } from '../../../resources/functions/drone/updates/enrollment'
 import { abandonRuntimeFirmwareTrial, createRuntimeTrustStore, inspectRuntimeFirmwareSlots, inspectRuntimeTrustStore, recoverRuntimeTrustStore, reserveRuntimeFirmwareCandidate, rollbackRuntimeFirmwareSlot, trialRuntimeFirmwareCandidate } from '../../../resources/functions/drone/updates/store'
+import { collectStream, reapPidGroup, runTestSpawnSync, waitForClose } from '../../helpers/spawn-isolated'
 import { repository, target } from './repository'
 
 type Reference = Parameters<typeof inspectRuntimeTrustStore>[0]
@@ -30,7 +32,7 @@ async function worker(mode: string, file: string) {
 export async function qualifyHostSlotInterruptions(directory: string, project: string) {
   await mkdir(directory, { mode: 0o700 })
   const build = await buildRuntime({ project }), image = new Uint8Array(await Bun.file(build.artifact).arrayBuffer())
-  const git = spawnSync('git', ['-C', project, 'rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 10000 })
+  const git = runTestSpawnSync('git', ['-C', project, 'rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 10000 })
   assert.equal(git.status, 0)
   const sourceRevision = git.stdout.trim(), results = []
   for (const cut of ['slot-selected', 'slot-image-written', 'runtime-started', 'runtime-input-committed', 'final-clock-committed', 'runtime-confirmed']) {
@@ -45,23 +47,25 @@ export async function qualifyHostSlotInterruptions(directory: string, project: s
     const next = await reserveRuntimeFirmwareCandidate({ ...reference, repository: source, clock }), file = join(root, 'worker.json')
     await writeFile(file, JSON.stringify({ reference, source, project, cut, candidateId: next.candidate!.id } satisfies Input), { mode: 0o600 })
     // These are library-process workers, not Buddy boot tests. Keep application preloads out.
-    const child = Bun.spawn([process.execPath, import.meta.path, 'hold', file], { cwd: root, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
-    const timer = setTimeout(() => child.kill('SIGKILL'), 15000), reader = child.stdout.getReader()
+    const child = spawn(process.execPath, [import.meta.path, 'hold', file], { cwd: root, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    const exited = waitForClose(child)
+    const stderrPromise = collectStream(child.stderr)
+    const lines = createInterface({ input: child.stdout })
+    const iterator = lines[Symbol.asyncIterator]()
+    const timer = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 15000)
     let stdout = ''
     try {
-      while (!stdout.includes('\n')) {
-        const chunk = await reader.read()
-        if (chunk.done) throw new Error('Host trial worker exited before readiness')
-        stdout += new TextDecoder().decode(chunk.value)
-        if (stdout.length > 4096) throw new Error('Host trial worker output exceeded bounds')
-      }
+      const firstLine = await iterator.next()
+      if (firstLine.done) throw new Error('Host trial worker exited before readiness')
+      stdout = firstLine.value
+      if (stdout.length > 4096) throw new Error('Host trial worker output exceeded bounds')
       const ready = JSON.parse(stdout.trim()); assert.equal(ready.ready, true); assert.equal(ready.phase, cut)
-      const contender = spawnSync(process.execPath, [import.meta.path, 'contend', file], { cwd: root, encoding: 'utf8', timeout: 10000 })
+      const contender = runTestSpawnSync(process.execPath, [import.meta.path, 'contend', file], { cwd: root, encoding: 'utf8', timeout: 10000 })
       await writeFile(join(root, 'contender.stdout'), contender.stdout ?? '')
       await writeFile(join(root, 'contender.stderr'), contender.stderr ?? '')
       await writeFile(join(root, 'contender.json'), JSON.stringify({ status: contender.status, signal: contender.signal, error: contender.error?.message }))
       assert.equal(contender.status, 17)
-      child.kill('SIGKILL'); const exit = await child.exited
+      reapPidGroup(child.pid, 'SIGKILL'); const exit = await exited
       assert.equal(child.signalCode, 'SIGKILL'); assert.notEqual(exit, 0)
       const stopped = await inspectRuntimeFirmwareSlots(reference), confirmed = cut === 'runtime-confirmed'
       assert.equal(stopped.store.attempt!.phase, 'pending')
@@ -88,10 +92,12 @@ export async function qualifyHostSlotInterruptions(directory: string, project: s
       results.push({ cut, exit, signal: child.signalCode, contender: contender.status, stoppedPhase: stopped.trial!.phase, confirmedBeforeCut: confirmed, recoveredWithoutPromotion: true, freshRollback: true })
     }
     finally {
-      clearTimeout(timer); child.kill('SIGKILL'); await child.exited
+      clearTimeout(timer)
+      lines.close()
+      reapPidGroup(child.pid, 'SIGKILL')
+      await exited
       await writeFile(join(root, 'worker.stdout'), stdout)
-      await writeFile(join(root, 'worker.stderr'), await new Response(child.stderr).text())
-      await reader.cancel(); reader.releaseLock()
+      await writeFile(join(root, 'worker.stderr'), await stderrPromise)
     }
   }
   await writeFile(join(directory, 'results.json'), JSON.stringify(results, null, 2))

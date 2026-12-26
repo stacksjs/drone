@@ -164,24 +164,21 @@ test('owned harbour return and disturbance finish while collision and sensor/aut
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { runBoundedProcess } from '../helpers/spawn-isolated'
 test('native surface command writes a self-describing modeled survey artifact', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'drone-surface-cli-'))
   try {
     const file = join(directory, 'harbour.json')
-    const proc = Bun.spawn([process.execPath, '--no-env-file', `--config=${resolve('tests/fixtures/process/bunfig.toml')}`, resolve('tests/fixtures/surface/cli.ts'), 'surface:simulate', '--scenario', 'nominal', '--seconds', '120', '--survey', file], { cwd: directory, stdout: 'pipe', stderr: 'pipe' })
-    const timer = setTimeout(() => proc.kill('SIGKILL'), 170000)
-    try {
-      const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
-      expect(stderr).toBe(''); expect(code).toBe(0)
-      const report = JSON.parse(stdout)
-      expect(report.status).toBe('completed'); expect(report.exportedSoundings).toBeGreaterThan(1000)
-      const survey = JSON.parse(await readFile(file, 'utf8'))
-      expect(survey.metadata.physicalValidation).toBe(false)
-      expect(survey.soundings[0].pose.provenance.attitudePrediction).toBe('qualified-gyro-hold')
-      expect(survey.soundings[0].raw.clockSigmaMs).toBe(1)
-      expect(survey.soundings[0].pose.timeSigmaMs).toBe(2)
-    }
-    finally { clearTimeout(timer); proc.kill('SIGKILL'); await proc.exited }
+    const result = await runBoundedProcess(process.execPath, ['--no-env-file', `--config=${resolve('tests/fixtures/process/bunfig.toml')}`, resolve('tests/fixtures/surface/cli.ts'), 'surface:simulate', '--scenario', 'nominal', '--seconds', '120', '--survey', file], { cwd: directory, timeoutMs: 170_000 })
+    expect(result.timedOut).toBe(false)
+    expect(result.stderr).toBe(''); expect(result.code).toBe(0)
+    const report = JSON.parse(result.stdout)
+    expect(report.status).toBe('completed'); expect(report.exportedSoundings).toBeGreaterThan(1000)
+    const survey = JSON.parse(await readFile(file, 'utf8'))
+    expect(survey.metadata.physicalValidation).toBe(false)
+    expect(survey.soundings[0].pose.provenance.attitudePrediction).toBe('qualified-gyro-hold')
+    expect(survey.soundings[0].raw.clockSigmaMs).toBe(1)
+    expect(survey.soundings[0].pose.timeSigmaMs).toBe(2)
   }
   finally { await rm(directory, { recursive: true, force: true }) }
 }, 180000)

@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
 import { command } from '@stacksjs/testing'
-import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { runClosedStdoutProcess } from '../helpers/spawn-isolated'
 
 test('native patrol command defaults to one bounded neutral JSON summary with no decisions or authority', async () => {
   const run = await command(['patrol:simulate']).withTimeout(60000)
@@ -21,29 +21,11 @@ test('actual closed stdout reports failure while its already published neutral d
   const directory = await mkdtemp(join(tmpdir(), 'patrol-response-withheld-'))
   try {
     const target = join(directory, 'dataset')
-    const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'patrol:simulate', '--output', target], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] })
-    child.stdout.destroy()
-    let stderr = '', timedOut = false
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8')
-      if (Buffer.byteLength(stderr) > 8192) child.kill('SIGKILL')
-    })
-    const guard = setTimeout(() => {
-      timedOut = true
-      child.kill('SIGKILL')
-    }, 60000)
-    let code: number | null
-    try {
-      code = await new Promise<number | null>((resolve, reject) => {
-        child.once('error', reject)
-        child.once('close', resolve)
-      })
-    }
-    finally { clearTimeout(guard) }
-    expect(timedOut).toBe(false)
-    expect(code).toBe(1)
-    expect(stderr).toContain('Patrol simulation failed')
-    expect(stderr).not.toContain(target)
+    const result = await runClosedStdoutProcess(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'patrol:simulate', '--output', target], { cwd: process.cwd(), timeoutMs: 60_000 })
+    expect(result.timedOut).toBe(false)
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('Patrol simulation failed')
+    expect(result.stderr).not.toContain(target)
     const replay = await command(['patrol:replay', target]).withTimeout(60000)
     expect(replay.exitCode).toBe(0)
     expect(JSON.parse(replay.stdout).verified).toBe(true)

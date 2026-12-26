@@ -5,6 +5,7 @@ import { chmod, copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/pro
 import { join, resolve } from 'node:path'
 import { buildRuntime } from '../../../resources/functions/drone/runtime/build'
 import { runBoundedHostProcess } from '../../../resources/functions/host/process'
+import { reapPidGroup } from '../../helpers/spawn-isolated'
 import { qualifyHostSlotInterruptions } from './host-slot-interruptions'
 import { repository, target } from './repository'
 
@@ -67,7 +68,7 @@ export async function qualifyPortableHostSlots(directory: string, source: string
     await writeFile(input, JSON.stringify({ reference: { directory: store, enrollmentDirectory: enrollment, enrollmentSha256: enrolled.enrollmentSha256, storeSha256: created.storeSha256 }, source: repo, project, candidateId: next.candidate.id, cut: 'slot-selected', systemClock: true }), { mode: 0o600 })
     // Source-side worker owns the process cut. Every maintenance decision below goes through the copied CLI.
     const worker = Bun.spawn([process.execPath, join(import.meta.dir, 'host-slot-interruptions.ts'), 'hold', input], { cwd: directory, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', detached: true })
-    const reader = worker.stdout.getReader(), timer = setTimeout(() => worker.kill('SIGKILL'), 15000)
+    const reader = worker.stdout.getReader(), timer = setTimeout(() => reapPidGroup(worker.pid, 'SIGKILL'), 15000)
     let output = '', ready = false
     try {
       while (!output.includes('\n')) {
@@ -77,12 +78,11 @@ export async function qualifyPortableHostSlots(directory: string, source: string
         assert.ok(output.length <= 4096)
       }
       const event = JSON.parse(output.trim()); assert.equal(event.ready, true); assert.equal(event.phase, 'slot-selected'); ready = true
-      process.kill(-worker.pid, 'SIGKILL'); assert.notEqual(await worker.exited, 0); assert.equal(worker.signalCode, 'SIGKILL')
+      reapPidGroup(worker.pid, 'SIGKILL'); assert.notEqual(await worker.exited, 0); assert.equal(worker.signalCode, 'SIGKILL')
     }
     finally {
       clearTimeout(timer)
-      try { process.kill(-worker.pid, 'SIGKILL') }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
+      reapPidGroup(worker.pid, 'SIGKILL')
       await worker.exited; await reader.cancel(); reader.releaseLock()
       await writeFile(join(directory, 'worker.stdout'), output)
       await writeFile(join(directory, 'worker.stderr'), await new Response(worker.stderr).text())

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { runBoundedProcess, runTestSpawnSync } from '../helpers/spawn-isolated'
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
@@ -128,20 +129,23 @@ test('owned policy survives caller mutation and a valid expired root is only an 
 
 test('two real processes cannot enroll into the same output', async () => {
   const item = await setup(), worker = join(import.meta.dir, '../fixtures/updates/enroll-worker.ts')
-  const processes = [Bun.spawn([process.execPath, worker, JSON.stringify(item.input)], { stdout: 'pipe', stderr: 'pipe', timeout: 20000 }), Bun.spawn([process.execPath, worker, JSON.stringify(item.input)], { stdout: 'pipe', stderr: 'pipe', timeout: 20000 })]
-  const results = await Promise.all(processes.map(async child => ({ exit: await child.exited, stdout: await new Response(child.stdout).text(), stderr: await new Response(child.stderr).text() })))
-  expect(results.map(r => r.exit).sort()).toEqual([0, 1])
-  const success = results.find(r => r.exit === 0)!
+  const results = await Promise.all([
+    runBoundedProcess(process.execPath, [worker, JSON.stringify(item.input)], { timeoutMs: 20_000 }),
+    runBoundedProcess(process.execPath, [worker, JSON.stringify(item.input)], { timeoutMs: 20_000 }),
+  ])
+  expect(results.every(r => !r.timedOut)).toBe(true)
+  expect(results.map(r => r.code).sort()).toEqual([0, 1])
+  const success = results.find(r => r.code === 0)!
   const enrolled = JSON.parse(success.stdout)
   expect(inspectRuntimeTrust({ directory: item.output, enrollmentSha256: enrolled.enrollmentSha256 })).toEqual(enrolled)
-  expect(results.find(r => r.exit === 1)!.stdout).toBe('')
+  expect(results.find(r => r.code === 1)!.stdout).toBe('')
 }, 60000)
 
 test('an actual child write-limit failure leaves incomplete evidence and preserves the trusted source', async () => {
   const item = await setup(), source = await readFile(item.fixture.rootPath)
   const worker = join(import.meta.dir, '../fixtures/updates/enroll-worker.ts')
   const code = 'import os, resource, signal, sys; signal.signal(signal.SIGXFSZ, signal.SIG_IGN); resource.setrlimit(resource.RLIMIT_FSIZE, (256,256)); os.execv(sys.argv[1],sys.argv[1:])'
-  const failed = spawnSync('python3', ['-c', code, process.execPath, worker, JSON.stringify(item.input)], { timeout: 20000, encoding: 'utf8' })
+  const failed = runTestSpawnSync('python3', ['-c', code, process.execPath, worker, JSON.stringify(item.input)], { timeout: 20000, encoding: 'utf8' })
   expect(failed.error).toBeUndefined()
   expect(failed.status).toBe(1)
   expect(failed.stderr).toContain('Trust enrollment rejected')

@@ -1,17 +1,12 @@
 import { expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
+import { collectStream, reapPidGroup, runBoundedProcess, runClosedStdoutProcess, waitForClose } from '../helpers/spawn-isolated'
 
 // Native Stacks definitions through bin/drone.ts, executed as source with this pinned Bun.
 // This is not a compiled-portable or hardware qualification.
 async function sourceCommand(args: string[]) {
-  const child = Bun.spawn([process.execPath, '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:simulate', ...args], { cwd: process.cwd(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-  let timedOut = false
-  const guard = setTimeout(() => { timedOut = true; child.kill() }, 60000)
-  try {
-    const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
-    return { stdout, stderr, exitCode, timedOut }
-  }
-  finally { clearTimeout(guard) }
+  const result = await runBoundedProcess(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:simulate', ...args], { cwd: process.cwd(), timeoutMs: 60_000 })
+  return { stdout: result.stdout, stderr: result.stderr, exitCode: result.code, timedOut: result.timedOut }
 }
 
 test('native source cinema command emits exactly one bounded completed summary through EOF', async () => {
@@ -76,26 +71,22 @@ test('native final cinema options reject arrays invalid strings and usage withou
 }, 70000)
 
 test('native source cinema closed stdout exits failure with only the fixed error', async () => {
-  const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:simulate'], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] })
-  child.stdout.destroy()
-  let stderr = '', timedOut = false
-  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); if (Buffer.byteLength(stderr) > 8192) child.kill('SIGKILL') })
-  const guard = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, 60000)
-  let code: number | null
-  try { code = await new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve) }) }
-  finally { clearTimeout(guard) }
-  expect(timedOut).toBe(false)
-  expect(code).toBe(1)
-  expect(stderr).toBe('Cinema simulation failed: invalid input, unavailable result or output failure\n')
+  const result = await runClosedStdoutProcess(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:simulate'], { cwd: process.cwd(), timeoutMs: 60_000 })
+  expect(result.timedOut).toBe(false)
+  expect(result.code).toBe(1)
+  expect(result.stderr).toBe('Cinema simulation failed: invalid input, unavailable result or output failure\n')
 }, 70000)
 
 test('native source cinema delayed stdout consumption retains the complete single JSON line through EOF', async () => {
-  const child = Bun.spawn([process.execPath, '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:simulate'], { cwd: process.cwd(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+  const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:simulate'], { cwd: process.cwd(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const closed = waitForClose(child)
+  child.stdout.pause()
   let timedOut = false
-  const guard = setTimeout(() => { timedOut = true; child.kill() }, 60000)
+  const guard = setTimeout(() => { timedOut = true; reapPidGroup(child.pid, 'SIGKILL') }, 60000)
   try {
     await Bun.sleep(200)
-    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    child.stdout.resume()
+    const [stdout, stderr, code] = await Promise.all([collectStream(child.stdout), collectStream(child.stderr), closed])
     expect(timedOut).toBe(false)
     expect(code).toBe(0)
     expect(stderr).toBe('')
@@ -103,24 +94,18 @@ test('native source cinema delayed stdout consumption retains the complete singl
     expect(Buffer.byteLength(stdout)).toBeLessThanOrEqual(16384)
     expect(JSON.parse(stdout).status).toBe('completed')
   }
-  finally { clearTimeout(guard) }
+  finally { clearTimeout(guard); reapPidGroup(child.pid, 'SIGKILL'); await closed }
 }, 70000)
 
 test('Buddy discovers the same cinema command and delivers its bounded source summary', async () => {
   const path = process.execPath.slice(0, process.execPath.lastIndexOf('/')) + ':' + (process.env.PATH ?? '')
-  const child = Bun.spawn(['./buddy', 'cinema:simulate'], { cwd: process.cwd(), env: { ...process.env, PATH: path }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-  let timedOut = false
-  const guard = setTimeout(() => { timedOut = true; child.kill() }, 60000)
-  try {
-    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
-    expect(timedOut).toBe(false)
-    expect(code).toBe(0)
-    expect(stderr).toBe('')
-    expect(stdout.split('\n').length).toBe(2)
-    expect(Buffer.byteLength(stdout)).toBeLessThanOrEqual(16384)
-    expect(JSON.parse(stdout).status).toBe('completed')
-  }
-  finally { clearTimeout(guard) }
+  const result = await runBoundedProcess('./buddy', ['cinema:simulate'], { cwd: process.cwd(), env: { ...process.env, PATH: path }, timeoutMs: 60_000 })
+  expect(result.timedOut).toBe(false)
+  expect(result.code).toBe(0)
+  expect(result.stderr).toBe('')
+  expect(result.stdout.split('\n').length).toBe(2)
+  expect(Buffer.byteLength(result.stdout)).toBeLessThanOrEqual(16384)
+  expect(JSON.parse(result.stdout).status).toBe('completed')
 }, 70000)
 
 
@@ -130,27 +115,28 @@ const countedError = 'Counted cinema simulation failed: invalid input, unavailab
 async function countedCommand(flags: string[], entry: 'source' | 'buddy' = 'source', output: 'normal' | 'delayed' | 'closed' = 'normal') {
   const args = entry === 'source' ? ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:translate', ...flags] : ['cinema:translate', ...flags]
   const path = process.execPath.slice(0, process.execPath.lastIndexOf('/')) + ':' + (process.env.PATH ?? '')
-  const child = spawn(entry === 'source' ? process.execPath : './buddy', args, { cwd: process.cwd(), env: { ...process.env, PATH: path }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(entry === 'source' ? process.execPath : './buddy', args, { cwd: process.cwd(), env: { ...process.env, PATH: path }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const closed = waitForClose(child)
   let stdout = '', stderr = '', stdoutBytes = 0, stderrBytes = 0, overflow = false, timedOut = false
   if (output === 'closed') child.stdout.destroy()
   if (output === 'delayed') child.stdout.pause()
   child.stdout.on('data', (chunk: Buffer) => {
     stdoutBytes += chunk.length
-    if (stdoutBytes > 16384) { overflow = true; child.kill('SIGKILL'); return }
+    if (stdoutBytes > 16384) { overflow = true; reapPidGroup(child.pid, 'SIGKILL'); return }
     stdout += chunk.toString('utf8')
   })
   child.stderr.on('data', (chunk: Buffer) => {
     stderrBytes += chunk.length
-    if (stderrBytes > 8192) { overflow = true; child.kill('SIGKILL'); return }
+    if (stderrBytes > 8192) { overflow = true; reapPidGroup(child.pid, 'SIGKILL'); return }
     stderr += chunk.toString('utf8')
   })
   const resume = output === 'delayed' ? setTimeout(() => child.stdout.resume(), 200) : null
-  const guard = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, 60000)
+  const guard = setTimeout(() => { timedOut = true; reapPidGroup(child.pid, 'SIGKILL') }, 60000)
   try {
-    const exitCode = await new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve) })
+    const exitCode = await closed
     return { stdout, stderr, exitCode, timedOut, overflow }
   }
-  finally { clearTimeout(guard); if (resume !== null) clearTimeout(resume) }
+  finally { clearTimeout(guard); if (resume !== null) clearTimeout(resume); reapPidGroup(child.pid, 'SIGKILL'); await closed }
 }
 
 function countedObject(value: unknown, keys?: string[]): Record<string, unknown> {

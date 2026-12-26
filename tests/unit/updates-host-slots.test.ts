@@ -9,15 +9,16 @@ import { createRuntimeTrustStore, inspectRuntimeFirmwareSlots, inspectRuntimeTru
 import { repository, target } from '../fixtures/updates/repository'
 import { qualifyHostSlotInterruptions } from '../fixtures/updates/host-slot-interruptions'
 import { createHostSourceProject } from '../fixtures/updates/host-project'
+import { runTestSpawnSync } from '../helpers/spawn-isolated'
 
 let image: Uint8Array, sourceRevision: string
 beforeAll(async () => {
   const build = await buildRuntime()
   image = new Uint8Array(await Bun.file(build.artifact).arrayBuffer())
-  const git = Bun.spawn(['git', 'rev-parse', 'HEAD'], { stdout: 'pipe', stderr: 'pipe' })
-  sourceRevision = (await new Response(git.stdout).text()).trim()
-  expect(await git.exited).toBe(0)
-}, 20000)
+  const git = runTestSpawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 10_000 })
+  expect(git.status).toBe(0)
+  sourceRevision = git.stdout.trim()
+}, 120_000)
 
 test('an owned signed host image becomes known-good only through its actual fresh runtime and clean process close', async () => {
   const root = await mkdtemp(join(tmpdir(), 'drone-host-slot-'))

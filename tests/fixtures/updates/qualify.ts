@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
+import { runBoundedHostProcess } from '../../../resources/functions/host/process'
 import { repository, platform, target } from './repository'
 
 /** Qualification uses generated test payloads/keys and never executes an image. */
@@ -9,15 +10,10 @@ export async function qualifyRuntimeUpdates(directory: string, binary: string) {
   const flags = ['--target', target, '--platform', platform, '--root-sha256', fixture.rootSha256, '--minimum-release-sequence', '7']
   const results: { command: string, exit: number, stdout: string, stderr: string }[] = []
   async function run(args: string[], expected: number) {
-    const child = Bun.spawn([binary, ...args], { cwd: directory, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-    const timer = setTimeout(() => child.kill('SIGKILL'), 20000)
-    try {
-      const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
-      results.push({ command: args[0]!, exit, stdout, stderr })
-      if (exit !== expected) throw new Error(`Unexpected portable update exit: ${exit}`)
-      return stdout
-    }
-    finally { clearTimeout(timer) }
+    const executed = await runBoundedHostProcess([binary, ...args], { cwd: directory, timeoutMs: 20_000, stdoutBytes: 2_000_000, stderrBytes: 65_536, label: 'Portable update command' })
+    results.push({ command: args[0]!, exit: executed.exitCode, stdout: executed.stdout, stderr: executed.stderr })
+    if (executed.exitCode !== expected) throw new Error(`Unexpected portable update exit: ${executed.exitCode}`)
+    return executed.stdout
   }
   try {
     const staged = JSON.parse(await run(['updates:stage', repo, '--trusted-root', fixture.rootPath, '--output', candidate, ...flags], 0))

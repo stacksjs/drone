@@ -3,25 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ISOLATED_BUNFIG, reapPidGroup, runBoundedProcess, runIsolatedBun, runTestSpawnSync } from '../helpers/spawn-isolated'
-
-function collectStream(stream: NodeJS.ReadableStream | null): Promise<string> {
-  if (!stream) return Promise.resolve('')
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    stream.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
-    stream.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    stream.on('error', reject)
-  })
-}
-
-function waitForClose(child: ChildProcess): Promise<number | null> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(child.exitCode)
-  return new Promise(resolve => {
-    child.once('close', code => resolve(code))
-    child.once('error', () => resolve(child.exitCode))
-  })
-}
+import { collectStream, ISOLATED_BUNFIG, reapPidGroup, runBoundedProcess, runIsolatedBun, runTestSpawnSync, waitForClose } from '../helpers/spawn-isolated'
 
 // Public functions with native Auth/SQLite/files catch lifecycle/byte regressions, not hardware power loss.
 test('native managed dataset commits ownership before source-derived bytes and reconciles read-only', async () => {

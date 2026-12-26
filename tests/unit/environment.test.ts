@@ -9,7 +9,7 @@ import { encodeEnvironmentDataset, environmentOutputDirectory, writeEnvironmentD
 import { mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spawn } from 'node:child_process'
+import { runBoundedProcess, runClosedStdoutProcess } from '../helpers/spawn-isolated'
 import { nedToGeodetic } from '../../resources/functions/drone/estimation/frames'
 import { simulateMission } from '../../resources/functions/drone/missions/simulation'
 import { writeCompletedArtifact } from '../../resources/functions/artifacts/completed-directory'
@@ -178,14 +178,11 @@ test('native source command emits the one neutral summary and rejects malformed 
   const root = await mkdtemp(join(tmpdir(), 'environment-cli-'))
   try {
     const script = join(import.meta.dir, '../../bin/drone.ts')
+    const bunfig = join(import.meta.dir, '../../bin/bunfig.toml')
     const invoke = async (args: string[]) => {
-      const child = Bun.spawn([process.execPath, '--no-env-file', script, 'environment:simulate', ...args], { cwd: root, env: { ...process.env, APP_ENV: 'testing' }, stdout: 'pipe', stderr: 'pipe' })
-      const timeout = setTimeout(() => child.kill(), 60000)
-      try {
-        const [exitCode, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
-        return { exitCode, stdout, stderr }
-      }
-      finally { clearTimeout(timeout); if (child.exitCode === null) { child.kill(); await child.exited } }
+      const result = await runBoundedProcess(process.execPath, ['--no-install', `--config=${bunfig}`, '--no-env-file', script, 'environment:simulate', ...args], { cwd: root, env: { ...process.env, APP_ENV: 'testing' }, timeoutMs: 60_000 })
+      expect(result.timedOut).toBe(false)
+      return { exitCode: result.code, stdout: result.stdout, stderr: result.stderr }
     }
     for (const profile of ['nominal', 'sensor-loss', 'site-closure']) {
       const result = await invoke(['--profile', profile])
@@ -401,18 +398,12 @@ test('closed stdout fails after an already completed dataset without private err
   const root = await mkdtemp(join(tmpdir(), 'environment-closed-stdout-'))
   try {
     const target = join(root, 'saved')
-    const child = spawn(process.execPath, [join(import.meta.dir, '../../bin/drone.ts'), 'environment:simulate', '--output', target], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
-    child.stdout.destroy()
-    let stderr = '', timedOut = false
-    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); if (stderr.length > 8192) child.kill('SIGKILL') })
-    const guard = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, 60000)
-    let code: number | null
-    try { code = await new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve) }) }
-    finally { clearTimeout(guard) }
-    expect(timedOut).toBe(false)
-    expect(code).toBe(1)
-    expect(stderr.trim()).toBe('Environment simulation failed: invalid input, unavailable result or output failure')
-    expect(stderr).not.toContain(target)
+    const bunfig = join(import.meta.dir, '../../bin/bunfig.toml')
+    const result = await runClosedStdoutProcess(process.execPath, ['--no-install', `--config=${bunfig}`, '--no-env-file', join(import.meta.dir, '../../bin/drone.ts'), 'environment:simulate', '--output', target], { cwd: root, timeoutMs: 60_000 })
+    expect(result.timedOut).toBe(false)
+    expect(result.code).toBe(1)
+    expect(result.stderr.trim()).toBe('Environment simulation failed: invalid input, unavailable result or output failure')
+    expect(result.stderr).not.toContain(target)
     const manifest = JSON.parse(await readFile(join(target, 'manifest.json'), 'utf8'))
     expect(manifest.summary.qualified).toBe(true)
     expect(manifest.summary.dataset).toBeNull()

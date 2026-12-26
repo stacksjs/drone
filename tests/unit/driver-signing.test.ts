@@ -1,4 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { reapPidGroup, waitForClose } from '../helpers/spawn-isolated'
 import { Database } from 'bun:sqlite'
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -60,19 +63,29 @@ test('SIGKILL leaves stricter floors than any timestamp the lost process used', 
   const path = location()
   createSigningStore(path, key)
   const received = send(createMavlinkSigning({ key, linkId: 1, timestamp: () => ticks(Date.now()) }))
-  const child = Bun.spawn([process.execPath, join(import.meta.dir, '../fixtures/drivers/signing-crash.ts'), path, received.toHex()], { stdout: 'pipe', stderr: 'inherit' })
-  const reader = child.stdout.getReader()
+  const child = spawn(
+    process.execPath,
+    ['--no-install', '--config=bin/bunfig.toml', '--no-env-file', join(import.meta.dir, '../fixtures/drivers/signing-crash.ts'), path, received.toHex()],
+    { detached: true, stdio: ['ignore', 'pipe', 'inherit'] },
+  )
+  const exited = waitForClose(child)
+  const lines = createInterface({ input: child.stdout })
+  const iterator = lines[Symbol.asyncIterator]()
+  const guard = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 15_000)
   let output = ''
   try {
-    while (!output.includes('\n')) {
-      const { done, value } = await reader.read()
-      if (done) throw new Error('The signing process ended before reporting')
-      output += new TextDecoder().decode(value)
-    }
+    const first = await iterator.next()
+    if (first.done) throw new Error('The signing process ended before reporting')
+    output = first.value
     // The live owner holds the store, so a second signer cannot duplicate it.
     expect(() => openSigningStore(path)).toThrow('Another process is using this signing store')
   }
-  finally { child.kill('SIGKILL'); await child.exited }
+  finally {
+    clearTimeout(guard)
+    lines.close()
+    reapPidGroup(child.pid, 'SIGKILL')
+    await exited
+  }
   expect(child.signalCode).toBe('SIGKILL')
   const { last, admitted } = JSON.parse(output)
   expect(admitted).toBe(1)

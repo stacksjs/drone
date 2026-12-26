@@ -160,25 +160,22 @@ test('subsea profile allocates independent sensor, navigation and capture sessio
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { runBoundedProcess } from '../helpers/spawn-isolated'
 test('native subsea command exports scoped synthetic inspection evidence from outside the checkout', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'drone-subsea-cli-'))
   try {
     const file = join(directory, 'inspection.json')
     const source = `import { cli } from ${JSON.stringify(import.meta.resolve('@stacksjs/cli'))};import command from ${JSON.stringify(resolve('app/Commands/SubseaSimulate.ts'))};const app=cli('subsea-test');command(app);await app.parse(process.argv)`
     const script = join(directory, 'cli.ts'); await Bun.write(script, source)
-    const proc = Bun.spawn([process.execPath, '--no-env-file', `--config=${resolve('tests/fixtures/process/bunfig.toml')}`, script, 'subsea:simulate', '--scenario', 'nominal', '--seconds', '120', '--inspection', file], { cwd: directory, stdout: 'pipe', stderr: 'pipe' })
-    const timer = setTimeout(() => proc.kill('SIGKILL'), 60000)
-    try {
-      const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
-      expect(stderr).toBe(''); expect(code).toBe(0)
-      const report = JSON.parse(stdout), artifact = JSON.parse(await readFile(file, 'utf8'))
-      expect(report.status).toBe('completed'); expect(report.exportedFrames).toBe(1)
-      expect(report.navigationEvidence.observedSensors.gnss).toBe(0)
-      expect(artifact.physicalValidation).toBe(false)
-      expect(artifact.frames[0].camera.bytes).toHaveLength(27)
-      expect(artifact.frames[0].uncertainty.timeSigmaMs).toBe(2)
-    }
-    finally { clearTimeout(timer); proc.kill('SIGKILL'); await proc.exited }
+    const result = await runBoundedProcess(process.execPath, ['--no-env-file', `--config=${resolve('tests/fixtures/process/bunfig.toml')}`, script, 'subsea:simulate', '--scenario', 'nominal', '--seconds', '120', '--inspection', file], { cwd: directory, timeoutMs: 60_000 })
+    expect(result.timedOut).toBe(false)
+    expect(result.stderr).toBe(''); expect(result.code).toBe(0)
+    const report = JSON.parse(result.stdout), artifact = JSON.parse(await readFile(file, 'utf8'))
+    expect(report.status).toBe('completed'); expect(report.exportedFrames).toBe(1)
+    expect(report.navigationEvidence.observedSensors.gnss).toBe(0)
+    expect(artifact.physicalValidation).toBe(false)
+    expect(artifact.frames[0].camera.bytes).toHaveLength(27)
+    expect(artifact.frames[0].uncertainty.timeSigmaMs).toBe(2)
   }
   finally { await rm(directory, { recursive: true, force: true }) }
 }, 70000)

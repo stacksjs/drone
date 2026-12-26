@@ -13,7 +13,7 @@ let executable = ''
 beforeAll(async () => {
   const { directory } = await buildRuntime()
   executable = join(directory, 'drone_imu_delta_tests')
-})
+}, 120_000)
 const distance = (a: SensorVector, b: SensorVector) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 function encode(samples: { atUs: number, deltaAngleRad: SensorVector, deltaVelocityMps: SensorVector }[]) {

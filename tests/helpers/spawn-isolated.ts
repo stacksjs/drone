@@ -34,26 +34,68 @@ export interface IsolatedBunResult {
   stdout: string
   stderr: string
   timedOut: boolean
+  error?: NodeJS.ErrnoException
 }
 
-function collectStream(stream: NodeJS.ReadableStream | null): Promise<string> {
+export function collectStream(stream: NodeJS.ReadableStream | null): Promise<string> {
   if (!stream) return Promise.resolve('')
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      resolve(Buffer.concat(chunks).toString('utf8'))
+    }
     stream.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
-    stream.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    stream.on('error', reject)
+    stream.once('end', finish)
+    stream.once('close', finish)
+    stream.once('error', (err) => {
+      if (settled) return
+      settled = true
+      reject(err)
+    })
   })
 }
 
-async function waitForClose(child: ChildProcess): Promise<{ code: number | null, signal: NodeJS.Signals | null }> {
-  if (child.exitCode !== null || child.signalCode !== null)
-    return { code: child.exitCode, signal: child.signalCode }
-  return await new Promise(resolve => {
-    const onDone = (code: number | null, signal: NodeJS.Signals | null) => resolve({ code, signal })
-    child.once('close', onDone)
-    child.once('error', () => resolve({ code: child.exitCode, signal: child.signalCode }))
+export function waitForClose(child: ChildProcess): Promise<number | null> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(child.exitCode)
+  return new Promise(resolve => {
+    let settled = false
+    const finish = (code: number | null) => {
+      if (settled) return
+      settled = true
+      resolve(code)
+    }
+    child.once('close', code => finish(code))
+    child.once('error', () => finish(child.exitCode))
   })
+}
+
+function attachCloseTracker(child: ChildProcess): {
+  wait: () => Promise<{ code: number | null, signal: NodeJS.Signals | null, error?: NodeJS.ErrnoException }>
+} {
+  let done = child.exitCode !== null || child.signalCode !== null
+  let result: { code: number | null, signal: NodeJS.Signals | null, error?: NodeJS.ErrnoException } = {
+    code: child.exitCode,
+    signal: child.signalCode,
+  }
+  const waiters: Array<(value: typeof result) => void> = []
+  const settle = (next: typeof result) => {
+    if (done) return
+    done = true
+    result = next
+    for (const resolve of waiters.splice(0)) resolve(result)
+  }
+  child.once('error', (error: NodeJS.ErrnoException) => {
+    settle({ code: child.exitCode, signal: child.signalCode, error })
+  })
+  child.once('close', (code, signal) => {
+    settle({ code, signal })
+  })
+  return {
+    wait: () => done ? Promise.resolve(result) : new Promise(resolve => { waiters.push(resolve) }),
+  }
 }
 
 /**
@@ -74,13 +116,24 @@ export interface BoundedProcessOptions {
  * draining stdout and stderr concurrently to avoid pipe deadlocks and always
  * reaping the entire process group on timeout, error, or exit.
  */
-function collectBytes(stream: NodeJS.ReadableStream | null): Promise<Uint8Array> {
+export function collectBytes(stream: NodeJS.ReadableStream | null): Promise<Uint8Array> {
   if (!stream) return Promise.resolve(new Uint8Array(0))
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      resolve(new Uint8Array(Buffer.concat(chunks)))
+    }
     stream.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
-    stream.on('end', () => resolve(new Uint8Array(Buffer.concat(chunks))))
-    stream.on('error', reject)
+    stream.once('end', finish)
+    stream.once('close', finish)
+    stream.once('error', (err) => {
+      if (settled) return
+      settled = true
+      reject(err)
+    })
   })
 }
 
@@ -90,6 +143,7 @@ export interface BoundedBinaryResult {
   stdout: Uint8Array
   stderr: string
   timedOut: boolean
+  error?: NodeJS.ErrnoException
 }
 
 export async function runBoundedBinary(
@@ -104,6 +158,7 @@ export async function runBoundedBinary(
     detached: true,
     stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   })
+  const tracker = attachCloseTracker(child)
   const pid = child.pid
   let timedOut = false
   const timeoutMs = options.timeoutMs ?? 60_000
@@ -117,16 +172,23 @@ export async function runBoundedBinary(
       child.stdin.end(options.stdin)
     }
     const [closed, stdout, stderr] = await Promise.all([
-      waitForClose(child),
+      tracker.wait(),
       collectBytes(child.stdout),
       collectStream(child.stderr),
     ])
-    return { code: closed.code, signal: closed.signal, stdout, stderr, timedOut }
+    return {
+      code: closed.code,
+      signal: closed.signal,
+      stdout,
+      stderr: stderr || closed.error?.message || '',
+      timedOut,
+      ...(closed.error ? { error: closed.error } : {}),
+    }
   }
   finally {
     clearTimeout(timer)
     reapPidGroup(pid, 'SIGKILL')
-    await waitForClose(child)
+    await tracker.wait()
   }
 }
 
@@ -142,6 +204,7 @@ export async function runBoundedProcess(
     detached: true,
     stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   })
+  const tracker = attachCloseTracker(child)
   const pid = child.pid
   let timedOut = false
   const timeoutMs = options.timeoutMs ?? 60_000
@@ -155,16 +218,23 @@ export async function runBoundedProcess(
       child.stdin.end(options.stdin)
     }
     const [closed, stdout, stderr] = await Promise.all([
-      waitForClose(child),
+      tracker.wait(),
       collectStream(child.stdout),
       collectStream(child.stderr),
     ])
-    return { code: closed.code, signal: closed.signal, stdout, stderr, timedOut }
+    return {
+      code: closed.code,
+      signal: closed.signal,
+      stdout,
+      stderr: stderr || closed.error?.message || '',
+      timedOut,
+      ...(closed.error ? { error: closed.error } : {}),
+    }
   }
   finally {
     clearTimeout(timer)
     reapPidGroup(pid, 'SIGKILL')
-    await waitForClose(child)
+    await tracker.wait()
   }
 }
 
@@ -172,6 +242,43 @@ export async function runBoundedProcess(
  * Bounded `spawnSync` for unit/integration tests that always enforces a finite
  * timeout and `SIGKILL` escalation so stuck test helpers cannot wedge CI.
  */
+export async function runClosedStdoutProcess(
+  command: string,
+  args: readonly string[] = [],
+  options: { cwd?: string, env?: NodeJS.ProcessEnv, timeoutMs?: number, maxStderrBytes?: number } = {},
+): Promise<{ code: number | null, stderr: string, timedOut: boolean, overflow: boolean }> {
+  const child = spawn(command, [...args], {
+    cwd: options.cwd,
+    env: options.env,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const tracker = attachCloseTracker(child)
+  child.stdout?.destroy()
+  let stderr = '', overflow = false, timedOut = false
+  const maxStderr = options.maxStderrBytes ?? 8192
+  child.stderr?.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString('utf8')
+    if (Buffer.byteLength(stderr) > maxStderr) {
+      overflow = true
+      reapPidGroup(child.pid, 'SIGKILL')
+    }
+  })
+  const guard = setTimeout(() => {
+    timedOut = true
+    reapPidGroup(child.pid, 'SIGKILL')
+  }, options.timeoutMs ?? 60_000)
+  try {
+    const closed = await tracker.wait()
+    return { code: closed.code, stderr, timedOut, overflow }
+  }
+  finally {
+    clearTimeout(guard)
+    reapPidGroup(child.pid, 'SIGKILL')
+    await tracker.wait()
+  }
+}
+
 export function runTestSpawnSync(command: string, args: readonly string[], options: SpawnSyncOptionsWithStringEncoding): SpawnSyncReturns<string>
 export function runTestSpawnSync(command: string, args?: readonly string[], options?: SpawnSyncOptionsWithBufferEncoding): SpawnSyncReturns<Buffer>
 export function runTestSpawnSync(command: string, args?: readonly string[], options?: SpawnSyncOptions): SpawnSyncReturns<string | Buffer>
@@ -190,6 +297,7 @@ export function runTestSpawnSync(
 export async function runIsolatedBun(options: IsolatedBunOptions): Promise<IsolatedBunResult> {
   const root = await mkdtemp(join(tmpdir(), options.prefix))
   let child: ChildProcess | undefined
+  let tracker: ReturnType<typeof attachCloseTracker> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let timedOut = false
   try {
@@ -224,17 +332,19 @@ export async function runIsolatedBun(options: IsolatedBunOptions): Promise<Isola
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    tracker = attachCloseTracker(child)
     const pid = child.pid
     const timeoutMs = options.timeoutMs ?? 90_000
     timer = setTimeout(() => {
       timedOut = true
       reapPidGroup(pid, 'SIGKILL')
     }, timeoutMs)
-    const [closed, stdout, stderr] = await Promise.all([
-      waitForClose(child),
+    const [closed, stdout, stderrRaw] = await Promise.all([
+      tracker.wait(),
       collectStream(child.stdout),
       collectStream(child.stderr),
     ])
+    const stderr = stderrRaw || closed.error?.message || ''
     if (options.logPrefixes?.length) {
       for (const line of stdout.split('\n')) {
         if (options.logPrefixes.some(prefix => line.startsWith(prefix)))
@@ -253,6 +363,7 @@ export async function runIsolatedBun(options: IsolatedBunOptions): Promise<Isola
       stdout,
       stderr,
       timedOut,
+      ...(closed.error ? { error: closed.error } : {}),
     }
     if (options.verify) await options.verify(result, root)
     return result
@@ -261,7 +372,7 @@ export async function runIsolatedBun(options: IsolatedBunOptions): Promise<Isola
     if (timer) clearTimeout(timer)
     if (child) {
       reapPidGroup(child.pid, 'SIGKILL')
-      await waitForClose(child)
+      if (tracker) await tracker.wait()
     }
     await rm(root, { recursive: true, force: true })
   }

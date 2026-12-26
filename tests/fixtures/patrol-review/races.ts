@@ -63,7 +63,7 @@ async function main() {
     let timedOut = false
     const guard = setTimeout(() => {
       timedOut = true
-      for (const item of launched) item.child.kill()
+      for (const item of launched) item.child.kill('SIGKILL')
     }, 25000)
     try {
       await Promise.all(launched.map(item => item.preflight))
@@ -121,7 +121,7 @@ async function main() {
     }
     finally {
       clearTimeout(guard)
-      for (const item of launched) if (item.child.exitCode === null) item.child.kill()
+      for (const item of launched) if (item.child.exitCode === null) item.child.kill('SIGKILL')
       await Promise.all(launched.map(item => item.child.exited))
     }
   }

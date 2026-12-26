@@ -101,6 +101,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
+  const probeTimeout = setTimeout(() => reapProcessGroup(child, 'SIGKILL'), 120_000)
   const memory = Buffer.alloc(424)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
   // Read only after termination. Every tick since first full coverage
@@ -728,12 +729,14 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       assert.equal(field(224), 0)
       console.log({ mode, accepted })
     }
+    assert.equal(output, 0, 'Guest must never transmit')
   }
   finally {
+    clearTimeout(probeTimeout)
     if (fd !== undefined) closeSync(fd)
     reapProcessGroup(child, 'SIGKILL')
     await closed
-    assert.equal(output, 0, 'Guest must never transmit')
+    rmSync(file, { force: true })
   }
 }
 try {

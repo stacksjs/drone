@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { runSpawnSync } from './lib/bounded-spawn'
 import { bearingErrorDeg, colmapIntrinsics, colmapPose, scoreFlatSurvey } from '../resources/functions/drone/mapping/colmap-fixture'
 import { writeSurveyDataset } from '../resources/functions/drone/mapping/export'
 import { exampleSurveyConfig } from '../resources/functions/drone/mapping/fixtures'
@@ -13,10 +13,13 @@ assert(process.argv.length === 3 && process.argv[2], 'Supply one new private out
 const root = resolve(process.argv[2])
 mkdirSync(root, { mode: 0o700 })
 function run(cwd: string, executable: string, ...args: string[]) {
-  return execFileSync(executable, args, {
+  const result = runSpawnSync(executable, args, {
     cwd, encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'inherit'],
     env: { ...process.env, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1' },
   })
+  if (result.error) throw result.error
+  assert.equal(result.status, 0, `${executable} ${args[0] ?? ''} failed with status=${result.status} signal=${result.signal ?? 'none'}`)
+  return result.stdout ?? ''
 }
 const version = run(root, 'colmap', '-h').split('\n')[0]!
 assert.match(version, /^COLMAP 3\.10\b/)

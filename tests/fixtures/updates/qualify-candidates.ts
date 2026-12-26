@@ -3,6 +3,7 @@ import { constants } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { runBoundedHostProcess } from '../../../resources/functions/host/process'
 import { platform, repository, target } from './repository'
 
 async function hash(path: string) { return createHash('sha256').update(await readFile(path)).digest('hex') }
@@ -18,15 +19,10 @@ export async function qualifyPortableCandidates(directory: string, source: strin
   const enrollment = join(directory, 'enrollment'), store = join(directory, 'store')
   const results: { command: string, binarySha256: string, exit: number, stdout: string, stderr: string }[] = []
   async function run(args: string[], expected = 0, executable = binary) {
-    const child = Bun.spawn([executable, ...args], { cwd: directory, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-    const timer = setTimeout(() => child.kill('SIGKILL'), 20000)
-    try {
-      const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
-      results.push({ command: args[0]!, binarySha256: executable === binary ? sourceSha256 : olderSha256!, exit, stdout, stderr }); assert.equal(exit, expected)
-      if (expected) { assert.equal(stdout, ''); assert.equal(stderr, 'Runtime update store unavailable: invalid trust, clock, state or storage failure\n') }
-      return stdout ? JSON.parse(stdout) : undefined
-    }
-    finally { clearTimeout(timer) }
+    const executed = await runBoundedHostProcess([executable, ...args], { cwd: directory, timeoutMs: 20_000, stdoutBytes: 2_000_000, stderrBytes: 65_536, label: 'Portable candidates command' })
+    results.push({ command: args[0]!, binarySha256: executable === binary ? sourceSha256 : olderSha256!, exit: executed.exitCode, stdout: executed.stdout, stderr: executed.stderr }); assert.equal(executed.exitCode, expected)
+    if (expected) { assert.equal(executed.stdout, ''); assert.equal(executed.stderr, 'Runtime update store unavailable: invalid trust, clock, state or storage failure\n') }
+    return executed.stdout ? JSON.parse(executed.stdout) : undefined
   }
   try {
     const enrolled = await run(['updates:enroll', '--trusted-root', fixture.rootPath, '--output', enrollment, '--target', target, '--platform', platform, '--root-sha256', fixture.rootSha256, '--minimum-release-sequence', '7'])
