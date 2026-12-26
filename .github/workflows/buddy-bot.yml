@@ -60,12 +60,13 @@ concurrency:
 
 jobs:
   buddy-bot:
-    runs-on: ubuntu-latest
+    if: ${{ github.event.schedule == '0 3,15 * * *' || github.event.schedule == '0 4 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job != 'dashboard') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
       pull-requests: write
-      issues: write
+      issues: read
 
     steps:
       - name: Checkout Code
@@ -74,7 +75,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           # Rebasing an open branch needs the history it was cut from.
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: ${{ inputs.dry_run != true }}
 
       - id: bun-version
         name: Read pinned Bun version from package.json
@@ -115,19 +116,6 @@ jobs:
           if [ "$BUDDY_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           bunx --bun @buddysh/buddy@0.11.23 "${args[@]}"
 
-      - name: Update the dependency dashboard
-        if: ${{ github.event.schedule == '15 3,15 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "dashboard"]'), inputs.job)) }}
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BUDDY_BOT_TOKEN: ${{ secrets.BUDDY_BOT_TOKEN }}
-          BUDDY_DRY_RUN: ${{ inputs.dry_run || false }}
-        run: |
-          set -euo pipefail
-          args=(dashboard)
-          if [ "$BUDDY_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          bunx --bun @buddysh/buddy@0.11.23 "${args[@]}"
-
       - name: Close landed pull requests and clean up branches
         if: ${{ github.event.schedule == '0 4 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "check"]'), inputs.job)) }}
         shell: bash
@@ -138,5 +126,45 @@ jobs:
         run: |
           set -euo pipefail
           args=(update-check)
+          if [ "$BUDDY_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          bunx --bun @buddysh/buddy@0.11.23 "${args[@]}"
+
+  buddy-dashboard:
+    if: ${{ github.event.schedule == '15 3,15 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "dashboard"]'), inputs.job)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - id: bun-version
+        name: Read pinned Bun version from package.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.engines.bun' package.json | sed -E 's/^(>=|<=|[~^=])[[:space:]]*//')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9._-]+)?$ ]]
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ steps.bun-version.outputs.version }}
+
+      - name: Update the dependency dashboard
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUDDY_DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          args=(dashboard)
           if [ "$BUDDY_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           bunx --bun @buddysh/buddy@0.11.23 "${args[@]}"

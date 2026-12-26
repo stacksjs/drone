@@ -76,7 +76,7 @@ jobs:
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/python"
           . "$RUNNER_TEMP/python/bin/activate"
-          pip install --quiet --no-cache-dir empy==3.3.4 pexpect==4.9.0 setuptools==75.8.0
+          pip install --quiet --no-cache-dir --no-deps empy==3.3.4 pexpect==4.9.0 ptyprocess==0.7.0 setuptools==75.8.0
           cd ardupilot
           test "$(git rev-parse HEAD)" = "$ARDUPILOT"
           ./waf configure --board sitl --static

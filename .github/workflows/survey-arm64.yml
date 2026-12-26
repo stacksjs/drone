@@ -11,6 +11,9 @@ on:
       - bin/bunfig.toml
       - bin/drone.ts
       - examples/pests/route.json
+      - examples/survey-74wh.json
+      - examples/survey-packs.json
+      - examples/survey-series.json
       - scripts/field-marker-sheet.ts
       - scripts/qualify-distinct-visit.ts
       - scripts/qualify-archive-map.ts
