@@ -130,7 +130,7 @@ export function createCargoDeliveryCoordinator(input: unknown, mechanism: Modele
       }
     },
     poll(nowMs): VehiclePayloadAck | null {
-      if (!Number.isSafeInteger(nowMs) || nowMs < lastPollMs) throw new RangeError('cargo-delivery-clock')
+      if (!Number.isSafeInteger(nowMs) || nowMs < 0 || nowMs < lastPollMs) throw new RangeError('cargo-delivery-clock')
       lastPollMs = nowMs
       if (!pending || closed) return null
       const c = observed, m = c?.measurement, pose = c?.measurementPose

@@ -6,6 +6,7 @@ import { vehicleKinds } from '../vehicles/types'
 import { authorityStates } from '../authority/supervisor'
 import { validVector } from '../controls/model'
 import { missionGraphBudget } from './graph'
+import { utf8ByteLength } from '../shared/utf8'
 export const vehicleMissionLimits = Object.freeze({ rows: 9001, bytes: 16 * 1024 * 1024, maximumMs: 180000, scheduleGapMs: 40, revisions: 8 })
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v))
 const keys = (v: object, allowed: string[]) => Object.keys(v).every(k => allowed.includes(k))
@@ -407,7 +408,7 @@ export function replayVehicleMission(trace: VehicleMissionTrace) {
   return engine
 }
 export function parseVehicleMissionTrace(text: string): VehicleMissionTrace {
-  if (new TextEncoder().encode(text).length > vehicleMissionLimits.bytes) throw new RangeError('Vehicle mission trace exceeds 16 MiB')
+  if (utf8ByteLength(text) > vehicleMissionLimits.bytes) throw new RangeError('Vehicle mission trace exceeds 16 MiB')
   let trace: VehicleMissionTrace
   try { trace = JSON.parse(text) }
   catch { throw new TypeError('Invalid vehicle mission trace JSON') }

@@ -103,5 +103,5 @@ export function environmentMission(): MissionPlan {
       ],
     }).plan
   }
-  return cachedEnvironmentMission
+  return structuredClone(cachedEnvironmentMission)
 }

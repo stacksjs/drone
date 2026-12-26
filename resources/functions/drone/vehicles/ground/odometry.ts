@@ -35,6 +35,23 @@ export interface GroundOdometryChassis {
 export const differentialOdometryChassis: GroundOdometryChassis = Object.freeze({ calibration: 'ground-4096-015-060-v1', radiusM: groundModel.radiusM, trackM: groundModel.trackM, encoderCountsPerRev: groundModel.encoderCountsPerRev, axleBehindReferenceM: 0 })
 /** Encoder counts are calibrated to wheel travel, integrated at IMU yaw, then corrected against owned GNSS estimates. */
 export function createGroundOdometry(chassis: GroundOdometryChassis = differentialOdometryChassis) {
+  if (!chassis || typeof chassis !== 'object'
+    || typeof chassis.calibration !== 'string' || chassis.calibration.length === 0
+    || !Number.isFinite(chassis.radiusM) || !(chassis.radiusM > 0)
+    || !Number.isFinite(chassis.trackM) || !(chassis.trackM > 0)
+    || !Number.isFinite(chassis.encoderCountsPerRev) || !(chassis.encoderCountsPerRev > 0)
+    || !Number.isFinite(chassis.axleBehindReferenceM)
+    || (chassis.steeringLimitRad !== undefined && (!Number.isFinite(chassis.steeringLimitRad) || !(chassis.steeringLimitRad > 0)))) {
+    throw new RangeError('Invalid ground odometry chassis')
+  }
+  const cfg: GroundOdometryChassis = {
+    calibration: chassis.calibration,
+    radiusM: chassis.radiusM,
+    trackM: chassis.trackM,
+    encoderCountsPerRev: chassis.encoderCountsPerRev,
+    axleBehindReferenceM: chassis.axleBehindReferenceM,
+    ...(chassis.steeringLimitRad !== undefined ? { steeringLimitRad: chassis.steeringLimitRad } : {}),
+  }
   let previous: VehicleMeasurement | null = null, signature = '', position: [number, number, number] = [0, 0, 0], wheelSpeed = 0, wheelYawRate = 0, slipSince: number | null = null
   let lastNow = -1
   function invalid(reason: string, resetSlip = true): GroundObservation { if (resetSlip) slipSince = null; return { healthy: false, reason, positionM: [...position], speedMps: 0, wheelSpeedMps: wheelSpeed, yawRad: 0, yawRateRadS: 0, obstacleM: 0, personM: 0, onSurface: false, stopped: false, guardClosed: false, emergency: true, uncertaintyM: 100 } }
@@ -48,7 +65,7 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
       if (!packet || packet.version !== 1 || packet.vehicle !== 'ground' || packet.evidence !== 'modeled-vehicle-sensors' || packet.reference !== reference || !Number.isSafeInteger(packet.sequence) || packet.sequence < 1 || !Number.isSafeInteger(packet.capturedAtMs) || !Number.isSafeInteger(packet.receivedAtMs) || packet.receivedAtMs - packet.capturedAtMs < 20 || packet.receivedAtMs - packet.capturedAtMs > 100 || packet.receivedAtMs > nowMs || packet.capturedAtMs < 0 || nowMs - packet.capturedAtMs + 1 > 140) return invalid('ground-sensor-stale-or-reference')
       const v = packet.values
       const counts = v.encoderCounts
-      if (!Array.isArray(counts) || counts.length !== 2 || !counts.every(n => Number.isSafeInteger(n) && Math.abs(n) < 1e9) || v.calibration !== chassis.calibration || (chassis.steeringLimitRad !== undefined && (typeof v.steeringRad !== 'number' || !Number.isFinite(v.steeringRad) || Math.abs(v.steeringRad) > chassis.steeringLimitRad)) || v.clockUncertaintyMs !== 1 || !['obstacleMm', 'personMm'].every(k => Number.isInteger(v[k]) && Number(v[k]) >= 0 && Number(v[k]) <= 20000) || !['onSurface', 'stopped', 'guardClosed', 'emergency', 'bumper'].every(k => typeof v[k] === 'boolean')) return invalid('ground-sensor-invalid')
+      if (!Array.isArray(counts) || counts.length !== 2 || !counts.every(n => Number.isSafeInteger(n) && Math.abs(n) < 1e9) || v.calibration !== cfg.calibration || (cfg.steeringLimitRad !== undefined && (typeof v.steeringRad !== 'number' || !Number.isFinite(v.steeringRad) || Math.abs(v.steeringRad) > cfg.steeringLimitRad)) || v.clockUncertaintyMs !== 1 || !['obstacleMm', 'personMm'].every(k => Number.isInteger(v[k]) && Number(v[k]) >= 0 && Number(v[k]) <= 20000) || !['onSurface', 'stopped', 'guardClosed', 'emergency', 'bumper'].every(k => typeof v[k] === 'boolean')) return invalid('ground-sensor-invalid')
       const nextSignature = JSON.stringify(packet)
       if (previous && (packet.reference !== previous.reference || packet.sequence < previous.sequence || packet.capturedAtMs < previous.capturedAtMs || (packet.sequence === previous.sequence && nextSignature !== signature) || (packet.sequence > previous.sequence && packet.capturedAtMs <= previous.capturedAtMs))) return invalid('ground-sensor-replay')
       const yaw = a.eulerRad[2], speed = p.velocityMps[0]! * Math.cos(yaw) + p.velocityMps[1]! * Math.sin(yaw)
@@ -57,17 +74,17 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
       else if (packet.sequence !== previous.sequence) {
         const dt = (packet.capturedAtMs - previous.capturedAtMs) / 1000
         const before = previous.values.encoderCounts as number[]
-        const left = (counts[0]! - before[0]!) * 2 * Math.PI * chassis.radiusM / chassis.encoderCountsPerRev
-        const right = (counts[1]! - before[1]!) * 2 * Math.PI * chassis.radiusM / chassis.encoderCountsPerRev
+        const left = (counts[0]! - before[0]!) * 2 * Math.PI * cfg.radiusM / cfg.encoderCountsPerRev
+        const right = (counts[1]! - before[1]!) * 2 * Math.PI * cfg.radiusM / cfg.encoderCountsPerRev
         if (dt <= 0 || dt > 0.14 || Math.abs(left) > 0.7 || Math.abs(right) > 0.7) return invalid('ground-encoder-jump')
-        wheelSpeed = (left + right) / (2 * dt); wheelYawRate = (left - right) / (dt * chassis.trackM)
+        wheelSpeed = (left + right) / (2 * dt); wheelYawRate = (left - right) / (dt * cfg.trackM)
         if (!Number.isFinite(wheelSpeed) || Math.abs(wheelSpeed) > 5 || !Number.isFinite(wheelYawRate)) return invalid('ground-speed-envelope')
         position = [position[0] + (left + right) / 2 * Math.cos(yaw), position[1] + (left + right) / 2 * Math.sin(yaw), 0]
         // GNSS bounds drift; encoder increments are not treated as slip-free truth.
         position = position.map((n, i) => 0.8 * n + 0.2 * p.positionM[i]!) as [number, number, number]
       }
       previous = structuredClone(packet); signature = nextSignature
-      const lateralSpeed = -p.velocityMps[0]! * Math.sin(yaw) + p.velocityMps[1]! * Math.cos(yaw) - chassis.axleBehindReferenceM * wheelYawRate
+      const lateralSpeed = -p.velocityMps[0]! * Math.sin(yaw) + p.velocityMps[1]! * Math.cos(yaw) - cfg.axleBehindReferenceM * wheelYawRate
       if (Math.abs(wheelSpeed - speed) > 0.55 || Math.abs(lateralSpeed) > 0.3) slipSince ??= nowMs
       else slipSince = null
       if (!Array.isArray(p.covarianceBlocks) || p.covarianceBlocks.length < 2 || !p.covarianceBlocks.slice(0, 2).every(c => c && Number.isFinite(c.positionM2) && c.positionM2 >= 0)) return invalid('ground-localization-uncertainty')

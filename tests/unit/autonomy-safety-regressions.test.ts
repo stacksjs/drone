@@ -99,8 +99,9 @@ describe('Chunk 2 autonomy safety and math regressions', () => {
     expect(() => isolator.decide([{ receiverId: 'r1', sample: sampleA }, { receiverId: 'r2', sample: sampleB }], failTest)).toThrow(TypeError)
     // 90 deg yaw: body +x points east (+y in NED), so antenna at [10, 1, 0] corresponds to IMU at [10, 0, 0].
     const yaw90: [number, number, number, number] = [Math.SQRT1_2, 0, 0, Math.SQRT1_2]
-    let decision = isolator.decide([{ receiverId: 'r1', sample: sampleA }, { receiverId: 'r2', sample: sampleB }], failTest, { quaternionWxyz: yaw90 })
-    for (let i = 0; i < 4; i++) decision = isolator.decide([{ receiverId: 'r1', sample: sampleA }, { receiverId: 'r2', sample: sampleB }], failTest, { quaternionWxyz: yaw90 })
+    expect(() => isolator.decide([{ receiverId: 'r1', sample: sampleA }, { receiverId: 'r2', sample: sampleB }], failTest, { quaternionWxyz: yaw90 })).toThrow(TypeError)
+    let decision = isolator.decide([{ receiverId: 'r1', sample: sampleA }, { receiverId: 'r2', sample: sampleB }], failTest, { quaternionWxyz: yaw90, angularRateRadS: [0, 0, 0] })
+    for (let i = 0; i < 4; i++) decision = isolator.decide([{ receiverId: 'r1', sample: sampleA }, { receiverId: 'r2', sample: sampleB }], failTest, { quaternionWxyz: yaw90, angularRateRadS: [0, 0, 0] })
     expect(decision.action).toBe('reinitialize')
     expect(decision.consensus!.positionM[0]).toBeCloseTo(10, 6)
     expect(decision.consensus!.positionM[1]).toBeCloseTo(0, 6)

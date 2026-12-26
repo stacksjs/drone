@@ -1,7 +1,7 @@
 import type { Quaternion } from '../../estimation/frames'
 import type { SensorVector } from '../../sensors/types'
 import type { VehicleMeasurement, VehicleNavigation } from '../types'
-import { normalizeQuaternion } from '../../estimation/frames'
+import { normalizeQuaternion, rotateBodyToNed } from '../../estimation/frames'
 import { vehicleReference } from '../measurements'
 import { subseaModel } from './plant'
 import { qualifySubseaMeasurement } from './sensors'
@@ -12,10 +12,6 @@ export function pressureDepthM(pressurePa: number, surfacePressurePa: number, wa
   const depth = (pressurePa - surfacePressurePa) / (waterDensityKgM3 * 9.80665)
   if (depth < -0.1 || depth > 10) throw new RangeError('Subsea pressure outside modeled depth range')
   return depth
-}
-function rotate(q: Quaternion, v: SensorVector): SensorVector {
-  const [w, x, y, z] = q
-  return [(1 - 2 * (y * y + z * z)) * v[0] + 2 * (x * y - w * z) * v[1] + 2 * (x * z + w * y) * v[2], 2 * (x * y + w * z) * v[0] + (1 - 2 * (x * x + z * z)) * v[1] + 2 * (y * z - w * x) * v[2], 2 * (x * z - w * y) * v[0] + 2 * (y * z + w * x) * v[1] + (1 - 2 * (x * x + y * y)) * v[2]]
 }
 /** Bottom-locked velocity integration from an explicit surface origin. Relative yaw is an assumption. */
 export function createSubseaNavigation(): VehicleNavigation {
@@ -72,7 +68,7 @@ export function createSubseaNavigation(): VehicleNavigation {
           else if (!checked.values.dvlLocked) { if (started) fault = 'subsea-dvl-bottom-lock-lost' }
           else if (!started && (!checked.values.onSurface || !checked.values.stopped || Math.abs(pressureDepthM(Number(checked.values.pressurePa), Number(checked.values.surfacePressurePa), Number(checked.values.waterDensityKgM3))) > 0.05 || Math.hypot(...checked.values.dvlVelocityBodyMps as SensorVector) > 0.05)) { /* Explicit stationary water-surface alignment is required. */ }
           else {
-            const nextVelocity = rotate(q, checked.values.dvlVelocityBodyMps as SensorVector)
+            const nextVelocity = rotateBodyToNed(q, checked.values.dvlVelocityBodyMps as SensorVector)
             if (last) {
               const dt = (checked.capturedAtMs - last.capturedAtMs) / 1000
               if (dt > 0.06) fault = 'subsea-dvl-capture-gap'

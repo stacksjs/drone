@@ -1,7 +1,9 @@
 import type { SensorVector } from '../sensors/types'
 import type { Quaternion } from './frames'
 import type { ImuDelta } from './imu-delta'
-import { multiplyQuaternion, normalizeQuaternion, quaternionEuler, rotateBodyToNed } from './frames'
+import { wrapAngleRad } from '../internal/math'
+import { multiplyQuaternion, normalizeQuaternion, quaternionEuler, quaternionMatrix, rotateBodyToNed } from './frames'
+export { quaternionMatrix } from './frames'
 
 /**
  * Full-covariance error-state inertial EKF for fixture and simulation evidence.
@@ -154,16 +156,6 @@ const finite = (v: unknown, limit = 1e6): v is number => typeof v === 'number' &
 const vec3 = (v: unknown, limit = 1e6): v is SensorVector => Array.isArray(v) && v.length === 3 && v.every(x => finite(x, limit))
 const positive3 = (v: unknown): v is SensorVector => vec3(v) && v.every(x => x > 0)
 const sub = (a: SensorVector, b: SensorVector): SensorVector => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-
-/** Rotation matrix (body to NED) for a unit quaternion, row-major 3 x 3. */
-export function quaternionMatrix(q: Quaternion): number[] {
-  const [w, x, y, z] = q
-  return [
-    1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
-    2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
-    2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y),
-  ]
-}
 
 /** Exponential map of a rotation vector to a unit quaternion. */
 export function rotationQuaternion(theta: SensorVector): Quaternion {
@@ -681,7 +673,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     h[TH + 1] = (-r00 * r[5]! + r10 * r[2]!) / d
     h[TH + 2] = (r00 * r[4]! - r10 * r[1]!) / d
     const yaw = Math.atan2(r10, r00)
-    const residual = Math.atan2(Math.sin(sample.yawRad - yaw), Math.cos(sample.yawRad - yaw))
+    const residual = wrapAngleRad(sample.yawRad - yaw)
     const result = correct(h, [residual], [sample.variance], inertialEkfModel.headingGate, true, count)
     if (result.accepted) { if (count) updates.heading++; headingAtUs = atUs; headingRejections = 0 }
     else if (result.reason === 'innovation-gate') headingRejections++
@@ -718,7 +710,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     // Field noise across the horizontal component plus tilt error coupled through the inclination.
     const tiltVariance = Math.max(cov[TH * n + TH]!, cov[(TH + 1) * n + TH + 1]!)
     const variance = (sample.sigmaGauss / horizontal) ** 2 + Math.tan(expectedInclination) ** 2 * tiltVariance
-    return correctHeading({ yawRad: Math.atan2(Math.sin(yawRad), Math.cos(yawRad)), variance })
+    return correctHeading({ yawRad: wrapAngleRad(yawRad), variance })
   }
 
   /**
@@ -729,7 +721,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     if (fault) return { accepted: false as const, reason: 'filter-invalid' as const }
     if (!sample || !finite(sample.yawRad, 10) || !finite(sample.variance, 10) || sample.variance <= 0) return { accepted: false as const, reason: 'invalid-input' as const }
     const before = quaternionEuler(q)[2]
-    const delta = Math.atan2(Math.sin(sample.yawRad - before), Math.cos(sample.yawRad - before))
+    const delta = wrapAngleRad(sample.yawRad - before)
     const oldR = quaternionMatrix(q)
     q = normalizeQuaternion(multiplyQuaternion([Math.cos(delta / 2), 0, 0, Math.sin(delta / 2)], q))
     const newR = quaternionMatrix(q)

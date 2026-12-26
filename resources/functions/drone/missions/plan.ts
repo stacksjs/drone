@@ -237,10 +237,10 @@ function captureBoundedMission(input: unknown, profile: 'readiness' | 'task-moti
   if (requiredWh > power.availableWh * (1 - power.reservePercent / 100)) throw new RangeError(profile === 'readiness' ? 'Readiness mission endurance budget cannot preserve reserve' : 'Task-motion mission endurance budget cannot preserve reserve')
   if (profile === 'readiness') {
     const plan: ReadinessMissionPlan = { version: 3, ...facts }
-    if (new TextEncoder().encode(JSON.stringify(plan)).length > 32768) return invalid()
+    if (utf8ByteLength(JSON.stringify(plan)) > 32768) return invalid()
     return { kind: 'readiness', plan, worstCaseMs, requiredWh }
   }
   const plan: TaskMotionMissionPlan = { version: 4, ...facts, tasks: tasks.map(t => taskMotionProjection(t, rates.get(t.id))) }
-  if (new TextEncoder().encode(JSON.stringify(plan)).length > 32768) return invalid()
+  if (utf8ByteLength(JSON.stringify(plan)) > 32768) return invalid()
   return { kind: 'task-motion', plan, worstCaseMs, requiredWh }
 }

@@ -4,6 +4,7 @@ import type { Motors } from '../controls/model'
 import type { RigidBodyState } from '../controls/physics'
 import type { VisionCameraEpoch, VisionCapturePose, VisionDepthObservation, VisionMetricObservation, VisionTargetFix } from './types'
 import type { NavigationMap } from '../navigation/perception'
+import { wrapAngleRad } from '../internal/math'
 import { createVisualTracker } from '../camera/tracker'
 import { createPhysicsSensorFeed } from '../controls/sensors'
 import { createRigidBody, rotateNedToBody } from '../controls/physics'
@@ -100,7 +101,7 @@ export function simulateVision(options: { scenario?: VisionScenario, seconds?: n
       const positionSigmaM = Math.sqrt(Math.max(...estimate.localPosition!.covarianceBlocks.map(b => b.positionM2)))
       const pose: VisionCapturePose = { evidence: 'synthetic', reference: capturePose.reference, capturedAtMs: nowMs, positionM: [...capturePose.positionM], quaternionWxyz: [...capturePose.quaternionWxyz], positionSigmaM, attitudeSigmaRad: 0.005 + nowMs / 1000 * 0.001, clockUncertaintyMs: 1, headingAlignment: 'initial-simulation-north' }
       const headingDelta = quaternionEuler(capturePose.quaternionWxyz)[2] - quaternionEuler(truth.quaternionWxyz)[2]
-      const headingDifference = Math.abs(Math.atan2(Math.sin(headingDelta), Math.cos(headingDelta)))
+      const headingDifference = Math.abs(wrapAngleRad(headingDelta))
       maxHeadingDriftRad = Math.max(maxHeadingDriftRad, headingDifference)
       rangeFeed.capture(nowMs, truth, { reference: pose.reference, atMs: nowMs, positionM: [...pose.positionM], quaternionWxyz: [...pose.quaternionWxyz], positionSigmaM }, { obstacles: [], groundNorthSlope: 0, landingM: [0, 0, 0] })
       if (!(scenario === 'camera-loss' && faultActive)) {

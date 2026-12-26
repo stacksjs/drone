@@ -215,16 +215,16 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
     const tiltHealthy = q !== null && atMs <= imuExpires
     const predicted = axes && gpsAtMs !== null ? inertial ? inertial.predict(axes, gpsAtMs, atMs) : axes.map(s => predictAxis(s, Math.min(1.5, Math.max(0, (atMs - gpsAtMs!) / 1000)))) : null
     const positionHealthy = axes !== null && atMs <= gpsExpires && gpsFault === '' && (!inertial || tiltHealthy && predicted !== null)
-    return structuredClone({
+    return {
       nowMs: atMs, bootId: boot, evidence, physicalFlightEnabled: false as const,
       health: { tilt: tiltHealthy, absoluteHeading: false as const, localPosition: positionHealthy, pressureHeight: pressureDown !== null && atMs <= pressureExpires, navigation: false as const },
       quality: ['bench-estimator', 'absolute-heading-unobservable', ...(inertial ? ['fixture-inertial-position-prediction', 'fixture-assumed-initial-north-heading'] : ['no-inertial-position-fusion']), ...(tiltHealthy ? [] : [imuFault || 'imu-stale']), ...(positionHealthy ? [] : [gpsFault || 'gnss-stale']), ...(q && !gravityCorrection ? ['gravity-correction-suppressed'] : [])],
-      attitude: q ? { reference: 'GRAVITY_ALIGNED_RELATIVE_YAW' as const, quaternionWxyz: q, eulerRad: quaternionEuler(q), capturedAtMs: lastImuMs, covarianceRad2: null, absoluteHeadingObserved: false as const } : null,
-      localPosition: predicted ? { frame: 'LOCAL_NED' as const, origin, altitudeDatum: 'WGS84_ELLIPSOID' as const, positionM: predicted.map(s => s.p), velocityMps: predicted.map(s => s.v), covarianceBlocks: predicted.map(s => ({ positionM2: s.pp, positionVelocityM2S: s.pv, velocityM2S2: s.vv })), capturedAtMs: gpsAtMs, predictedToMs: Math.min(atMs, gpsAtMs! + 1500) } : null,
+      attitude: q ? { reference: 'GRAVITY_ALIGNED_RELATIVE_YAW' as const, quaternionWxyz: [q[0], q[1], q[2], q[3]] as Quaternion, eulerRad: quaternionEuler(q), capturedAtMs: lastImuMs, covarianceRad2: null, absoluteHeadingObserved: false as const } : null,
+      localPosition: predicted ? { frame: 'LOCAL_NED' as const, origin: origin ? { latitudeDeg: origin.latitudeDeg, longitudeDeg: origin.longitudeDeg, ellipsoidHeightM: origin.ellipsoidHeightM } : null, altitudeDatum: 'WGS84_ELLIPSOID' as const, positionM: predicted.map(s => s.p), velocityMps: predicted.map(s => s.v), covarianceBlocks: predicted.map(s => ({ positionM2: s.pp, positionVelocityM2S: s.pv, velocityM2S2: s.vv })), capturedAtMs: gpsAtMs, predictedToMs: Math.min(atMs, gpsAtMs! + 1500) } : null,
       pressureHeight: pressureDown !== null ? { frame: 'PRESSURE_RELATIVE_INITIAL' as const, downM: pressureDown, referencePa: pressure0, capturedAtMs: pressureAtMs, varianceM2: null } : null,
-      resets, events,
-      ...(aiding ? { attitudeAiding: { mode: 'gnss-acceleration' as const, gyroBiasRadS: [...gyroBias] as SensorVector, ...aidingStats } } : {}),
-    })
+      resets: { ...resets }, events: events.map(row => ({ atMs: row.atMs, reason: row.reason })),
+      ...(aiding ? { attitudeAiding: { mode: 'gnss-acceleration' as const, gyroBiasRadS: [gyroBias[0], gyroBias[1], gyroBias[2]] as SensorVector, corrections: aidingStats.corrections, rejected: aidingStats.rejected } } : {}),
+    }
   }
   return {
     snapshot,

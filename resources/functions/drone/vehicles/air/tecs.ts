@@ -77,6 +77,7 @@ export function createTecs(config = tecsConfig) {
     || !(config.minimumPitchRad < config.maximumPitchRad)) {
     throw new RangeError('Invalid TECS configuration')
   }
+  const cfg = { ...config }
   let throttleIntegral = 0, pitchIntegral = 0, lastAirspeed: number | null = null, speedRate = 0
   return {
     reset() { throttleIntegral = 0; pitchIntegral = 0; lastAirspeed = null; speedRate = 0 },
@@ -85,36 +86,36 @@ export function createTecs(config = tecsConfig) {
       const values = [input.dtS, input.heightM, input.climbRateMps, input.airspeedMps, input.climbDemandMps, input.airspeedDemandMps, input.minimumAirspeedMps, input.gravityMps2, input.trimPitchRad]
       if (!values.every(Number.isFinite) || input.dtS <= 0 || input.dtS > 0.1 || input.airspeedMps < 0 || input.gravityMps2 <= 0) throw new RangeError('Invalid TECS input')
       const g = input.gravityMps2, speed = Math.max(1, input.airspeedMps), dt = input.dtS
-      if (lastAirspeed !== null) speedRate += (dt / (config.speedRateTauS + dt)) * ((input.airspeedMps - lastAirspeed) / dt - speedRate)
+      if (lastAirspeed !== null) speedRate += (dt / (cfg.speedRateTauS + dt)) * ((input.airspeedMps - lastAirspeed) / dt - speedRate)
       lastAirspeed = input.airspeedMps
 
-      const underspeedFloor = input.minimumAirspeedMps + config.underspeedMarginMps
-      const speedWeight = 1 + clamp((underspeedFloor - input.airspeedMps) / config.underspeedMarginMps, 0, 1)
+      const underspeedFloor = input.minimumAirspeedMps + cfg.underspeedMarginMps
+      const speedWeight = 1 + clamp((underspeedFloor - input.airspeedMps) / cfg.underspeedMarginMps, 0, 1)
       const underspeed = speedWeight > 1
       // In underspeed, height is not allowed to ask for energy the airspeed needs.
-      const climbDemand = clamp(input.climbDemandMps, -config.maxSinkMps, underspeed ? 0 : config.maxClimbMps)
-      const accelerationDemand = clamp((input.airspeedDemandMps - input.airspeedMps) * config.speedGain, -config.maxAccelerationMps2, config.maxAccelerationMps2)
+      const climbDemand = clamp(input.climbDemandMps, -cfg.maxSinkMps, underspeed ? 0 : cfg.maxClimbMps)
+      const accelerationDemand = clamp((input.airspeedDemandMps - input.airspeedMps) * cfg.speedGain, -cfg.maxAccelerationMps2, cfg.maxAccelerationMps2)
 
       const totalRateDemand = g * climbDemand + speed * accelerationDemand
       const totalRate = g * input.climbRateMps + speed * speedRate
       const totalRateError = totalRateDemand - totalRate
-      const fullClimbRate = g * config.maxClimbMps, idleSinkRate = g * config.maxSinkMps
+      const fullClimbRate = g * cfg.maxClimbMps, idleSinkRate = g * cfg.maxSinkMps
       const feedforward = totalRateDemand >= 0
-        ? config.cruiseThrottle + totalRateDemand / fullClimbRate * (1 - config.cruiseThrottle)
-        : config.cruiseThrottle * (1 + totalRateDemand / idleSinkRate)
-      const unclampedThrottle = feedforward + config.throttleDamping * totalRateError + throttleIntegral
+        ? cfg.cruiseThrottle + totalRateDemand / fullClimbRate * (1 - cfg.cruiseThrottle)
+        : cfg.cruiseThrottle * (1 + totalRateDemand / idleSinkRate)
+      const unclampedThrottle = feedforward + cfg.throttleDamping * totalRateError + throttleIntegral
       // Conditional integration: only integrate toward the throttle range, and never wind up while underspeed forces full throttle.
       if ((!underspeed || totalRateError < 0) && (unclampedThrottle < 1 || totalRateError < 0) && (unclampedThrottle > 0 || totalRateError > 0))
-        throttleIntegral = clamp(throttleIntegral + config.throttleIntegralGain * totalRateError * dt, -config.throttleIntegralLimit, config.throttleIntegralLimit)
-      const throttle = underspeed ? 1 : clamp(feedforward + config.throttleDamping * totalRateError + throttleIntegral, 0, 1)
+        throttleIntegral = clamp(throttleIntegral + cfg.throttleIntegralGain * totalRateError * dt, -cfg.throttleIntegralLimit, cfg.throttleIntegralLimit)
+      const throttle = underspeed ? 1 : clamp(feedforward + cfg.throttleDamping * totalRateError + throttleIntegral, 0, 1)
 
       const balanceRateDemand = g * climbDemand * (2 - speedWeight) - speed * accelerationDemand * speedWeight
       const balanceRate = g * input.climbRateMps * (2 - speedWeight) - speed * speedRate * speedWeight
       const balanceRateError = balanceRateDemand - balanceRate
-      const unclampedPitch = input.trimPitchRad + balanceRateDemand / (g * speed) + config.pitchDamping * balanceRateError + pitchIntegral
-      if ((unclampedPitch < config.maximumPitchRad || balanceRateError < 0) && (unclampedPitch > config.minimumPitchRad || balanceRateError > 0))
-        pitchIntegral = clamp(pitchIntegral + config.pitchIntegralGain * balanceRateError * dt, -config.pitchIntegralLimit, config.pitchIntegralLimit)
-      const pitchRad = clamp(input.trimPitchRad + balanceRateDemand / (g * speed) + config.pitchDamping * balanceRateError + pitchIntegral, config.minimumPitchRad, config.maximumPitchRad)
+      const unclampedPitch = input.trimPitchRad + balanceRateDemand / (g * speed) + cfg.pitchDamping * balanceRateError + pitchIntegral
+      if ((unclampedPitch < cfg.maximumPitchRad || balanceRateError < 0) && (unclampedPitch > cfg.minimumPitchRad || balanceRateError > 0))
+        pitchIntegral = clamp(pitchIntegral + cfg.pitchIntegralGain * balanceRateError * dt, -cfg.pitchIntegralLimit, cfg.pitchIntegralLimit)
+      const pitchRad = clamp(input.trimPitchRad + balanceRateDemand / (g * speed) + cfg.pitchDamping * balanceRateError + pitchIntegral, cfg.minimumPitchRad, cfg.maximumPitchRad)
       return { throttle, pitchRad, speedWeight, underspeed, totalEnergyRateErrorWKg: totalRateError, balanceRateErrorWKg: balanceRateError }
     },
   }

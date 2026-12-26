@@ -1,4 +1,5 @@
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
+import { wrapAngleRad } from '../../internal/math'
 import { qualifySurfaceMeasurement } from './sensors'
 import { createVehicleControllerClock } from '../clock'
 import { surfaceHull, surfaceHullMotion } from './plant'
@@ -44,7 +45,7 @@ export function createSurfaceController(): VehicleController {
       const vn = distance > 1e-6 ? desiredSpeed * dn / distance : 0, ve = distance > 1e-6 ? desiredSpeed * de / distance : 0
       const fn = clamp(1.8 * (vn - p.velocityMps[0]!) + vn * 0.6, 1), fe = clamp(1.8 * (ve - p.velocityMps[1]!) + ve * 0.6, 1)
       const yaw = a.eulerRad[2], co = Math.cos(yaw), si = Math.sin(yaw), bearing = distance > 0.5 ? Math.atan2(de, dn) : yaw
-      const error = Math.atan2(Math.sin(bearing - yaw), Math.cos(bearing - yaw))
+      const error = wrapAngleRad(bearing - yaw)
       return result(c, [clamp(co * fn + si * fe, 1), clamp(-si * fn + co * fe, 1), clamp(error * 0.7 - Number(m.values.yawRateRadS) * 0.8, 0.6)], 'surface-station-keeping-track', false)
     }
     catch (error) { latched = error instanceof Error ? error.message : 'surface-sensor-fault'; return result(c, [0, 0, 0], latched, true) }

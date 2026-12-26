@@ -58,12 +58,14 @@ function determinant(m: number[][]) {
 
 /** Servo positions for a blade pitch command, without limits. */
 export function mixSwashplate(profile: SwashplateProfile, command: SwashplateCommand): [number, number, number] {
+  if (!Array.isArray(command) || command.length !== 3 || !command.every(Number.isFinite)) throw new RangeError('Invalid swashplate command')
   validate(profile)
   return mixingMatrix(profile).map(row => row[0]! * command[0] + row[1]! * command[1] + row[2]! * command[2]) as [number, number, number]
 }
 
 /** Blade pitch command produced by servo positions: the inverse of the mixing matrix. */
 export function unmixSwashplate(profile: SwashplateProfile, servosRad: readonly [number, number, number]): [number, number, number] {
+  if (!Array.isArray(servosRad) || servosRad.length !== 3 || !servosRad.every(Number.isFinite)) throw new RangeError('Invalid swashplate servo positions')
   validate(profile)
   const m = mixingMatrix(profile), det = determinant(m)
   const solve = (column: number) => {
@@ -101,20 +103,27 @@ export function allocateSwashplate(profile: SwashplateProfile, command: Swashpla
 /** Stateful servo set: allocation, then the declared slew limit on each servo from its last position. */
 export function createSwashplateServos(profile: SwashplateProfile = ccpm120Swashplate) {
   validate(profile)
+  const cfg: SwashplateProfile = {
+    name: profile.name,
+    servoAzimuthsRad: [profile.servoAzimuthsRad[0], profile.servoAzimuthsRad[1], profile.servoAzimuthsRad[2]],
+    phaseRad: profile.phaseRad,
+    servoLimitsRad: [profile.servoLimitsRad[0], profile.servoLimitsRad[1]],
+    servoRateRadS: profile.servoRateRadS,
+  }
   let last: [number, number, number] | null = null, lastMs: number | null = null
   return {
     step(command: SwashplateCommand, nowMs: number): SwashplateAllocation {
       if (!Number.isFinite(nowMs) || (lastMs !== null && nowMs < lastMs)) throw new RangeError('Invalid swashplate servo time')
-      const target = allocateSwashplate(profile, command)
-      if (last === null || lastMs === null || profile.servoRateRadS === null) {
+      const target = allocateSwashplate(cfg, command)
+      if (last === null || lastMs === null || cfg.servoRateRadS === null) {
         last = target.servosRad; lastMs = nowMs
         return target
       }
-      const step = profile.servoRateRadS * (nowMs - lastMs) / 1000, previous = last
+      const step = cfg.servoRateRadS * (nowMs - lastMs) / 1000, previous = last
       const servosRad = target.servosRad.map((n, i) => previous[i]! + Math.min(step, Math.max(-step, n - previous[i]!))) as [number, number, number]
       const rateLimited = servosRad.some((n, i) => n !== target.servosRad[i])
       last = servosRad; lastMs = nowMs
-      return { ...target, servosRad, achieved: unmixSwashplate(profile, servosRad), rateLimited }
+      return { ...target, servosRad, achieved: unmixSwashplate(cfg, servosRad), rateLimited }
     },
     reset() { last = null; lastMs = null },
   }

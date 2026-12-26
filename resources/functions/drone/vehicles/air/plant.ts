@@ -61,7 +61,17 @@ export function createAirPlant(initial: { positionM?: SensorVector, velocityMps?
   let quaternionWxyz = normalizeQuaternion([...(initial.quaternionWxyz ?? [1, 0, 0, 0])]), angularRateRadS: SensorVector = [0, 0, 0], accelerationMps2: SensorVector = [0, 0, 0]
   if (!validVector(positionM) || !validVector(velocityMps) || positionM[2] > 0) throw new RangeError('Invalid initial fixed-wing state')
   let onSurface = positionM[2] === 0, details: VehiclePlantState['details'] = { airspeedMps: Math.hypot(...velocityMps), alphaRad: 0, stalled: false, powerW: 0 }
-  function snapshot(): VehiclePlantState { return structuredClone({ positionM, velocityMps, accelerationMps2, quaternionWxyz, angularRateRadS, onSurface, details }) }
+  function snapshot(): VehiclePlantState {
+    return {
+      positionM: [positionM[0], positionM[1], positionM[2]],
+      velocityMps: [velocityMps[0], velocityMps[1], velocityMps[2]],
+      accelerationMps2: [accelerationMps2[0], accelerationMps2[1], accelerationMps2[2]],
+      quaternionWxyz: [quaternionWxyz[0], quaternionWxyz[1], quaternionWxyz[2], quaternionWxyz[3]],
+      angularRateRadS: [angularRateRadS[0], angularRateRadS[1], angularRateRadS[2]],
+      onSurface,
+      details: { ...details },
+    }
+  }
   return {
     snapshot,
     step(actuators: number[], dtS: number, environment: VehicleEnvironment) {

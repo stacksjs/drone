@@ -138,7 +138,17 @@ function createBody(input: RigidBodyInput, configured: ReturnType<typeof capture
   quadXWrench(motorsN)
   let velocityMps: SensorVector = [0, 0, 0], angularRateRadS: SensorVector = [0, 0, 0], accelerationMps2: SensorVector = [0, 0, 0]
   let quaternionWxyz: Quaternion = [1, 0, 0, 0], groundContact = false
-  function snapshot() { return structuredClone({ positionM, velocityMps, angularRateRadS, accelerationMps2, quaternionWxyz, motorsN, groundContact }) }
+  function snapshot(): BodySnapshot {
+    return {
+      positionM: [positionM[0], positionM[1], positionM[2]],
+      velocityMps: [velocityMps[0], velocityMps[1], velocityMps[2]],
+      angularRateRadS: [angularRateRadS[0], angularRateRadS[1], angularRateRadS[2]],
+      accelerationMps2: [accelerationMps2[0], accelerationMps2[1], accelerationMps2[2]],
+      quaternionWxyz: [quaternionWxyz[0], quaternionWxyz[1], quaternionWxyz[2], quaternionWxyz[3]],
+      motorsN: [motorsN[0], motorsN[1], motorsN[2], motorsN[3]],
+      groundContact,
+    }
+  }
   let phase: PointLoadPhase = receiving ? 'awaiting' : 'attached'
   function properties(selectedPhase: PointLoadPhase = phase): LoadProperties<PointLoadPhase> {
     const attached = selectedPhase === 'attached'

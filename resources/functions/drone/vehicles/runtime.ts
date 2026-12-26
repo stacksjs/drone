@@ -1,6 +1,6 @@
 import type { EstimatorSnapshot } from '../estimation/estimator'
 import type { ImuMeasurement, SensorVector } from '../sensors/types'
-import type { VehicleBatteryObservation, VehicleControlOutput, VehicleControllerContext, VehicleMeasurement, VehicleMeasurementPose, VehicleMissionAction, VehicleProfile, VehicleVtolBackCaptureForecast, VehicleVtolTransitionObservation } from './types'
+import type { VehicleBatteryObservation, VehicleControlOutput, VehicleControllerContext, VehicleMeasurement, VehicleMeasurementPose, VehicleMissionAction, VehiclePlantState, VehicleProfile, VehicleVtolBackCaptureForecast, VehicleVtolTransitionObservation } from './types'
 import { createPhysicsSensorFeed } from '../controls/sensors'
 import { createEstimator } from '../estimation/estimator'
 import { fixtureInertialModel } from '../estimation/fixture-inertial'
@@ -99,12 +99,23 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
     if (terminal) throw interrupted
     return value
   }
+  function clonePlantState(state: VehiclePlantState): VehiclePlantState {
+    return {
+      positionM: [state.positionM[0], state.positionM[1], state.positionM[2]],
+      velocityMps: [state.velocityMps[0], state.velocityMps[1], state.velocityMps[2]],
+      accelerationMps2: [state.accelerationMps2[0], state.accelerationMps2[1], state.accelerationMps2[2]],
+      quaternionWxyz: [state.quaternionWxyz[0], state.quaternionWxyz[1], state.quaternionWxyz[2], state.quaternionWxyz[3]],
+      angularRateRadS: [state.angularRateRadS[0], state.angularRateRadS[1], state.angularRateRadS[2]],
+      onSurface: state.onSurface,
+      details: { ...state.details },
+    }
+  }
   function captured<T>(work: () => T): T { return owned(() => structuredClone(work())) }
   function stepHost(nowMs: number) {
     const faults = captured(() => runtimeFaults(scenario, nowMs, 'host')), boardState = board.tick(nowMs)
     if (nowMs > 600) truth = captured(() => stepPlant(boardState.actuators, 0.004, { windMps: faults.windMps ?? [0, 0, 0], currentMps: faults.currentMps ?? [0, 0, 0] }))
     if (faults.hostLost) hostLostAt ??= nowMs
-    if (nowMs >= 600) owned(() => observeIndependent?.(structuredClone(truth), nowMs, [...boardState.actuators], hostLostAt === null))
+    if (nowMs >= 600 && observeIndependent) owned(() => observeIndependent(clonePlantState(truth), nowMs, [...boardState.actuators], hostLostAt === null))
     if (hostLostAt !== null) {
       if (nowMs - hostLostAt >= 100) { status = 'host-lost'; fault = board.snapshot().fault ?? 'host-lost'; return false }
       return true
@@ -231,7 +242,7 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
         // No host sensor, estimation, mission or control work runs in this phase.
         const faults = captured(() => runtimeFaults(scenario, nowMs, 'independent-tail')), boardState = board.tick(nowMs)
         truth = captured(() => stepPlant(boardState.actuators, .004, { windMps: faults.windMps ?? [0, 0, 0], currentMps: faults.currentMps ?? [0, 0, 0] }))
-        owned(() => observeIndependent?.(structuredClone(truth), nowMs, [...boardState.actuators], false))
+        if (observeIndependent) owned(() => observeIndependent(clonePlantState(truth), nowMs, [...boardState.actuators], false))
         if (nowMs === hostEndAtMs! + neutralTailMs) terminal = true
       }
       nextAtMs += 4

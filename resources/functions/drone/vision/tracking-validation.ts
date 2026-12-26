@@ -5,9 +5,11 @@ function bounded(value: unknown, min: number, max: number) {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 }
 
-function identifier(value: unknown) {
+export function validVisionIdentifier(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 512 && value.trim() === value && !/[\u0000-\u001F\u007F]/.test(value)
 }
+
+const identifier = validVisionIdentifier
 
 function exactKeys(value: unknown, expected: readonly string[]) {
   return !!value && typeof value === 'object' && !Array.isArray(value)

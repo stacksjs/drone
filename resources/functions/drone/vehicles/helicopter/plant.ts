@@ -101,6 +101,7 @@ function solveInflow(thrustCoefficient: (lambda: number) => number, climb: numbe
  * quartic with its constant taken as 1 so the curve joins momentum theory at hover.
  */
 export function empiricalInducedRatio(x: number) {
+  if (!Number.isFinite(x)) throw new RangeError('Invalid axial climb ratio')
   if (x >= 0) return -x / 2 + Math.sqrt(x * x / 4 + 1)
   if (x <= -2) return -x / 2 - Math.sqrt(x * x / 4 - 1)
   return 1 - 1.125 * x - 1.372 * x * x - 1.718 * x ** 3 - 0.655 * x ** 4
@@ -169,7 +170,17 @@ export function createHelicopterPlant(options: HelicopterPlantOptions = {}): Veh
   // Servo positions: collective, longitudinal and lateral cyclic, tail pitch. Disk tilt forward and right.
   let servos = [0, 0, 0, 0], diskForwardRad = 0, diskRightRad = 0
   let onSurface = positionM[2] >= 0, details: VehiclePlantState['details'] = {}
-  function snapshot(): VehiclePlantState { return structuredClone({ positionM, velocityMps, accelerationMps2, quaternionWxyz, angularRateRadS, onSurface, details }) }
+  function snapshot(): VehiclePlantState {
+    return {
+      positionM: [positionM[0], positionM[1], positionM[2]],
+      velocityMps: [velocityMps[0], velocityMps[1], velocityMps[2]],
+      accelerationMps2: [accelerationMps2[0], accelerationMps2[1], accelerationMps2[2]],
+      quaternionWxyz: [quaternionWxyz[0], quaternionWxyz[1], quaternionWxyz[2], quaternionWxyz[3]],
+      angularRateRadS: [angularRateRadS[0], angularRateRadS[1], angularRateRadS[2]],
+      onSurface,
+      details: { ...details },
+    }
+  }
   {
     const hover = bladeElementRotor(0, rotorSpeedRadS, m.rotorRadiusM, m.rotorSolidity, 0, 0)
     details = { rotorSpeedRadS, mainThrustN: hover.thrustN, mainTorqueNm: hover.torqueNm, motorTorqueNm: 0, tailThrustN: 0, diskForwardRad, diskRightRad, collectiveRad: 0, powerW: m.avionicsW }

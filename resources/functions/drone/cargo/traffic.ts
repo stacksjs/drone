@@ -172,6 +172,12 @@ export function ownCarrierState(c: VehicleControllerContext): OwnCarrierState | 
 
 /** Modeled one-way link that carries one carrier's own reports to the other, with a fixed delay and no repeats. */
 export function createCarrierReportLink(options: { carrierId: string, everyMs: number, delayMs: number }) {
+  if (!options || typeof options !== 'object' || typeof options.carrierId !== 'string' || options.carrierId.length === 0
+    || !Number.isSafeInteger(options.everyMs) || options.everyMs < 1
+    || !Number.isSafeInteger(options.delayMs) || options.delayMs < 0) {
+    throw new RangeError('Invalid carrier report link options')
+  }
+  const cfg = { carrierId: options.carrierId, everyMs: options.everyMs, delayMs: options.delayMs }
   const queue: { deliverAtMs: number, report: CarrierReport }[] = []
   let latest: { own: OwnCarrierState, reference: string } | null = null, sequence = 0, nextMs = 0, sent = 0, lost = 0
   return {
@@ -185,11 +191,11 @@ export function createCarrierReportLink(options: { carrierId: string, everyMs: n
     send(nowMs: number, sender: { hostAvailable: boolean, mission: { state: string } } | null, drop = false) {
       const finished = sender?.mission.state === 'completed'
       if (!latest || nowMs < nextMs || !finished && !(sender?.hostAvailable && ['running', 'paused'].includes(sender.mission.state))) return
-      nextMs = nowMs + options.everyMs; sent++
+      nextMs = nowMs + cfg.everyMs; sent++
       const { own, reference } = latest
-      const report: CarrierReport = { version: 1, evidence: 'modeled-carrier-report-v1', carrierId: options.carrierId, reference, sequence: ++sequence, capturedAtMs: finished ? nowMs : own.nowMs, positionM: own.positionM, velocityMps: finished ? [0, 0, 0] : own.velocityMps, targetM: finished ? own.positionM : own.targetM, positionSigmaM: own.positionSigmaM, finished }
+      const report: CarrierReport = { version: 1, evidence: 'modeled-carrier-report-v1', carrierId: cfg.carrierId, reference, sequence: ++sequence, capturedAtMs: finished ? nowMs : own.nowMs, positionM: own.positionM, velocityMps: finished ? [0, 0, 0] : own.velocityMps, targetM: finished ? own.positionM : own.targetM, positionSigmaM: own.positionSigmaM, finished }
       if (drop) lost++
-      else queue.push({ deliverAtMs: nowMs + options.delayMs, report })
+      else queue.push({ deliverAtMs: nowMs + cfg.delayMs, report })
     },
     deliver(nowMs: number, traffic: { ingest: (value: unknown, nowMs: number) => boolean }) { while (queue[0] && queue[0].deliverAtMs <= nowMs) traffic.ingest(queue.shift()!.report, nowMs) },
     counts: () => ({ sent, lost }),

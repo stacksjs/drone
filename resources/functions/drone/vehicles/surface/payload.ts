@@ -22,11 +22,11 @@ export function createSurfaceSampler(mode: 'confirmed' | 'uncertain' | 'loss' = 
       if (pending && !hasActiveScope(observed, pending)) uncertain = true
     },
     request(input) {
-      if (closed || pending || input.operation !== 'water-sample' || !input.eventId || !input.taskId || !input.containerId || !/^[a-z0-9-]{1,48}$/i.test(input.containerId) || !input.reference || input.positionM.length !== 3 || input.positionM.some(v => !Number.isFinite(v)) || !Number.isFinite(input.issuedAtMs) || input.issuedAtMs < 0 || !Number.isFinite(input.expiresAtMs) || input.expiresAtMs - input.issuedAtMs < 200 || input.expiresAtMs - input.issuedAtMs > 10000 || usedEvents.has(input.eventId) || usedContainers.has(input.containerId)) throw new RangeError('Sampler command rejected: invalid scope, occupied or previously used container')
+      if (closed || pending || usedEvents.size >= 32 || usedContainers.size >= 32 || input.operation !== 'water-sample' || !input.eventId || !input.taskId || !input.containerId || !/^[a-z0-9-]{1,48}$/i.test(input.containerId) || !input.reference || input.positionM.length !== 3 || input.positionM.some(v => !Number.isFinite(v)) || !Number.isSafeInteger(input.issuedAtMs) || input.issuedAtMs < 0 || !Number.isSafeInteger(input.expiresAtMs) || input.expiresAtMs - input.issuedAtMs < 200 || input.expiresAtMs - input.issuedAtMs > 10000 || usedEvents.has(input.eventId) || usedContainers.has(input.containerId)) throw new RangeError('Sampler command rejected: invalid scope, occupied or previously used container')
       pending = structuredClone(input); uncertain = !hasActiveScope(observed, pending); usedEvents.add(input.eventId); usedContainers.add(input.containerId)
     },
     poll(atMs) {
-      if (!Number.isFinite(atMs) || atMs < now) throw new RangeError('Sampler clock must be monotonic')
+      if (!Number.isSafeInteger(atMs) || atMs < 0 || atMs < now) throw new RangeError('Sampler clock must be monotonic')
       now = atMs
       if (closed || !pending || mode === 'loss' || atMs < pending.issuedAtMs + 200) return null
       const command = pending; pending = null

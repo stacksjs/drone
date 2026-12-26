@@ -1,5 +1,6 @@
 import type { CargoLoadCase, CargoLoadRun, CargoLoadSummary } from './types'
 import { simulateMultirotor } from '../controls/simulation'
+import { utf8ByteLength } from '../shared/utf8'
 
 export const cargoLoadScenarios = ['centered-carried', 'forward-carried', 'forward-separated', 'link-loss'] as const
 
@@ -15,7 +16,7 @@ function captureCargoInput(input: unknown): CargoLoadCase {
   }
   catch { throw new TypeError('cargo-load-input') }
 }
-function bytes(value: unknown): number { return new TextEncoder().encode(JSON.stringify(value)).length }
+function bytes(value: unknown): number { return utf8ByteLength(JSON.stringify(value)) }
 function assertCargoRunBounds(run: CargoLoadRun) {
   if (run.physical.length > 5001 || run.policy.length > 1001 || run.evaluation.reasons.length > 8
     || run.physical.some(row => bytes(row) > 2048) || run.policy.some(row => bytes(row) > 2048)

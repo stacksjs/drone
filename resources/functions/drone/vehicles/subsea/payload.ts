@@ -27,7 +27,7 @@ export function createSubseaCapture(): VehiclePayloadPort {
       pending = structuredClone(command); events.add(command.eventId); uncertain = !sameScope(observed, pending)
     },
     poll(nowMs) {
-      if (!Number.isSafeInteger(nowMs) || nowMs < lastPollMs) throw new RangeError('Inspection clock must be monotonic')
+      if (!Number.isSafeInteger(nowMs) || nowMs < 0 || nowMs < lastPollMs) throw new RangeError('Inspection clock must be monotonic')
       lastPollMs = nowMs
       if (closed || !pending) return null
       const command = pending
