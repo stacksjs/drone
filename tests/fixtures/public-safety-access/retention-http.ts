@@ -171,7 +171,9 @@ try {
   assert.equal(enrollment.data.scope.reviewDueAt, null)
   assert.equal(enrollment.data.event.actorUserId, custodian.id)
   assert.equal(enrollment.data.replayed, false)
-  const enrollmentAgain = await send('POST', `${custody}/enrollment`, token, enrollBody)
+  // Only the person who sent a request gets its receipt again, whichever way they sign in.
+  assert.equal((await send('POST', `${custody}/enrollment`, token, enrollBody)).status, 409)
+  const enrollmentAgain = await send('POST', `${custody}/enrollment`, custodian.token, enrollBody)
   assert.equal(enrollmentAgain.data.replayed, true)
   assert.deepEqual(enrollmentAgain.data.event, enrollment.data.event)
   assert.equal((await send('POST', `${custody}/enrollment`, token, { ...enrollBody, inventoryDigest: 'a'.repeat(64) })).status, 409)
@@ -196,6 +198,7 @@ try {
   assert.equal(released.data.scope.holdState, 'released')
   const originalReceipt = await send('POST', `${custody}/hold`, custodian.token, holdBody)
   assert.equal(originalReceipt.data.replayed, true)
+  assert.equal((await send('POST', `${custody}/hold`, token, holdBody)).status, 409)
   assert.deepEqual(originalReceipt.data.event, held.data.event)
   assert.equal(originalReceipt.data.scope.version, retentionVersion)
   assert.equal(originalReceipt.data.scope.holdState, 'released')

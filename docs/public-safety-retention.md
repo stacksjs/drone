@@ -69,9 +69,9 @@ come from the server. These events are the retention audit; they do not imperson
 in a background worker or copy source content into the ordinary incident audit.
 
 Use `expectedRetentionVersion` for hold and custody revocation operations. Competing requests with
-the same version have one winner. An identical `requestId` retry returns the original event and a
-fresh current scope with `replayed: true` after current authorization. Reusing the same ID with
-changed fields or a different operation returns 409. A replay does not undo a later hold decision.
+the same version have one winner. When the same person repeats an identical `requestId`, the original
+event and a fresh current scope return with `replayed: true` after current authorization. Reusing the
+same ID as another person, with changed fields or for a different operation returns 409. A replay does not undo a later hold decision.
 
 ## Native API
 
