@@ -26,7 +26,11 @@ export async function patrolHttpBoundary(request: Request, next: () => Response 
   if (!path || path !== '/api/patrol/reviews' && !path.startsWith('/api/patrol/reviews/')) return next()
   let result: Response | null
   try { result = await next() }
-  catch (error) { result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Patrol request failed'), request) }
+  catch (error) {
+    if (error instanceof PatrolReviewError || error instanceof RequestBodyError) return failure(error.status)
+    if (isPatrolDatabaseBusy(error)) return failure(503)
+    result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Patrol request failed'), request)
+  }
   if (!result) return result
   if (result.status >= 400) {
     void result.body?.cancel().catch(() => {})

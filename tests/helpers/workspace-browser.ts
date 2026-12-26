@@ -40,8 +40,13 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
   const profile = join(root, 'browser-profile')
   await mkdir(profile)
   const logFd = openSync(join(root, 'chrome.log'), 'w')
-  const child = spawn(resolveBrowserExecutable(), ['--headless=new', '--disable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion', '--disable-dev-shm-usage', '--disable-extensions', '--disable-component-update', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { detached: true, stdio: ['ignore', 'ignore', logFd] })
-  closeSync(logFd)
+  let child: ReturnType<typeof spawn>
+  try {
+    child = spawn(resolveBrowserExecutable(), ['--headless=new', '--disable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion', '--disable-dev-shm-usage', '--disable-extensions', '--disable-component-update', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { detached: true, stdio: ['ignore', 'ignore', logFd] })
+  }
+  finally {
+    closeSync(logFd)
+  }
   const childPid = child.pid ?? 0
   const exited = new Promise<number | null>(resolve => {
     if (child.exitCode !== null || child.signalCode !== null) resolve(child.exitCode)
@@ -50,7 +55,6 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
       child.once('error', () => resolve(child.exitCode ?? 1))
     }
   })
-  const started = Date.now()
   const began = performance.now()
   const startup = createBrowserStartupObserver(childPid, began, process.platform === 'linux' ? createLinuxStartupObservation(childPid, profile, began) : null)
   let closing = false
@@ -70,7 +74,7 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
   }
   void exited.then(code => {
     launch.exitObserved = true; launch.settledExitCode = code; launch.signalCode = child.signalCode; launch.exitObservedBeforeCleanup = !closing; launch.exitElapsedMs = performance.now() - began
-    if (!closing) console.log(`QA isolated Chrome exited unexpectedly: ${code}, elapsedMs:${Date.now() - started}`)
+    if (!closing) console.log(`QA isolated Chrome exited unexpectedly: ${code}, elapsedMs:${Math.round(performance.now() - began)}`)
   })
   let port = ''
   for (let attempt = 0; attempt < 400; attempt++) {
@@ -114,32 +118,38 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
         if (message.method === 'Runtime.exceptionThrown') errors.push(String(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text).replace(/(https?:[^\s?]+)\?[^\s:]*/g, '$1?[redacted]'))
         if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') errors.push('Browser console error')
       }
-      await send('Runtime.enable'); await send('Page.enable'); await send('Network.enable')
-      if (!javascript) await send('Emulation.setScriptExecutionDisabled', { value: true })
-      const evaluate = async <T = any>(expression: string): Promise<T> => {
-        const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-        assert(!result.exceptionDetails, `Browser evaluation must complete: ${phase}`)
-        return result.result.value as T
+      try {
+        await send('Runtime.enable'); await send('Page.enable'); await send('Network.enable')
+        if (!javascript) await send('Emulation.setScriptExecutionDisabled', { value: true })
+        const evaluate = async <T = any>(expression: string): Promise<T> => {
+          const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+          assert(!result.exceptionDetails, `Browser evaluation must complete: ${phase}`)
+          return result.result.value as T
+        }
+        const page = {
+          errors, requests, send, evaluate,
+          async wait<T = boolean>(expression: string, message: string, timeout = 10000): Promise<T> {
+            phase = message
+            const end = performance.now() + timeout
+            while (performance.now() < end) { const value = await evaluate<T | false>(expression); if (value) return value; await Bun.sleep(50) }
+            throw new Error(message)
+          },
+          async checkLiveness() { phase = 'post-renewal liveness'; assert.equal(await evaluate('1'), 1) },
+          async fill(selector: string, value: string) { phase = `field ${selector}`; await evaluate(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element) throw Error('Missing form field'); element.value = ${JSON.stringify(value)}; element.dispatchEvent(new Event('input',{bubbles:true})); element.dispatchEvent(new Event('change',{bubbles:true})); })()`) },
+          async click(text: string) { phase = `action ${text}`; await evaluate(`(() => { const element = [...document.querySelectorAll('button')].find(value => value.textContent.trim() === ${JSON.stringify(text)} && !value.disabled); if (!element) throw Error('Missing enabled action'); element.click(); })()`) },
+          async screenshot(path: string, width = 1280, height = 1000) { await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 500 }); await Bun.sleep(100); const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }); await Bun.write(path, Buffer.from(shot.data, 'base64')) },
+          close() { socket.close() },
+        }
+        pages.push(page)
+        await send('Page.navigate', { url })
+        await page.wait(`document.querySelector(${JSON.stringify(markers.field)}) !== null${javascript ? ` && document.querySelector(${JSON.stringify(markers.status)})?.textContent.trim() === ${JSON.stringify(markers.text)}` : ''}`, 'Compiled workspace must initialize')
+        return page
       }
-      const page = {
-        errors, requests, send, evaluate,
-        async wait<T = boolean>(expression: string, message: string, timeout = 10000): Promise<T> {
-          phase = message
-          const end = Date.now() + timeout
-          while (Date.now() < end) { const value = await evaluate<T | false>(expression); if (value) return value; await Bun.sleep(50) }
-          throw new Error(message)
-        },
-        async checkLiveness() { phase = 'post-renewal liveness'; assert.equal(await evaluate('1'), 1) },
-        async fill(selector: string, value: string) { phase = `field ${selector}`; await evaluate(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element) throw Error('Missing form field'); element.value = ${JSON.stringify(value)}; element.dispatchEvent(new Event('input',{bubbles:true})); element.dispatchEvent(new Event('change',{bubbles:true})); })()`) },
-        async click(text: string) { phase = `action ${text}`; await evaluate(`(() => { const element = [...document.querySelectorAll('button')].find(value => value.textContent.trim() === ${JSON.stringify(text)} && !value.disabled); if (!element) throw Error('Missing enabled action'); element.click(); })()`) },
-        async screenshot(path: string, width = 1280, height = 1000) { await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 500 }); await Bun.sleep(100); const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }); await Bun.write(path, Buffer.from(shot.data, 'base64')) },
-        close() { socket.close() },
+      catch (error) {
+        socket.close()
+        throw error
       }
-      pages.push(page)
-      await send('Page.navigate', { url })
-      await page.wait(`document.querySelector(${JSON.stringify(markers.field)}) !== null${javascript ? ` && document.querySelector(${JSON.stringify(markers.status)})?.textContent.trim() === ${JSON.stringify(markers.text)}` : ''}`, 'Compiled workspace must initialize')
-      return page
     },
-    async close() { console.log(`QA browser.close requested, elapsedMs:${Date.now() - started}`); clearInterval(keepAlive); browserSocket.close(); for (const page of pages) page.close(); await cleanup(); await retain('closed') },
+    async close() { console.log(`QA browser.close requested, elapsedMs:${Math.round(performance.now() - began)}`); clearInterval(keepAlive); browserSocket.close(); for (const page of pages) page.close(); await cleanup(); await retain('closed') },
   }
 }

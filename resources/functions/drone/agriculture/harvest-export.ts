@@ -1,8 +1,7 @@
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { utmPoint, utmRectangle } from '../mapping/utm'
 import { sha256Hex } from '../shared/digest'
-import { harvestMoisture, reviewHarvest, squareMm } from './harvest'
-import type { compareHarvestVisits, harvestAssessment } from './harvest'
+import { compareHarvestVisits, harvestAssessment, harvestMoisture, squareMm } from './harvest'
 import { scoutingWorksheet } from './scouting'
 
 const hash = sha256Hex
@@ -13,14 +12,19 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
 }) {
   const { report, plan, samples, review, independent, outcomes, survey } = assessment
   const { source, surveySha256, crs, validation } = report
+  let verifiedRepeat: ReturnType<typeof compareHarvestVisits> | undefined
   if (history) {
     const { previous, repeat } = history
+    if (!previous || !repeat || typeof repeat.previousAsOfUtc !== 'string') throw new TypeError('Mismatched harvest comparison files')
+    const prior = await harvestAssessment(previous.plan, previous.samples, repeat.previousAsOfUtc, previous.review, previous.independent, previous.outcomes)
+    const expected = compareHarvestVisits(prior.report, report)
     const digest = (text?: string) => text === undefined ? null : hash(text)
-    const prior = await reviewHarvest(previous.plan, previous.samples, repeat.previousAsOfUtc, previous.review)
-    if (prior.surveySha256 !== repeat.previousSurveySha256 || repeat.currentSurveySha256 !== surveySha256
-      || repeat.currentIndependentSha256 !== digest(independent) || repeat.currentDispositionSha256 !== digest(outcomes)
-      || repeat.previousIndependentSha256 !== digest(previous.independent)
-      || repeat.previousDispositionSha256 !== digest(previous.outcomes)) throw new TypeError('Mismatched harvest comparison files')
+    if (expected.previousSurveySha256 !== repeat.previousSurveySha256 || expected.currentSurveySha256 !== surveySha256
+      || expected.currentIndependentSha256 !== digest(independent) || expected.currentDispositionSha256 !== digest(outcomes)
+      || expected.previousIndependentSha256 !== digest(previous.independent)
+      || expected.previousDispositionSha256 !== digest(previous.outcomes)
+      || JSON.stringify(expected) !== JSON.stringify(repeat)) throw new TypeError('Mismatched harvest comparison files')
+    verifiedRepeat = expected
   }
   const layers = [], blind = [], sites = []
   let vertices = 0
@@ -38,9 +42,9 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
       moistureBand: harvestMoisture(zone), minBp: report.standard.minBp, maxBp: report.standard.maxBp,
       sites: zone.samples.length, reviewedUtc: zone.review?.reviewedUtc ?? null, harvestAuthorized: false,
       check: actual?.check ?? null, disposition: actual?.outcome?.disposition ?? null,
-      change: history?.repeat.zones[i]?.change, reviewStatus: history?.repeat.zones[i]?.reviewStatus,
-      previousDisposition: history?.repeat.zones[i]?.priorOutcome?.disposition,
-      previousRecordedUtc: history?.repeat.zones[i]?.priorOutcome?.recordedUtc,
+      change: verifiedRepeat?.zones[i]?.change, reviewStatus: verifiedRepeat?.zones[i]?.reviewStatus,
+      previousDisposition: verifiedRepeat?.zones[i]?.priorOutcome?.disposition,
+      previousRecordedUtc: verifiedRepeat?.zones[i]?.priorOutcome?.recordedUtc,
     } })
     for (const [role, readings] of [['original', zone.samples], ['independent', actual?.samples ?? []]] as const) {
       for (const reading of readings) sites.push({
@@ -53,7 +57,7 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
   const collection = (features: unknown[]) => JSON.stringify({ type: 'FeatureCollection', features }) + '\n'
   const entries = [
     { path: 'plan.csv', contents: plan }, { path: 'samples.csv', contents: samples },
-    { path: 'survey.csv', contents: survey }, { path: 'report.json', contents: JSON.stringify({ ...report, repeat: history?.repeat }) + '\n' },
+    { path: 'survey.csv', contents: survey }, { path: 'report.json', contents: JSON.stringify({ ...report, repeat: verifiedRepeat }) + '\n' },
     { path: 'zones.geojson', contents: collection(layers) }, { path: 'sites.geojson', contents: collection(sites) },
     { path: 'blind/locations.geojson', contents: collection(blind) },
     { path: 'blind/checks.csv', contents: scoutingWorksheet(survey).csv },

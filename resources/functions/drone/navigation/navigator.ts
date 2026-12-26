@@ -83,11 +83,14 @@ export function createNavigator(input: { fenceRadiusM: number, minDownM: number,
     return route.some(p => p[2] < options.minDownM) ? 'ceiling' : route
   }
   let lastCapturedAt = -1
-  let frameSignature: string | null = null
+  let originLat: number | null = null
+  let originLon: number | null = null
+  let originAlt: number | null = null
   let lastNow: number | null = null
   let reference: string | null = null
   let sequence = 0
-  let signature = ''
+  let lastMap: NavigationMap | null = null
+  let signature: string | null = null
   let fault: string | null = null
   let plannedAt = -Infinity
   let route: SensorVector[] = []
@@ -104,16 +107,22 @@ export function createNavigator(input: { fenceRadiusM: number, minDownM: number,
       if (!o.healthy || !validVector(o.positionM) || !validVector(o.velocityMps) || o.authority !== 'autonomous') return blocked('navigation-position-or-authority')
       if (reference !== null && reference !== o.reference) return blocked('navigation-reference-changed')
       reference = o.reference
-      const frame = JSON.stringify(o.origin)
-      if (frameSignature !== null && frameSignature !== frame) return blocked('navigation-origin-changed')
-      frameSignature = frame
+      const origin = o.origin
+      if (!origin || !Number.isFinite(origin.latitudeDeg) || !Number.isFinite(origin.longitudeDeg) || !Number.isFinite(origin.ellipsoidHeightM)) return blocked('navigation-origin-changed')
+      if (originLat !== null && (origin.latitudeDeg !== originLat || origin.longitudeDeg !== originLon || origin.ellipsoidHeightM !== originAlt)) return blocked('navigation-origin-changed')
+      originLat = origin.latitudeDeg; originLon = origin.longitudeDeg; originAlt = origin.ellipsoidHeightM
       if (!map) return blocked('navigation-range-missing')
       try { validateNavigationMap(map) }
       catch { return blocked('navigation-range-invalid') }
       const ageMs = o.nowMs - map.capturedAtMs + map.clockUncertaintyMs
-      const serialized = JSON.stringify(map)
-      if (map.reference !== reference || map.capturedAtMs > o.nowMs || map.receivedAtMs > o.nowMs || ageMs < 0 || ageMs > navigationPolicy.maxRangeAgeMs || map.sequence < sequence || (map.sequence > sequence && map.capturedAtMs <= lastCapturedAt) || (map.sequence === sequence && serialized !== signature)) return blocked('navigation-range-stale-or-replayed')
-      sequence = map.sequence; signature = serialized; lastCapturedAt = map.capturedAtMs
+      if (map.reference !== reference || map.capturedAtMs > o.nowMs || map.receivedAtMs > o.nowMs || ageMs < 0 || ageMs > navigationPolicy.maxRangeAgeMs || map.sequence < sequence || (map.sequence > sequence && map.capturedAtMs <= lastCapturedAt)) return blocked('navigation-range-stale-or-replayed')
+      if (map.sequence === sequence) {
+        signature ??= JSON.stringify(lastMap)
+        if (JSON.stringify(map) !== signature) return blocked('navigation-range-stale-or-replayed')
+      }
+      else {
+        sequence = map.sequence; lastMap = structuredClone(map); signature = null; lastCapturedAt = map.capturedAtMs
+      }
       let goal: SensorVector
       try { goal = navigationGoal(intent, o, map, target) }
       catch { return blocked('navigation-intent-or-selected-target') }

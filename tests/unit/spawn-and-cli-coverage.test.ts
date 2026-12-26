@@ -75,14 +75,22 @@ describe('CLI coverage for drone:simulate, diagnostics:record, farming:visit-kit
     })
 
   test('drone:simulate outputs a deterministic 30-second follow snapshot with physical flight disabled', async () => {
+    const { createSimulator } = await import('../../resources/functions/drone/simulator')
     const result = await runCli(['drone:simulate'])
     expect(result.timedOut).toBe(false)
     expect(result.code).toBe(0)
     expect(result.stderr).toBe('')
     const snapshot = JSON.parse(result.stdout)
     expect(snapshot.running).toBe(true)
-    expect(snapshot.decision).toBeDefined()
+    expect(snapshot.nowMs).toBe(30000)
+    expect(snapshot.trail).toHaveLength(120)
+    expect(snapshot.decision.kind).toBe('velocity')
     expect(snapshot.telemetry).toBeDefined()
+
+    const expected = createSimulator()
+    expected.command('start')
+    for (let i = 0; i < 150; i++) expected.step(200)
+    expect(snapshot).toEqual(expected.snapshot())
   }, 60_000)
 
   test('diagnostics:record rejects missing --output cleanly', async () => {

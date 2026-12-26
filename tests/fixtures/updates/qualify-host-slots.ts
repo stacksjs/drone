@@ -69,6 +69,26 @@ export async function qualifyPortableHostSlots(directory: string, source: string
     // Source-side worker owns the process cut. Every maintenance decision below goes through the copied CLI.
     const worker = Bun.spawn([process.execPath, join(import.meta.dir, 'host-slot-interruptions.ts'), 'hold', input], { cwd: directory, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', detached: true })
     const reader = worker.stdout.getReader(), timer = setTimeout(() => reapPidGroup(worker.pid, 'SIGKILL'), 15000)
+    // Drain stderr concurrently into a bounded buffer to prevent 64 KiB pipe deadlock.
+    const stderrTask = (async () => {
+      const errReader = worker.stderr.getReader()
+      const decoder = new TextDecoder()
+      let errText = '', bytes = 0
+      try {
+        while (true) {
+          const chunk = await errReader.read()
+          if (chunk.done) break
+          if (bytes < 65536) {
+            const slice = chunk.value.subarray(0, 65536 - bytes)
+            bytes += slice.byteLength
+            errText += decoder.decode(slice, { stream: true })
+          }
+        }
+        errText += decoder.decode()
+      }
+      finally { errReader.releaseLock() }
+      return errText
+    })()
     let output = '', ready = false
     try {
       while (!output.includes('\n')) {
@@ -85,7 +105,7 @@ export async function qualifyPortableHostSlots(directory: string, source: string
       reapPidGroup(worker.pid, 'SIGKILL')
       await worker.exited; await reader.cancel(); reader.releaseLock()
       await writeFile(join(directory, 'worker.stdout'), output)
-      await writeFile(join(directory, 'worker.stderr'), await new Response(worker.stderr).text())
+      await writeFile(join(directory, 'worker.stderr'), await stderrTask)
       await writeFile(join(directory, 'worker.json'), JSON.stringify({ ready, exitCode: worker.exitCode, signal: worker.signalCode }))
     }
     const interrupted = await run(['updates:slots', store, ...pinned])

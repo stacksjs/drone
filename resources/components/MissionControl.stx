@@ -66,7 +66,7 @@ onDestroy(() => simulationTimer.pause())
       <form @submit.prevent="applySettings()" class="space-y-5">
         <div><label for="distance" class="block mb-2 text-sm">Following distance <span class="text-neutral-400">/ metres</span></label><input id="distance" x-model.number="distance" @input="savedNotice.set('')" type="number" min="8" max="25" required :aria-invalid="!!error()" :aria-describedby="error() ? 'mission-error' : undefined" class="px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
         <div><label for="altitude" class="block mb-2 text-sm">Flight altitude <span class="text-neutral-400">/ metres above origin</span></label><input id="altitude" x-model.number="altitude" @input="savedNotice.set('')" type="number" min="8" max="25" required :aria-invalid="!!error()" :aria-describedby="error() ? 'mission-error' : undefined" class="px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
-        <button type="submit" class="px-4 py-2.5 w-full font-medium text-sm hover:bg-neutral-800 border border-neutral-600 rounded focus-visible:outline-emerald-200">Apply simulation settings</button>
+        <button type="submit" class="px-4 py-2.5 min-h-11 w-full font-medium text-sm hover:bg-neutral-800 border border-neutral-600 rounded focus-visible:outline-emerald-200">Apply simulation settings</button>
         <p :if="savedNotice()" role="status" class="text-emerald-200 text-xs">{{ savedNotice() }}</p>
         <p :if="error()" id="mission-error" role="alert" class="p-3 text-red-200 text-sm border border-red-400 rounded">{{ error() }}</p>
       </form>

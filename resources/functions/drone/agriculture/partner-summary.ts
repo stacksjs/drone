@@ -2,13 +2,20 @@ import { lstat, opendir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readMissionFile } from '../missions/files'
 import { parseJsonSafe } from '../shared/browser-files'
+import { isPlainRecord } from '../shared/plain-data'
 import { partnerReview, prompts } from './review-prompts'
 
 function answers(text: string) {
   const parsed = parseJsonSafe(text, () => { throw new TypeError('Invalid discussion JSON') })
-  const rows = parsed && typeof parsed === 'object' ? (parsed as { rows?: unknown }).rows : undefined
+  const rows = isPlainRecord(parsed) ? parsed.rows : undefined
   if (!Array.isArray(rows) || rows.length !== prompts.length) throw new TypeError('Incomplete discussion')
-  const choices = prompts.map((prompt, i) => [prompt.a, prompt.b, 'Unsure'].indexOf(rows[i]?.answer))
+  const choices = prompts.map((prompt, i) => {
+    const row = rows[i]
+    if (!isPlainRecord(row) || typeof row.answer !== 'string') throw new TypeError('Incomplete discussion')
+    const choice = [prompt.a, prompt.b, 'Unsure'].indexOf(row.answer)
+    if (choice < 0) throw new TypeError('Unexpected discussion answer')
+    return choice
+  })
   // Regenerate the exact export. Never trust saved labels, explanations,
   // ordering, duplicate keys or additional participant data.
   const review = partnerReview(choices)!

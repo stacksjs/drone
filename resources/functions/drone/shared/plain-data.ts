@@ -36,6 +36,21 @@ export function isPlainRecord(value: unknown): value is Record<string, unknown> 
   return !!value && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
 }
 
+/** Validate a closed plain record with exact own enumerable data keys, never invoking accessors. */
+export function expectPlainRecord(value: unknown, keys: readonly string[], onError: (reason?: string) => never): Record<string, unknown> {
+  if (!isPlainRecord(value)) onError('expected plain record')
+  const own = Reflect.ownKeys(value)
+  if (own.length !== keys.length) onError('unexpected record keys')
+  const descriptors = Object.getOwnPropertyDescriptors(value)
+  const result: Record<string, unknown> = {}
+  for (const key of keys) {
+    const descriptor = descriptors[key]
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) onError('invalid record property')
+    result[key] = descriptor.value
+  }
+  return result
+}
+
 /** Reject lone UTF-16 surrogates before UTF-8 encoding. */
 export function assertWellFormedUtf16(text: string, onError: () => never): void {
   for (let index = 0; index < text.length; index++) {
@@ -121,7 +136,7 @@ export function validatePlainData(input: unknown, limits: PlainDataLimits): void
     const isExactUint16 = v instanceof Uint16Array && Object.getPrototypeOf(v) === Uint16Array.prototype
     if ((allowTypedArrays === 'uint8' && isExactUint8)
       || (allowTypedArrays === 'uint8-uint16' && (isExactUint8 || isExactUint16))) {
-      for (const key of ['length', 'buffer', 'byteLength', 'byteOffset', 'toJSON', 'valueOf', 'toString']) {
+      for (const key of ['length', 'buffer', 'byteLength', 'byteOffset', 'toJSON', 'valueOf', 'toString', 'constructor', 'set', 'subarray', 'slice']) {
         if (Object.getOwnPropertyDescriptor(v, key)) onError('shadowed raster accessors')
       }
       if (Object.getOwnPropertySymbols(v).length) onError('symbolic raster fields')
@@ -130,7 +145,8 @@ export function validatePlainData(input: unknown, limits: PlainDataLimits): void
       if (maxTypedArrayLength && length > maxTypedArrayLength(v)) onError('raster resource bound')
       raw += typedByteLength.call(v) as number
       if (raw > maxRawBytes) onError('raw image resource bound')
-      if (Object.getOwnPropertyNames(v).length !== length) onError('extra raster properties')
+      // Avoid materializing millions of decimal index strings on large Pi 5 rasters.
+      if (length <= 4096 && Object.getOwnPropertyNames(v).length !== length) onError('extra raster properties')
       if (countTypedArrayWireBytes) {
         add(2, true)
         for (let i = 0; i < length; i++) {

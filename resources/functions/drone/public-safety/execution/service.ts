@@ -51,7 +51,7 @@ interface ExecutionSlot {
   candidate: Candidate | null
   finishedAck: boolean
   finalizing: boolean
-  terminalNotified: boolean
+  lastNotifiedTerminalKey: string | null
   wallTimer?: Timer
   consumerTimer?: Timer
   stopTimer?: Timer
@@ -133,13 +133,16 @@ function stop(slot: ExecutionSlot, reason: Exclude<ExecutionReason, null>, targe
     if (!owned(slot) || slot.producer !== 'pending') return
     slot.producer = 'unconfirmed'; slot.phase = 'failed'; slot.reason = 'stop-unconfirmed'
     slot.owner = null; slot.recording = null; slot.completion = null; slot.latestEvent = null; slot.pendingEvent = null; slot.candidate = null
-    notifyTerminal(slot)
-    slot.subscriber = null
+    notifyTerminal(slot, true)
     // terminate and close mark termination only. This reservation remains quarantined.
-    if (slot.worker) {
-      slot.worker.onmessage = null
-      slot.worker.onerror = null
-      slot.worker.terminate()
+    const worker = slot.worker
+    if (worker) {
+      worker.addEventListener('close', () => {
+        if (slot.worker === worker) slot.worker = null
+      }, { once: true })
+      worker.onmessage = null
+      worker.onerror = null
+      worker.terminate()
     }
   }, limits.stopGraceMs)
 }
@@ -172,7 +175,9 @@ async function deliver(slot: ExecutionSlot, subscriber: Subscriber): Promise<boo
   const value = view(slot, current.deadline)
   let timer: Timer | undefined
   try {
-    await Promise.race([Promise.resolve(subscriber.onView(value)), new Promise<never>((resolve, reject) => {
+    const delivery = Promise.resolve(subscriber.onView(value))
+    void delivery.catch(() => {})
+    await Promise.race([delivery, new Promise<never>((resolve, reject) => {
       void resolve
       timer = setTimeout(() => reject(new Error('Execution consumer timed out')), limits.checkTimeoutMs)
     })])
@@ -181,15 +186,16 @@ async function deliver(slot: ExecutionSlot, subscriber: Subscriber): Promise<boo
   catch { return false }
   finally { clearTimeout(timer) }
 }
-function notifyTerminal(slot: ExecutionSlot): void {
-  if (slot.terminalNotified) return
+function notifyTerminal(slot: ExecutionSlot, detachAfter = false): void {
+  const key = `${slot.phase}:${slot.admission}:${slot.reason ?? ''}`
+  if (slot.lastNotifiedTerminalKey === key) return
   const subscriber = slot.subscriber
   if (!subscriber?.active) return
-  slot.terminalNotified = true
+  slot.lastNotifiedTerminalKey = key
   const release = () => {
     if (slot.subscriber === subscriber) slot.subscriber = null
   }
-  void deliver(slot, subscriber).then(delivered => { if (!delivered) release() }).catch(release)
+  void deliver(slot, subscriber).then(delivered => { if (!delivered || detachAfter) release() }).catch(release)
 }
 function pump(slot: ExecutionSlot): void {
   const subscriber = slot.subscriber, event = slot.pendingEvent
@@ -335,7 +341,7 @@ export async function startIncidentExecution(context: ExecutionContext, input: E
     phase: 'waiting-for-consumer', reason: null, producer: 'pending', admission: 'unsubmitted',
     latestEvent: null, completion: null, recording: null, worker: null,
     control: new Int32Array(new SharedArrayBuffer(words.length * 4)), pendingEvent: null, lastSequence: 0,
-    stopTarget: 'canceled', generation: 1, ownerCheckBusy: false, subscriber: null, processing: false, pumpToken: 0, resultSeen: false, candidate: null, finishedAck: false, finalizing: false, terminalNotified: false,
+    stopTarget: 'canceled', generation: 1, ownerCheckBusy: false, subscriber: null, processing: false, pumpToken: 0, resultSeen: false, candidate: null, finishedAck: false, finalizing: false, lastNotifiedTerminalKey: null,
   }
   executionOwner().slot = slot
   let posted = false

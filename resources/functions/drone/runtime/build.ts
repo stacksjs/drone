@@ -41,8 +41,27 @@ async function hashFirmwareInputs(firmwareDir: string, env: NodeJS.ProcessEnv): 
 const buildLockTimeoutMs = 420_000
 const staleLockGraceMs = 5_000
 
+async function isStaleLockDir(lockDir: string): Promise<{ stale: boolean, ino?: number }> {
+  const info = await stat(lockDir).catch(() => null)
+  if (!info || Date.now() - info.mtimeMs <= staleLockGraceMs) return { stale: false }
+  const ownerRaw = await readFile(join(lockDir, 'owner.json'), 'utf8').catch(() => '')
+  if (!ownerRaw.trim()) return { stale: true, ino: info.ino }
+  try {
+    const parsed = JSON.parse(ownerRaw) as { pid?: number }
+    if (typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) && parsed.pid > 0) {
+      try { process.kill(parsed.pid, 0); return { stale: false } }
+      catch (signalError) { return { stale: (signalError as NodeJS.ErrnoException).code === 'ESRCH', ino: info.ino } }
+    }
+    return { stale: true, ino: info.ino }
+  }
+  catch {
+    return { stale: true, ino: info.ino }
+  }
+}
+
 async function withBuildLock<T>(lockDir: string, work: () => Promise<T>): Promise<T> {
   const deadline = performance.now() + buildLockTimeoutMs
+  const reclaimDir = `${lockDir}.reclaim`
   while (true) {
     try {
       await mkdir(lockDir)
@@ -57,33 +76,28 @@ async function withBuildLock<T>(lockDir: string, work: () => Promise<T>): Promis
     }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      const info = await stat(lockDir).catch(() => null)
-      const ageMs = info ? Date.now() - info.mtimeMs : 0
-      if (info && ageMs > staleLockGraceMs) {
-        const ownerRaw = await readFile(join(lockDir, 'owner.json'), 'utf8').catch(() => '')
-        let deadOwner = false
-        if (!ownerRaw.trim()) {
-          // A lock directory with missing/empty owner.json past the grace window was abandoned mid-acquire.
-          deadOwner = true
-        }
-        else {
+      const check = await isStaleLockDir(lockDir)
+      if (check.stale) {
+        // Serialize stale-lock reclamation with an exclusive reclaim directory so concurrent waiters cannot unlink a newly acquired lock.
+        const claimed = await mkdir(reclaimDir).then(() => true, async (reclaimError) => {
+          if ((reclaimError as NodeJS.ErrnoException).code === 'EEXIST') {
+            const reclaimInfo = await stat(reclaimDir).catch(() => null)
+            if (reclaimInfo && Date.now() - reclaimInfo.mtimeMs > staleLockGraceMs) {
+              await rm(reclaimDir, { recursive: true, force: true }).catch(() => {})
+            }
+          }
+          return false
+        })
+        if (claimed) {
           try {
-            const parsed = JSON.parse(ownerRaw) as { pid?: number }
-            if (typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) && parsed.pid > 0) {
-              try { process.kill(parsed.pid, 0); deadOwner = false }
-              catch (signalError) { deadOwner = (signalError as NodeJS.ErrnoException).code === 'ESRCH' }
-            }
-            else {
-              deadOwner = true
+            const recheck = await isStaleLockDir(lockDir)
+            if (recheck.stale && recheck.ino === check.ino) {
+              await rm(lockDir, { recursive: true, force: true }).catch(() => {})
             }
           }
-          catch {
-            deadOwner = true
+          finally {
+            await rm(reclaimDir, { recursive: true, force: true }).catch(() => {})
           }
-        }
-        if (deadOwner) {
-          const current = await stat(lockDir).catch(() => null)
-          if (current && current.ino === info.ino) await rm(lockDir, { recursive: true, force: true }).catch(() => {})
           continue
         }
       }
@@ -156,9 +170,15 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
   const expectedArtifacts = hostArtifactNames.map(name => join(directory, name))
   await withBuildLock(lockDir, async () => {
     const inputDigest = await hashFirmwareInputs(firmwareDir, env)
-    if (!options.force && (await Promise.all(expectedArtifacts.map(file => Bun.file(file).exists()))).every(Boolean)) {
-      const existingStamp = await readFile(stampPath, 'utf8').catch(() => '')
-      if (existingStamp.trim() === inputDigest) return
+    const existingStamp = await readFile(stampPath, 'utf8').catch(() => '')
+    const cacheMatches = existingStamp.trim() === inputDigest
+    if (!options.force && cacheMatches && (await Promise.all(expectedArtifacts.map(file => Bun.file(file).exists()))).every(Boolean)) {
+      return
+    }
+    // Remove stale CMake cache when forcing a rebuild or when toolchain/source digest changed.
+    if (options.force || !cacheMatches) {
+      await rm(join(directory, 'CMakeCache.txt'), { force: true }).catch(() => {})
+      await rm(join(directory, 'CMakeFiles'), { recursive: true, force: true }).catch(() => {})
     }
     await run('host configure', ['cmake', '-S', firmwareDir, '-B', directory, '-DCMAKE_BUILD_TYPE=Release', '-DDRONE_PICO2=OFF', '-DDRONE_WATCHDOG_TEST=OFF', '-DDRONE_SENSOR_BENCH=OFF', '-DDRONE_DELTA_BENCH=OFF', `-DDRONE_HOST_SANITIZERS=${sanitizers ? 'ON' : 'OFF'}`], project, env)
     await run('host compile', ['cmake', '--build', directory, '--parallel', '2'], project, env)

@@ -39,7 +39,10 @@ export interface MissionSnapshot {
 export interface MissionTraceRow { observation: MissionObservation, action: MissionAction | null, result: MissionSnapshot }
 export interface MissionTrace { version: 1, evidence: 'owned-mission-simulation', plan: MissionPlan, rows: MissionTraceRow[] }
 export const missionLimits = Object.freeze({ rows: 6001, bytes: 8 * 1024 * 1024, schedulerGapMs: 40, acceptanceM: 0.2, settleMs: 500 })
-const sameOrigin = (a: GeodeticOrigin, b: GeodeticOrigin) => a?.latitudeDeg === b.latitudeDeg && a?.longitudeDeg === b.longitudeDeg && a?.ellipsoidHeightM === b.ellipsoidHeightM
+const sameOrigin = (a: GeodeticOrigin | null, b: GeodeticOrigin) => a !== null && a?.latitudeDeg === b.latitudeDeg && a?.longitudeDeg === b.longitudeDeg && a?.ellipsoidHeightM === b.ellipsoidHeightM
+const missingVector = (v: unknown): boolean => v === null || (Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && Number.isNaN(n)))
+const missingOrigin = (o: unknown): boolean => o === null || (!!o && typeof o === 'object' && exactKeys(o, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM'])
+  && ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM'].every(k => { const v = (o as Record<string, unknown>)[k]; return v === null || (typeof v === 'number' && Number.isNaN(v)) }))
 const exactKeys = (o: object, fields: string[]) => Object.keys(o).length === fields.length && Object.keys(o).every(k => fields.includes(k))
 const active = (s: MissionState) => s === 'running' || s === 'paused'
 /** Normalize the actual estimator contract. No plant position is supplied to the mission policy. */
@@ -49,7 +52,8 @@ export function observeMission(input: { estimate: EstimatorSnapshot, authority: 
   const a = e.attitude
   const fresh = (at: number | null | undefined, limit: number) => at !== null && at !== undefined && Number.isFinite(at) && at <= e.nowMs && e.nowMs - at <= limit
   return {
-    kind: 'simulation', nowMs: e.nowMs, reference: `${e.bootId}:${Object.values(e.resets).join(',')}`, origin: p?.origin ?? { latitudeDeg: NaN, longitudeDeg: NaN, ellipsoidHeightM: NaN },
+    kind: 'simulation', nowMs: e.nowMs, reference: `${e.bootId}:${e.resets.attitude},${e.resets.position},${e.resets.boot},${e.resets.manual},${e.resets.clock}`,
+    origin: p?.origin ? { latitudeDeg: p.origin.latitudeDeg, longitudeDeg: p.origin.longitudeDeg, ellipsoidHeightM: p.origin.ellipsoidHeightM } : { latitudeDeg: NaN, longitudeDeg: NaN, ellipsoidHeightM: NaN },
     healthy: e.evidence === 'fixture' && e.physicalFlightEnabled === false && e.health.tilt && e.health.localPosition && !!a && a.reference === 'GRAVITY_ALIGNED_RELATIVE_YAW' && p?.frame === 'LOCAL_NED' && p.altitudeDatum === altitudeDatum && fresh(a.capturedAtMs, 60) && fresh(p.capturedAtMs, 200) && fresh(p.predictedToMs, 40),
     positionM: p ? [...p.positionM] as SensorVector : [NaN, NaN, NaN], velocityMps: p ? [...p.velocityMps] as SensorVector : [NaN, NaN, NaN], authority: input.authority, batteryPercent: input.batteryPercent, onGround: input.onGround,
   }
@@ -89,7 +93,7 @@ function transitionPolicy(plan: PolicyPlan, worstCaseMs: number, previous: Polic
   if (active(state)) {
     if (dt > missionLimits.schedulerGapMs && action !== 'recover') block('mission-schedule-gap')
     else if (reference !== o.reference) block('estimator-reference-changed')
-    else if (!o.healthy) block('estimator-loss')
+    else if (!o.healthy || !validVector(o.positionM) || !validVector(o.velocityMps)) block('estimator-loss')
     else if (!policyContains(plan, o.positionM)) block('mission-fence-breach')
     else if (o.authority !== 'autonomous') block('authority-revoked')
     else if (o.batteryPercent <= plan.power.reservePercent) block('mission-battery-reserve')
@@ -99,10 +103,10 @@ function transitionPolicy(plan: PolicyPlan, worstCaseMs: number, previous: Polic
   else if (action === 'start' && state === 'ready') {
     const takeoff = policyTarget(plan, tasks.get(taskId)!)!
     const neededPercent = plan.power.reservePercent + 100 * plan.power.hoverW * worstCaseMs / 3600000 / plan.power.availableWh
-    if (!o.healthy || o.authority !== 'autonomous' || !o.onGround || !policyContains(plan, o.positionM) || Math.hypot(o.positionM[0] - takeoff[0], o.positionM[1] - takeoff[1]) > missionLimits.acceptanceM || Math.abs(o.positionM[2]) > 0.2 || o.batteryPercent < neededPercent) block('mission-start-interlocks')
+    if (!o.healthy || !validVector(o.positionM) || !validVector(o.velocityMps) || o.authority !== 'autonomous' || !o.onGround || !policyContains(plan, o.positionM) || Math.hypot(o.positionM[0] - takeoff[0], o.positionM[1] - takeoff[1]) > missionLimits.acceptanceM || Math.abs(o.positionM[2]) > 0.2 || o.batteryPercent < neededPercent) block('mission-start-interlocks')
     else { state = 'running'; startedAt = o.nowMs; taskEnteredAt = o.nowMs; reference = o.reference; holdM = [...o.positionM]; targetM = [...o.positionM]; reason = 'operator-start' }
   }
-  else if ((action === 'pause' && state === 'running') || (action === 'recover' && active(state))) { state = 'paused'; holdM = [...o.positionM]; settledMs = 0; reason = action === 'recover' ? 'checkpoint-recovered-awaiting-resume' : 'operator-pause' }
+  else if ((action === 'pause' && state === 'running') || (action === 'recover' && active(state))) { state = 'paused'; holdM = validVector(o.positionM) ? [...o.positionM] : holdM; settledMs = 0; reason = action === 'recover' ? 'checkpoint-recovered-awaiting-resume' : 'operator-pause' }
   else if (action === 'resume' && state === 'paused') { state = 'running'; settledMs = 0; reason = 'operator-resume' }
   else if (action === 'return' && active(state)) {
     // A vehicle that is already returning or landing continues.
@@ -119,6 +123,7 @@ function transitionPolicy(plan: PolicyPlan, worstCaseMs: number, previous: Polic
     else if (t.kind === 'abort') { state = 'aborted'; targetM = null; reason = 'mission-abort-task' }
     else if (t.kind === 'branch') { advance(o.batteryPercent >= t.batteryAtLeast ? t.then : t.otherwise); reason = 'battery-branch' }
     else if (t.kind === 'payload') { payload = { taskId: t.id, channel: t.channel }; advance(t.next); reason = 'simulated-payload-trigger' }
+    else if (!validVector(o.positionM) || !validVector(o.velocityMps)) block('estimator-loss')
     else {
       const goal = policyTarget(plan, t)!
       const previous = targetM ?? o.positionM
@@ -156,8 +161,11 @@ export function createMissionEngine(input: unknown, model: DistanceModel = 'scal
       // Refusing leaves the flight running. Several return tasks would be ambiguous.
       if (action === 'return' && plan.tasks.filter(t => t.kind === 'return').length !== 1) throw new TypeError('This plan has no single return task')
       const o = structuredClone(observation)
-      if (!o || !exactKeys(o, ['kind', 'nowMs', 'reference', 'origin', 'healthy', 'positionM', 'velocityMps', 'authority', 'batteryPercent', 'onGround']) || !o.origin || !exactKeys(o.origin, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM']) || o.kind !== 'simulation' || !Number.isSafeInteger(o.nowMs) || o.nowMs < 0 || (current.lastNow !== null && o.nowMs <= current.lastNow) || typeof o.reference !== 'string' || o.reference.length > 120 || !/^[1-9][0-9]{0,19}:[0-9]+,[0-9]+,[0-9]+,[0-9]+,[0-9]+$/.test(o.reference)
-        || !validVector(o.positionM) || !validVector(o.velocityMps) || !sameOrigin(o.origin, plan.origin) || typeof o.healthy !== 'boolean' || typeof o.onGround !== 'boolean' || !authorityStates.includes(o.authority) || !Number.isFinite(o.batteryPercent) || o.batteryPercent < 0 || o.batteryPercent > 100
+      const missingEstimate = o && o.healthy === false && missingVector(o.positionM) && missingVector(o.velocityMps)
+        && (missingOrigin(o.origin) || (!!o.origin && typeof o.origin === 'object' && exactKeys(o.origin, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM']) && sameOrigin(o.origin, plan.origin)))
+      const validPosition = missingEstimate || (o && !!o.origin && typeof o.origin === 'object' && exactKeys(o.origin, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM']) && sameOrigin(o.origin, plan.origin) && validVector(o.positionM) && validVector(o.velocityMps))
+      if (!o || !exactKeys(o, ['kind', 'nowMs', 'reference', 'origin', 'healthy', 'positionM', 'velocityMps', 'authority', 'batteryPercent', 'onGround']) || o.kind !== 'simulation' || !Number.isSafeInteger(o.nowMs) || o.nowMs < 0 || (current.lastNow !== null && o.nowMs <= current.lastNow) || typeof o.reference !== 'string' || o.reference.length > 120 || !/^[1-9][0-9]{0,19}:[0-9]+,[0-9]+,[0-9]+,[0-9]+,[0-9]+$/.test(o.reference)
+        || !validPosition || typeof o.healthy !== 'boolean' || typeof o.onGround !== 'boolean' || !authorityStates.includes(o.authority) || !Number.isFinite(o.batteryPercent) || o.batteryPercent < 0 || o.batteryPercent > 100
         || (action !== undefined && !missionActions.includes(action))) { current = blockedPolicy(current, 'invalid-observation-or-clock'); throw new TypeError('Invalid mission observation or clock') }
       current = transitionPolicy(policy, worstCaseMs, current, o, action, null, model)
       const result = snapshot()

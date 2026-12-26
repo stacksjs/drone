@@ -261,17 +261,30 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
           // the low-speed air envelope. The original alpha and attitude guards stay
           // active. A 0.3 rad ceiling can strand an updraft in a high-lift glide.
           const pitchGrid = request!.planning ? brakingPitchesPlanned : brakingPitchesDefault
+          const cosH = Math.cos(heading), sinH = Math.sin(heading)
+          const airYawX = cosH * airNed[0] + sinH * airNed[1]
+          const airYawY = -sinH * airNed[0] + cosH * airNed[1]
+          const airYawZ = airNed[2]
+          const bodyScratch: SensorVector = [0, 0, 0]
+          const zeroRates: SensorVector = [0, 0, 0]
+          const zeroControls = [0, 0, 0, 0, 0]
+          const dirN = direction[0]!, dirE = direction[1]!
           for (let ci = -1; ci < pitchGrid.length; ci++) {
             const candidate = ci < 0 ? pitchTarget : pitchGrid[ci]!
-            const pose = multiplyQuaternion([Math.cos(heading / 2), 0, 0, Math.sin(heading / 2)], quaternionFromTilt(0, candidate))
-            const body = rotateNedToBody(pose, airNed)
-            const wing = vtolAerodynamics(body, [0, 0, 0], [0, 0, 0, 0, 0])
+            const cosP = Math.cos(candidate), sinP = Math.sin(candidate)
+            bodyScratch[0] = cosP * airYawX - sinP * airYawZ
+            bodyScratch[1] = airYawY
+            bodyScratch[2] = sinP * airYawX + cosP * airYawZ
+            const wing = vtolAerodynamics(bodyScratch, zeroRates, zeroControls)
             if (speed > 8 && Math.abs(wing.alphaRad) > 0.3) continue
-            const force = rotateBodyToNed(pose, wing.forceN)
-            const thrust = (requiredUpN + force[2]) / Math.cos(candidate)
+            const wx = wing.forceN[0], wy = wing.forceN[1], wz = wing.forceN[2]
+            const forceDown = -sinP * wx + cosP * wz
+            const thrust = (requiredUpN + forceDown) / cosP
             if (thrust < 0 || thrust > 48) continue
-            const rotor = rotateBodyToNed(pose, [0, 0, -thrust])
-            const braking = -(direction[0]! * (force[0] + rotor[0]) + direction[1]! * (force[1] + rotor[1]))
+            const totalYawX = cosP * wx + sinP * (wz - thrust)
+            const totalN = cosH * totalYawX - sinH * wy
+            const totalE = sinH * totalYawX + cosH * wy
+            const braking = -(dirN * totalN + dirE * totalE)
             if (braking > bestBraking) { bestBraking = braking; pitchTarget = candidate }
           }
           if (bestBraking === -Infinity) return neutral(c, 'vtol-braking-no-feasible-pitch')

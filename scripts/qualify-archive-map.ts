@@ -11,20 +11,25 @@ import { archiveVisit } from '../resources/functions/drone/mapping/visit-archive
 import { stripStations } from './qualify-strip-map'
 import { fieldBlue, fieldGreen, fieldRed } from './qualify-distinct-visit'
 import { makeVisit } from './qualify-visit-archive'
+import { runDetachedCommand } from './lib/bounded-spawn'
 
 const retain = process.argv[2] === '--distinct' && process.argv[5] === '--retain'
 const root = mkdtempSync(join(tmpdir(), 'archive-map-'))
 if (retain) console.error(JSON.stringify({ privateDirectory: root }))
 // Registering the whole survey takes about 700 seconds on Linux ARM64.
 const commandLimitMs = 1_800_000
-function run(args: string[], expected = 0) {
+async function run(args: string[], expected = 0) {
   const started = performance.now()
-  const result = Bun.spawnSync([process.execPath, '--smol', '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], { maxBuffer: 16 * 1024 * 1024, timeout: commandLimitMs, killSignal: 'SIGKILL' })
-  console.error(JSON.stringify({ command: args[0], exit: result.exitCode, signal: result.signalCode,
-    elapsedMs: Math.round(performance.now() - started), maxRSS: result.resourceUsage.maxRSS }))
-  assert.equal(result.exitCode, expected, result.stderr.toString())
-  assert(!result.signalCode && !result.exitedDueToTimeout && !result.exitedDueToMaxBuffer)
-  if (!expected) return JSON.parse(result.stdout.toString())
+  const result = await runDetachedCommand(process.execPath, ['--smol', '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], {
+    captureStdout: true,
+    captureStderr: true,
+    timeoutMs: commandLimitMs,
+  })
+  console.error(JSON.stringify({ command: args[0], exit: result.exitCode, signal: result.signal,
+    elapsedMs: Math.round(performance.now() - started) }))
+  assert.equal(result.exitCode, expected, result.stderr)
+  assert(!result.signal && !result.timedOut)
+  if (!expected) return JSON.parse(result.stdout)
 }
 
 try {
@@ -112,7 +117,7 @@ try {
   Bun.gc(true)
   const start = performance.now()
   console.error('Registering', receipt.sourceBytes)
-  const result = run(['mapping:register', routePath, worksheet, maps])
+  const result = await run(['mapping:register', routePath, worksheet, maps])
   const mapped = performance.now()
   assert.equal(result.images, 560)
   assert.equal(result.unknownPixels, 0)
@@ -139,16 +144,16 @@ try {
   console.error(JSON.stringify({ registration }))
   const verify = ['mapping:verify', maps, result.manifestSha256]
   const verifying = performance.now()
-  assert.equal(run(verify).manifestSha256, result.manifestSha256)
+  assert.equal((await run(verify)).manifestSha256, result.manifestSha256)
   const replayed = performance.now()
   const last = join(archive, frames[559]!.directory, 'corrected/image.png')
   const bytes = readFileSync(last)
   bytes[100] = bytes[100]! ^ 1
   try {
     writeFileSync(last, bytes)
-    run(verify, 1)
+    await run(verify, 1)
     const bad = join(root, 'invalid-map')
-    run(['mapping:register', routePath, worksheet, bad], 1)
+    await run(['mapping:register', routePath, worksheet, bad], 1)
     assert(!existsSync(bad))
   }
   finally {

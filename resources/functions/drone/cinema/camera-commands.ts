@@ -54,6 +54,13 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     || !Number.isFinite(policy.minimumDriftSpanMs) || policy.minimumDriftSpanMs < 0) {
     throw new RangeError('Invalid camera command policy')
   }
+  const cfg = Object.freeze({
+    ackDeadlineMs: policy.ackDeadlineMs,
+    maxAttempts: policy.maxAttempts,
+    clockSamples: policy.clockSamples,
+    clockFastFraction: policy.clockFastFraction,
+    minimumDriftSpanMs: policy.minimumDriftSpanMs,
+  })
   const records = new Map<number, CameraCommandRecord>()
   const pending = new Set<number>()
   const settledOrder: number[] = []
@@ -88,12 +95,12 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
   /** Least-squares camera = a + b * vehicle over the fastest round trips, with their midpoints. */
   function clockMap() {
     if (clock.length < 2) return null
-    const fast = [...clock].sort((x, y) => (x.receivedAtMs - x.sentAtMs) - (y.receivedAtMs - y.sentAtMs)).slice(0, Math.max(2, Math.ceil(clock.length * policy.clockFastFraction)))
+    const fast = [...clock].sort((x, y) => (x.receivedAtMs - x.sentAtMs) - (y.receivedAtMs - y.sentAtMs)).slice(0, Math.max(2, Math.ceil(clock.length * cfg.clockFastFraction)))
     const points = fast.map(s => ({ vehicleMs: (s.sentAtMs + s.receivedAtMs) / 2, cameraMs: s.cameraClockUs / 1000 }))
     const mx = points.reduce((t, p) => t + p.vehicleMs, 0) / points.length, my = points.reduce((t, p) => t + p.cameraMs, 0) / points.length
     const sxx = points.reduce((t, p) => t + (p.vehicleMs - mx) ** 2, 0)
     const spanMs = Math.max(...points.map(p => p.vehicleMs)) - Math.min(...points.map(p => p.vehicleMs))
-    const fitted = spanMs >= policy.minimumDriftSpanMs && sxx > 0 ? points.reduce((t, p) => t + (p.vehicleMs - mx) * (p.cameraMs - my), 0) / sxx : 1
+    const fitted = spanMs >= cfg.minimumDriftSpanMs && sxx > 0 ? points.reduce((t, p) => t + (p.vehicleMs - mx) * (p.cameraMs - my), 0) / sxx : 1
     if (!Number.isFinite(fitted) || fitted <= 0) return null
     const minHalfRttMs = Math.min(...fast.map(s => (s.receivedAtMs - s.sentAtMs) / 2))
     if (fitted === 1) {
@@ -125,8 +132,8 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
       for (const seq of [...pending]) {
         const record = records.get(seq)
         if (!record || record.state !== 'pending') { pending.delete(seq); continue }
-        if (nowMs - record.attempts.at(-1)! < policy.ackDeadlineMs) continue
-        if (record.attempts.length >= policy.maxAttempts) { record.state = 'unconfirmed'; pending.delete(seq); markSettled(seq); continue }
+        if (nowMs - record.attempts.at(-1)! < cfg.ackDeadlineMs) continue
+        if (record.attempts.length >= cfg.maxAttempts) { record.state = 'unconfirmed'; pending.delete(seq); markSettled(seq); continue }
         record.attempts.push(nowMs)
         resend.push({ ...record, attempts: [...record.attempts] })
       }
@@ -155,7 +162,7 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
       // Only an unambiguous first-attempt round trip bounds the clock offset.
       if (record.attempts.length === 1) {
         clock.push({ sentAtMs, receivedAtMs: nowMs, cameraClockUs: ack.cameraClockUs })
-        if (clock.length > policy.clockSamples) clock.shift()
+        if (clock.length > cfg.clockSamples) clock.shift()
       }
       return 'accepted'
     },

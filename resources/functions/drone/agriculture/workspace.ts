@@ -1,4 +1,6 @@
 import { gunzipSync } from 'node:zlib'
+import { parseStrictJson } from '../shared/browser-files'
+import { isPlainRecord } from '../shared/plain-data'
 
 export const participantPages = ['mapping', 'agriculture', 'moisture', 'harvest', 'irrigation', 'soil', 'ground', 'scouting', 'herd', 'application'] as const
 export const farmPages = [...participantPages, 'trial', 'demo'] as const
@@ -7,8 +9,12 @@ export const farmAsset = /^\/_stx\/(?:css\.[a-f0-9]+\.css|(?:router|runtime)\.[a
 
 // Serve an immutable snapshot only. Never resolve request paths on the host.
 export function serveFarmWorkspace(compressed: string, role: 'participant' | 'observer' | 'demo' | 'participant-only' = 'participant') {
+  if (typeof compressed !== 'string' || !compressed.length || compressed.length > 12 * 1024 * 1024)
+    throw new Error('Invalid farm workspace bundle')
   const data = gunzipSync(Buffer.from(compressed, 'base64'), { maxOutputLength: 8 * 1024 * 1024 })
-  const files = new Map<string, string>(Object.entries(JSON.parse(data.toString('utf8'))))
+  const parsed = parseStrictJson(data.toString('utf8'))
+  if (!isPlainRecord(parsed)) throw new Error('Invalid farm workspace bundle')
+  const files = new Map<string, string>(Object.entries(parsed) as [string, string][])
   const participantOnly = role === 'participant-only'
   const pages = new Set(['/', ...(participantOnly ? participantPages : farmPages).map(p => '/' + p)])
   for (const path of [...pages, farmIcon]) if (!files.has(path)) throw new Error('Incomplete farm workspace')

@@ -114,9 +114,30 @@ export function createCargoIntakeCoordinator(input: unknown, mechanism: ModeledC
       const canReport = c?.enabled === true && c.nowMs === nowMs && typeof navCaptureMs === 'number' && Number.isFinite(navCaptureMs) && navCaptureMs >= 0
       if (canReport && custody.outcome === 'rejected') return ack(nowMs, 'rejected')
       if (canReport && custody.outcome === 'uncertain' && custody.reason !== null) return ack(nowMs, 'uncertain')
+      if (attempted && grant) {
+        if (!c || c.nowMs !== nowMs || !canReport) return null
+        const validMeasurement = !!m && m.reference === pending.reference && m.capturedAtMs >= pending.issuedAtMs && m.capturedAtMs < pending.expiresAtMs
+        const validPose = validMeasurement && !!pose && pose.reference === pending.reference && pose.capturedAtMs === m.capturedAtMs && pose.positionPredictedToMs === m.capturedAtMs
+          && finiteTuple(pose.positionM, 3) && pose.positionM.every(value => Math.abs(value) <= 1e6)
+          && finiteTuple(pending.positionM, 3) && pending.positionM.every(value => Math.abs(value) <= 1e6)
+          && Math.hypot(...pose.positionM.map((value, i) => value - pending!.positionM[i]!)) <= 1
+        if (validMeasurement) {
+          const atMs = m.values.intakeAtMs
+          const correlated = m.values.intakeEventId === pending.eventId && m.values.intakeSourceEventId === grant.sourceEventId
+            && typeof atMs === 'number' && Number.isSafeInteger(atMs) && atMs > grant.issuedAtMs && atMs < grant.expiresAtMs && atMs <= m.capturedAtMs
+          if (correlated && m.values.intakeOutcome === 'attached' && m.values.loadAttached === true && m.values.intakeMassKg === declaration.massKg) {
+            if (!validPose) return nowMs > grant.expiresAtMs + 120 || nowMs >= pending.expiresAtMs ? (custody.outcome = 'uncertain', custody.reason = 'intake-receipt-unqualified', ack(nowMs, 'uncertain')) : null
+            custody.outcome = 'received'; custody.mechanismAtMs = atMs; custody.receiptCapturedAtMs = m.capturedAtMs; return ack(nowMs, 'confirmed')
+          }
+          if (correlated && m.values.intakeOutcome === 'refused' && m.values.loadAttached === false && m.values.intakeMassKg === 0) { custody.outcome = 'rejected'; custody.mechanismAtMs = atMs as number; custody.receiptCapturedAtMs = m.capturedAtMs; custody.reason = 'point-joint-refused'; return ack(nowMs, 'rejected') }
+          if (m.values.intakeEventId !== undefined && m.values.intakeEventId !== '') { custody.outcome = 'uncertain'; custody.reason = 'intake-receipt-unqualified'; return ack(nowMs, 'uncertain') }
+        }
+        if (nowMs > grant.expiresAtMs + 120 || nowMs >= pending.expiresAtMs) { custody.outcome = 'uncertain'; custody.reason = 'intake-receipt-unqualified'; return ack(nowMs, 'uncertain') }
+        return null
+      }
       if (!c || c.nowMs !== nowMs || !qualified(c) || !m || !pose || pose.reference !== pending.reference || m.reference !== pending.reference || pose.capturedAtMs !== m.capturedAtMs || pose.positionPredictedToMs !== m.capturedAtMs || !finiteTuple(pose.positionM, 3) || !pose.positionM.every(value => Math.abs(value) <= 1e6) || !finiteTuple(pending.positionM, 3) || !pending.positionM.every(value => Math.abs(value) <= 1e6) || Math.hypot(...pose.positionM.map((value, i) => value - pending!.positionM[i]!)) > 1
         || m.capturedAtMs < pending.issuedAtMs || m.capturedAtMs >= pending.expiresAtMs || nowMs >= pending.expiresAtMs) return null
-      if (!attempted && captures >= 26 && sinceMs !== null && nowMs - sinceMs >= 500 && sinceCaptureMs !== null && m.capturedAtMs - sinceCaptureMs >= 500 && sourceEventId !== null) {
+      if (captures >= 26 && sinceMs !== null && nowMs - sinceMs >= 500 && sinceCaptureMs !== null && m.capturedAtMs - sinceCaptureMs >= 500 && sourceEventId !== null) {
         attempted = true; custody.outcome = 'uncertain'; custody.grantedAtMs = nowMs; custody.sourceEventId = sourceEventId
         grant = { evidence: 'modeled-cargo-intake-grant-v1', receiverId: declaration.receiverId, bootId: declaration.bootId, sessionId: declaration.sessionId, command: structuredClone(pending), sourceEventId, issuedAtMs: nowMs, expiresAtMs: Math.min(nowMs + 40, pending.expiresAtMs) }
         try { requestMechanism(structuredClone(grant)) } catch { custody.reason = 'intake-transport-unavailable' }
@@ -124,13 +145,6 @@ export function createCargoIntakeCoordinator(input: unknown, mechanism: ModeledC
         // An attempted mechanism is uncertain until a later captured observation, never this request.
         return null
       }
-      if (!attempted || !grant) return null
-      const atMs = m.values.intakeAtMs
-      const correlated = m.values.intakeEventId === pending.eventId && m.values.intakeSourceEventId === grant.sourceEventId
-        && typeof atMs === 'number' && Number.isSafeInteger(atMs) && atMs > grant.issuedAtMs && atMs < grant.expiresAtMs && atMs <= m.capturedAtMs
-      if (correlated && m.values.intakeOutcome === 'attached' && m.values.loadAttached === true && m.values.intakeMassKg === declaration.massKg) { custody.outcome = 'received'; custody.mechanismAtMs = atMs; custody.receiptCapturedAtMs = m.capturedAtMs; return ack(nowMs, 'confirmed') }
-      if (correlated && m.values.intakeOutcome === 'refused' && m.values.loadAttached === false && m.values.intakeMassKg === 0) { custody.outcome = 'rejected'; custody.mechanismAtMs = atMs as number; custody.receiptCapturedAtMs = m.capturedAtMs; custody.reason = 'point-joint-refused'; return ack(nowMs, 'rejected') }
-      if ((m.values.intakeEventId !== undefined && m.values.intakeEventId !== '') || nowMs > grant.expiresAtMs + 120) { custody.outcome = 'uncertain'; custody.reason = 'intake-receipt-unqualified'; return ack(nowMs, 'uncertain') }
       return null
     },
     close() { if (closed) return; closed = true; cancel(); observed = null; pending = null; if (custody.outcome === 'pending') { custody.outcome = 'rejected'; custody.reason ??= 'intake-not-attempted' }

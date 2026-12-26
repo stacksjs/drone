@@ -7,6 +7,7 @@ export function createDiagnosticsReplay(input: DiagnosticJournal, options: { clo
   const journal = options.cloneInput === false ? input : structuredClone(input)
   let cursor = 0, now = 0, latest: RecordedRuntimeFrame | null = null, receivedAtMs: number | null = null, commands = 0, boots = 0, wireGaps = 0, replayedStatus = 0
   const statusHighWater = new Map<string, { sequence: number, boardUs: bigint, ticks: number }>()
+  const supersededBoots = new Set<string>()
   const limits = journal.header.limits ?? runtimeProtocol, exit = journal.footer?.exit ?? null
   const health = new Set<string>(), transitions: { atMs: number, code: string }[] = []
   function event(atMs: number, code: string) { if (!health.has(code)) { health.add(code); transitions.push({ atMs, code }) } }
@@ -25,8 +26,12 @@ export function createDiagnosticsReplay(input: DiagnosticJournal, options: { clo
         if (e.kind === 'runtime' && e.direction === 'rx') {
           const f = e.frame
           const high = statusHighWater.get(f.bootId), boardUs = BigInt(f.sampleTimeUs)
-          const isReplay = Boolean(high && f.sequence <= high.sequence)
-          if (!isReplay && (!latest || f.bootId !== latest.bootId)) { boots++; if (latest) event(at, 'boot-change') }
+          const isSupersededBoot = supersededBoots.has(f.bootId)
+          const isReplay = isSupersededBoot || Boolean(high && f.sequence <= high.sequence)
+          if (!isReplay && (!latest || f.bootId !== latest.bootId)) {
+            if (latest) { supersededBoots.add(latest.bootId); event(at, 'boot-change') }
+            boots++
+          }
           if (isReplay) { replayedStatus++; event(at, 'status-replay') }
           else {
             if (high) {
@@ -52,7 +57,7 @@ export function createDiagnosticsReplay(input: DiagnosticJournal, options: { clo
         }
       }
       // The exit belongs to the end of the recording, never to an earlier moment.
-      if (exit && atMs >= journal.footer!.atMs && (exit.signal !== null || exit.exitCode !== 0)) event(journal.footer!.atMs, exit.endedBy === 'host' ? 'runtime-stopped-by-host' : 'runtime-crash')
+      if (exit && atMs >= journal.footer!.atMs && (exit.endedBy === 'host' || exit.signal !== null || exit.exitCode !== 0)) event(journal.footer!.atMs, exit.endedBy === 'host' ? 'runtime-stopped-by-host' : 'runtime-crash')
       now = atMs
       return snapshot()
     },
@@ -67,7 +72,7 @@ export function diagnoseDiagnostics(journal: DiagnosticJournal) {
     { id: 'record-loss', state: journal.loss.tailUnknown || journal.loss.knownDropped > 0 ? 'fail' : 'pass', detail: journal.loss.tailUnknown ? 'tail-unknown' : String(journal.loss.knownDropped) },
     { id: 'runtime-status', state: result.latest && !result.statusStale ? 'pass' : 'fail', detail: result.latest ? (result.statusStale ? 'stale' : 'recorded') : 'missing' },
     { id: 'runtime-health', state: result.health.length || result.replayedStatus || result.wireGaps ? 'fail' : 'pass', detail: result.health.join(', ') || (result.wireGaps ? 'status-gaps' : 'no-observed-fault') },
-    { id: 'runtime-exit', state: !exit ? 'blocked' : exit.signal === null && exit.exitCode === 0 ? 'pass' : 'fail', detail: exit ? `${exit.endedBy === 'host' ? 'stopped-by-host' : exit.signal || exit.exitCode ? 'crashed' : 'clean'}: ${exit.signal ?? `exit ${exit.exitCode}`}` : 'not-recorded' },
+    { id: 'runtime-exit', state: !exit ? 'blocked' : exit.endedBy === 'runtime' && exit.signal === null && exit.exitCode === 0 ? 'pass' : 'fail', detail: exit ? `${exit.endedBy === 'host' ? 'stopped-by-host' : exit.signal || exit.exitCode ? 'crashed' : 'clean'}: ${exit.signal ?? `exit ${exit.exitCode}`}` : 'not-recorded' },
     { id: 'physical-commissioning', state: 'blocked', detail: 'independent-hardware-evidence-required' },
     { id: 'signed-update-rollback', state: 'blocked', detail: 'host-slots-only; board-install-and-boot-recovery-required' },
   ] as const

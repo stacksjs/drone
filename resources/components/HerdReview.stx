@@ -36,6 +36,7 @@ const focusPoint = derived(() => markers()[selected() ?? -1])
 const image = state('')
 const download = state('')
 const error = state('')
+const formError = state('')
 const busy = state(false)
 const enlarged = state(false)
 const confirmClear = state(false)
@@ -44,6 +45,7 @@ function invalidate() {
   releaseHerdFile(download())
   download.set('')
   error.set('')
+  formError.set('')
   confirmClear.set(false)
 }
 function edit(active: boolean) {
@@ -139,7 +141,7 @@ function prepare(event: Event) {
   if (!current || editing()) return
   invalidate()
   try { download.set(herdDownload(current, marks(), event.target as HTMLFormElement)) }
-  catch { error.set(registered() ? 'Check the observer ID, seconds, visibility and independent review declaration.' : 'Check the observer ID, seconds and photo visibility.') }
+  catch { formError.set(registered() ? 'Check the observer ID, seconds, visibility and independent review declaration.' : 'Check the observer ID, seconds and photo visibility.') }
 }
 </script>
 
@@ -188,8 +190,8 @@ function prepare(event: Event) {
       </div>
       <p :if="cursorActive() && sheet()" aria-live="polite" class="mt-2 font-mono text-neutral-300 text-xs">Keyboard cursor: {{ Math.min((sheet()?.width ?? 1) - 1, Math.floor(cursorX() * (sheet()?.width ?? 1))) }}, {{ Math.min((sheet()?.height ?? 1) - 1, Math.floor(cursorY() * (sheet()?.height ?? 1))) }} px</p>
       <form @submit.prevent="prepare($event)" @input="invalidate()" class="grid gap-4 mt-5" autocomplete="off">
-        <label>Observer ID<input name="observer" id="herd-observer" required :aria-invalid="!!error() && !editing()" :aria-describedby="error() && !editing() ? 'herd-error' : undefined" placeholder="observer-b" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
-        <label>Follow-up time in seconds<input name="seconds" id="herd-seconds" required :aria-invalid="!!error() && !editing()" :aria-describedby="error() && !editing() ? 'herd-error' : undefined" inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+        <label>Observer ID<input name="observer" id="herd-observer" required :aria-invalid="!!formError()" :aria-describedby="formError() ? 'herd-form-error' : undefined" placeholder="observer-b" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+        <label>Follow-up time in seconds<input name="seconds" id="herd-seconds" required :aria-invalid="!!formError()" :aria-describedby="formError() ? 'herd-form-error' : undefined" inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
         <label>Visibility<select name="visibility" id="herd-visibility" required class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
           <option value="">Choose visibility</option><option value="partial">Partial or uncertain</option><option value="full">{{ registered() ? 'Entire block visible' : 'Whole photo checked' }}</option>
         </select></label>
@@ -203,6 +205,7 @@ function prepare(event: Event) {
         <button type="button" @click="confirmClear.set(false)" class="py-3 text-neutral-300 underline">Cancel</button>
       </div>
     </div>
+    <p :if="formError() && !editing()" id="herd-form-error" data-herd-error role="alert" class="mt-4 text-red-200">{{ formError() }}</p>
     <p :if="error() && !editing()" id="herd-error" data-herd-error role="alert" class="mt-4 text-red-200">{{ error() }}</p>
   </section>
 </template>

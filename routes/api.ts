@@ -60,13 +60,15 @@ route.use(incidentHttpBoundary)
 route.use(patrolHttpBoundary)
 
 export const api = createTypedRouter().get('/drone/capabilities', DroneStatus)
-  .get('/x500/readiness', X500Readiness)
-  .get('/camera/state', CameraState)
+route.group({ middleware: 'throttle:180,1' }, () => {
+  route.get('/x500/readiness', X500Readiness)
+  route.get('/camera/state', CameraState)
+})
 // Authenticate before reading the bounded wire body. The typed builder has no parseBody option.
-route.post('/camera/command', CameraCommand).parseBody(false)
+route.post('/camera/command', CameraCommand).parseBody(false).middleware('throttle:120,1')
 export type AppRoutes = typeof api
 
-route.group({ middleware: 'auth', parseBody: false }, () => {
+route.group({ middleware: ['auth', 'throttle:300,1'], parseBody: false }, () => {
   route.post('/public-safety/incidents', PublicSafetyIncidentCreate)
   route.get('/public-safety/incidents/{incident}', PublicSafetyIncidentRead)
   route.put('/public-safety/incidents/{incident}/members', PublicSafetyIncidentMembership)
@@ -114,7 +116,7 @@ route.group({ middleware: 'auth', parseBody: false }, () => {
   route.post('/public-safety/incidents/{incident}/retention/purge/{purge}/retry', PublicSafetyPurgeRetry)
 })
 
-route.group({ middleware: 'PatrolAuth', parseBody: false }, () => {
+route.group({ middleware: ['PatrolAuth', 'throttle:180,1'], parseBody: false }, () => {
   route.post('/patrol/reviews', PatrolReviewCreate)
   route.get('/patrol/reviews/{schedule}', PatrolReviewRead)
   route.post('/patrol/reviews/{schedule}/occurrences/{due}/decision', PatrolReviewDecide)

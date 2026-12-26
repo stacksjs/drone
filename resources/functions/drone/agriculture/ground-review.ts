@@ -61,9 +61,15 @@ export async function reviewGround(files: File[], expected: string) {
   const take = (name: string) => byName.get(name) ?? invalid()
   const manifest = await read(take('manifest.json'), 1024 * 1024)
   if (manifest.sha256 !== expected) invalid()
-  const receipt = parseJsonSafe(manifest.text, invalid) as { files?: { path: string, sha256: string, bytes: number }[], profile?: unknown } | null
-  if (!receipt || !Array.isArray(receipt.files)) invalid()
-  const receiptFiles = receipt.files
+  const receipt = parseJsonSafe(manifest.text, invalid)
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || !Array.isArray((receipt as Record<string, unknown>).files)) invalid()
+  const receiptRecord = receipt as { files: unknown[], profile?: unknown }
+  const receiptFiles = receiptRecord.files.map((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) invalid()
+    const entry = row as Record<string, unknown>
+    if (typeof entry.path !== 'string' || typeof entry.sha256 !== 'string' || typeof entry.bytes !== 'number') invalid()
+    return { path: entry.path, sha256: entry.sha256, bytes: entry.bytes }
+  })
   async function original(path: string, file: File, limit: number) {
     const matches = receiptFiles.filter(row => row.path === path)
     const source = await read(file, limit)
@@ -78,7 +84,7 @@ export async function reviewGround(files: File[], expected: string) {
   const crop = task === 'pest'
   if (survey.sha256 !== walk.surveySha256 || source !== walk.sites[0]!.source
     || (!crop && task !== 'fence-damage') || crop !== (walk.sites[0]!.task === 'Pest inspection')
-    || receipt.profile !== (crop ? 'rgb-loss-v1' : 'rail-contrast-v1')) invalid()
+    || receiptRecord.profile !== (crop ? 'rgb-loss-v1' : 'rail-contrast-v1')) invalid()
   if (byName.size !== 5 && walk.sites.some(s => s.gaps.length)) invalid()
   const registration = crop && byName.size === 5
     ? parseJsonSafe((await original('registration.json', take('registration.json'), 1024 * 1024)).text, invalid) as Record<string, unknown>

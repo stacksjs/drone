@@ -6,15 +6,26 @@
  * range checked, not recomputed. Hashes are unsigned, so they bind content and prove no authorship.
  */
 import type { PowerLineCapture, PowerLineFlight, PowerLineScenario } from './power-line-flight'
+import { isCanonicalBase64 } from '../agriculture/patrol-input'
+import { parseStrictJson } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
+import { utf8ByteLengthWithin } from '../shared/utf8'
 import { columnCrossing, compilePowerLineMission, failPowerLineFlight, lineCamera, lineDistance, powerLineCaptureQuality, powerLineRaster, powerLineScenarios, validatePowerLineFlightConfig } from './power-line-flight'
 import { createPowerLineGeometry } from './power-line'
 
 export const powerLineRecordingBytes = 8 * 1024 * 1024
-const base64 = (bytes: Uint8Array) => { let text = ''; for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(text) }
+const base64 = (bytes: Uint8Array) => {
+  if (typeof (bytes as Uint8Array & { toBase64?: () => string }).toBase64 === 'function') {
+    return (bytes as Uint8Array & { toBase64: () => string }).toBase64()
+  }
+  const chunks: string[] = []
+  for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)))
+  return btoa(chunks.join(''))
+}
 const thermalBytes = (counts: Uint16Array) => { const bytes = new Uint8Array(counts.length * 2), view = new DataView(bytes.buffer); counts.forEach((n, i) => view.setUint16(i * 2, n, true)); return bytes }
 function decoded(text: unknown, length: number) {
-  if (typeof text !== 'string' || text.length !== Math.ceil(length / 3) * 4) failPowerLineFlight('recorded image size')
+  if (typeof text !== 'string' || !isCanonicalBase64(text, length)) failPowerLineFlight('recorded image encoding')
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(text)
   let raw: string
   try { raw = atob(text) }
   catch { failPowerLineFlight('recorded image encoding') }
@@ -26,7 +37,6 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function powerLineRecordingJson(flight: PowerLineFlight) {
   return JSON.stringify({ ...flight, captures: flight.captures.map(({ rgba, thermalCentiKelvin, ...c }) => ({ ...c, rgbaBase64: base64(rgba), thermalUint16leBase64: base64(thermalBytes(thermalCentiKelvin)) })) })
 }
-const utf8Encoder = new TextEncoder()
 const recordingKeys = new Set([
   'version', 'evidence', 'physicalFlightEnabled', 'physicalInspectionVerified',
   'visitId', 'scenario', 'config', 'plan', 'mission', 'status', 'reason',
@@ -81,6 +91,11 @@ function validateFlightObject(parsed: unknown, mode: 'wire' | 'memory'): PowerLi
       rgba = new Uint8Array(c.rgba)
       thermalCentiKelvin = new Uint16Array(c.thermalCentiKelvin)
     }
+    for (let o = 3; o < rgba.length; o += 4) if (rgba[o] !== 255) failPowerLineFlight('recorded image alpha')
+    for (let k = 0; k < thermalCentiKelvin.length; k++) {
+      const t = thermalCentiKelvin[k]!
+      if (t !== 0 && (t < 15000 || t > 50000)) failPowerLineFlight('recorded thermal range')
+    }
     const capture = { id: c.id, stationId: c.stationId, capturedAtMs: c.capturedAtMs, acknowledgedAtMs: c.acknowledgedAtMs, positionM: [...c.positionM] as [number, number, number], yawRad: c.yawRad, pitchRad: c.pitchRad, velocityMps: c.velocityMps, ...powerLineRaster, rgba, thermalCentiKelvin }
     const quality = powerLineCaptureQuality(config, plan, capture)
     if (!same(c.quality, quality)) failPowerLineFlight('recorded quality does not match its image')
@@ -97,9 +112,9 @@ export function validatePowerLineFlight(input: unknown): PowerLineFlight {
 }
 
 export function parsePowerLineRecording(text: string): PowerLineFlight {
-  if (typeof text !== 'string' || text.length > powerLineRecordingBytes || utf8Encoder.encode(text).byteLength > powerLineRecordingBytes) failPowerLineFlight('recording exceeds 8 MiB')
+  if (typeof text !== 'string' || !utf8ByteLengthWithin(text, powerLineRecordingBytes)) failPowerLineFlight('recording exceeds 8 MiB')
   let parsed: unknown
-  try { parsed = JSON.parse(text) }
+  try { parsed = parseStrictJson(text) }
   catch { throw new TypeError('Invalid power-line recording JSON') }
   return validateFlightObject(parsed, 'wire')
 }
@@ -174,7 +189,8 @@ export async function validatePowerLineReview(flight: PowerLineFlight, input: un
 }
 
 /** Whether two visits photographed each station closely enough to compare by eye. It never judges change. */
-export function comparePowerLineVisits(before: PowerLineFlight, after: PowerLineFlight) {
+export function comparePowerLineVisits(beforeInput: PowerLineFlight, afterInput: PowerLineFlight) {
+  const before = validatePowerLineFlight(beforeInput), after = validatePowerLineFlight(afterInput)
   // Wind may differ between visits. The line, stations and camera may not.
   const fixed = (f: PowerLineFlight) => { const { wind: _, ...line } = f.config.line; return JSON.stringify([line, f.config.exposureTimeUs]) }
   if (before.visitId === after.visitId || fixed(before) !== fixed(after)) failPowerLineFlight('visits are the same or use a different line, route or camera')

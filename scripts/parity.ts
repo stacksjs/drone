@@ -134,8 +134,10 @@ export function checkParityAudit(inventory: Inventory, issues: WorkItem[], audit
     for (const e of c.evidence) {
       try {
         const file = localParityPath(root, e.testFile)
+        const escapedName = e.testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const declarationPattern = new RegExp(`(^|\\n)[ \\t]*test(?:\\.[a-zA-Z]+)?\\('${escapedName}'`)
         if (!/^tests\/.*\.test\.ts$/.test(e.testFile) || !existsSync(file) || !e.testName.trim()
-          || !readFileSync(file, 'utf8').includes(`test('${e.testName}'`)) errors.push(`Dangling executable evidence: ${c.id}`)
+          || !declarationPattern.test(readFileSync(file, 'utf8'))) errors.push(`Dangling executable evidence: ${c.id}`)
         if (!['unit', 'simulation', 'scripted-protocol', 'host-bench', 'sitl', 'hil', 'vehicle'].includes(e.kind)) errors.push(`Invalid evidence kind: ${c.id}`)
         const physical = ['sitl', 'hil', 'vehicle'].includes(e.kind)
         if (physical && (e.firmware.status !== 'tested' || !e.firmware.version || !sha.test(e.firmware.revision ?? '') || !e.artifact)) errors.push(`Missing firmware/environment evidence: ${c.id}`)
@@ -170,7 +172,7 @@ export async function runParityEvidence(audit: ParityAudit, root = process.cwd()
     const escaped = e.testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     let passed = false, detail: string
     try {
-      const result = await runParityProcess([process.execPath, 'test', `./${e.testFile}`, '--test-name-pattern', `${escaped}$`], { cwd: root, env: options.env, timeoutMs: options.timeoutMs ?? 60000, stdoutBytes: 1_000_000, stderrBytes: 1_000_000, label: 'Parity evidence' })
+      const result = await runParityProcess([process.execPath, 'test', `./${e.testFile}`, '--test-name-pattern', `(?:^|> )${escaped}$`], { cwd: root, env: options.env, timeoutMs: options.timeoutMs ?? 60000, stdoutBytes: 1_000_000, stderrBytes: 1_000_000, label: 'Parity evidence' })
       const output = `${result.stdout}\n${result.stderr}`
       passed = result.exitCode === 0 && /\b1 pass\b/.test(output) && /\b0 fail\b/.test(output)
       detail = passed ? 'One selected behavior passed; evidence environment unchanged' : output.slice(-4000)

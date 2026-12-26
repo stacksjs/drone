@@ -20,8 +20,10 @@ export function parseSoilWalk(input: unknown) {
   if (width * height > 327680 || new Set(indices).size !== indices.length) invalid()
   const grid = {
     width, height, approvedAtMs: time(row.approvedAtMs), depthMm: numeric(row.depthMm, 1, 10000, true),
-    cellSizeM: numeric(row.cellSizeM, 0.001, 100), westM: numeric(row.westM, -1e8, 1e8), southM: numeric(row.southM, -1e8, 1e8),
+    cellSizeM: numeric(row.cellSizeM, 0.001, 100), westM: numeric(row.westM, 100000, 900000), southM: numeric(row.southM, 0, 1e7),
   }
+  numeric(grid.westM + width * grid.cellSizeM, 100000, 900000)
+  numeric(grid.southM + height * grid.cellSizeM, 0, 1e7)
   for (const index of indices) {
     const target = soilCentre(grid, index)
     numeric(target.eastM, 100000, 900000)

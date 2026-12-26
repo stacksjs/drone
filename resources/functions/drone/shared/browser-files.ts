@@ -1,4 +1,7 @@
 /** Browser-safe bounded file reading, object URL lifecycle, XML escaping and strict UTC ISO parsing. */
+import { utf8ByteLengthWithin } from './utf8'
+
+export { utf8ByteLengthWithin }
 
 const utcIsoPattern = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/
 const bearerTokenPattern = /^[!-~]{1,4096}$/
@@ -71,27 +74,6 @@ export function parseStrictUtcIso(value: string): number | null {
   return new Date(ms).toISOString() === canonical ? ms : null
 }
 
-/** Zero-allocation UTF-8 byte-length bound check with early exit. */
-export function utf8ByteLengthWithin(text: string, maxBytes: number): boolean {
-  if (typeof text !== 'string' || !Number.isFinite(maxBytes) || maxBytes < 0) return false
-  if (text.length > maxBytes) return false
-  if (text.length * 3 <= maxBytes) return true
-  let bytes = 0
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    if (code < 0x80) bytes += 1
-    else if (code < 0x800) bytes += 2
-    else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
-      const low = text.charCodeAt(i + 1)
-      if (low >= 0xDC00 && low <= 0xDFFF) { bytes += 4; i++ }
-      else bytes += 3
-    }
-    else bytes += 3
-    if (bytes > maxBytes) return false
-  }
-  return true
-}
-
 /** Browser-safe strict JSON parser that rejects duplicate object keys at every nesting depth. */
 export function parseStrictJson(text: string): unknown {
   if (typeof text !== 'string') throw new TypeError('JSON text must be a string')
@@ -129,8 +111,24 @@ export function parseStrictJson(text: string): unknown {
 
 export function parseJsonSafe(text: string, onError: () => never): unknown {
   if (typeof text !== 'string') onError()
-  try { return JSON.parse(text) }
+  try { return parseStrictJson(text) }
   catch { onError() }
+}
+
+/** Browser-safe RFC 4122 v4 UUID generator that works outside Secure Contexts (e.g. LAN HTTP). */
+export function randomUuidV4(): string {
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID()
+  }
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16)
+    globalThis.crypto.getRandomValues(bytes)
+    bytes[6] = (bytes[6]! & 0x0f) | 0x40
+    bytes[8] = (bytes[8]! & 0x3f) | 0x80
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  }
+  throw new Error('Cryptographically secure random UUID generation is unavailable')
 }
 
 /** True when the user agent requests reduced motion. */

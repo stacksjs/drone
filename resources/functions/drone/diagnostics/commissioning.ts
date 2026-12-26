@@ -1,6 +1,7 @@
 import type { DiagnosticJournal, DiagnosticProvenance } from './types'
 import { parseStrictJson } from '../shared/browser-files'
 import { diagnosticHash, diagnosticInteger, diagnosticKeys, diagnosticObject, validateDiagnosticProvenance } from './journal'
+import { runtimeProtocol } from '../runtime/protocol'
 import { diagnoseDiagnostics } from './replay'
 
 export const commissioningLimits = Object.freeze({ fileBytes: 262144, evidenceBytes: 256 * 1024 * 1024, totalEvidenceBytes: 512 * 1024 * 1024, distinctEvidenceFiles: 64, evidenceFiles: 16, results: 64, readings: 100, minimumReadings: 3, validDays: 90 })
@@ -143,6 +144,10 @@ function reviewRecording(plan: CommissioningPlan, journal: DiagnosticJournal | n
   if (journal.header.evidence !== 'board-capture') return { id, state: 'blocked', detail: `${journal.header.evidence} is not a board recording` }
   const changed = (['firmwareSha256', 'configurationSha256', 'modelSha256', 'calibrationSha256', 'runtimeProtocol'] as const).filter(key => journal.header.provenance[key] !== plan.provenance[key])
   if (changed.length) return { id, state: 'fail', detail: `differs from the plan: ${changed.join(', ')}` }
+  const limits = journal.header.limits
+  if (!limits || (['periodUs', 'deadlineUs', 'maxLatenessUs', 'freshnessUs', 'maxLeaseUs'] as const).some(key => limits[key] !== runtimeProtocol[key])) {
+    return { id, state: 'fail', detail: 'limits-mismatch' }
+  }
   const diagnosis = diagnoseDiagnostics(journal)
   const failed = diagnosis.checks.filter(check => check.state === 'fail').map(check => check.id)
   if (failed.length) return { id, state: 'fail', detail: failed.join(', ') }

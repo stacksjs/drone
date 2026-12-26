@@ -70,7 +70,7 @@ export function createVisualTracker(options: { maxAgeMs?: number, minConfidence?
     }
     const match = matches[0]!
     association = { frameSequence, candidateId: match.id, capturedAtMs: timestamp }
-    selected = { ...selected, box: { ...match.box }, confidence: match.confidence, lastSeenAtMs: timestamp, confirmations: Math.min(confirmations, selected.confirmations + 1) }
+    selected = { ...selected, box: { x: match.box.x, y: match.box.y, width: match.box.width, height: match.box.height }, confidence: match.confidence, lastSeenAtMs: timestamp, confirmations: Math.min(confirmations, selected.confirmations + 1) }
     reason = selected.confirmations >= confirmations ? 'Selected person tracked' : 'Confirming selected person'
   }
   function snapshot(nowMs: number): TrackingSnapshot {
@@ -90,7 +90,7 @@ export function createVisualTracker(options: { maxAgeMs?: number, minConfidence?
       const shown = history.find(frame => frame.sequence === frameSequence)
       const candidate = shown?.candidates.find(item => item.id === candidateId)
       if (!candidate || !shown || nowMs - shown.capturedAtMs > maxAge) throw new RangeError('Candidate expired or unavailable')
-      selected = { id: `${trackerId}:${++lockSequence}`, box: { ...candidate.box }, confidence: candidate.confidence, lastSeenAtMs: shown.capturedAtMs, confirmations: 1 }
+      selected = { id: `${trackerId}:${++lockSequence}`, box: { x: candidate.box.x, y: candidate.box.y, width: candidate.box.width, height: candidate.box.height }, confidence: candidate.confidence, lastSeenAtMs: shown.capturedAtMs, confirmations: 1 }
       association = { frameSequence, candidateId: candidate.id, capturedAtMs: shown.capturedAtMs }
       state = 'tracking'
       reason = 'Confirming selected person'
@@ -117,7 +117,14 @@ export function createVisualTracker(options: { maxAgeMs?: number, minConfidence?
       }
       sequence = frame.sequence
       capturedAt = frame.capturedAtMs
-      candidates = frame.detections.filter(item => item.confidence >= minConfidence).map((item, index) => ({ ...structuredClone(item), id: `${sequence}:${index}` }))
+      candidates = frame.detections
+        .filter(item => item.confidence >= minConfidence)
+        .map((item, index) => ({
+          id: `${sequence}:${index}`,
+          label: 'person' as const,
+          confidence: item.confidence,
+          box: { x: item.box.x, y: item.box.y, width: item.box.width, height: item.box.height },
+        }))
       history.push({ sequence, capturedAtMs: capturedAt, candidates: structuredClone(candidates) })
       while (history.length > 64 || (history[0] && nowMs - history[0].capturedAtMs > maxAge)) history.shift()
       associate(candidates, capturedAt, sequence)

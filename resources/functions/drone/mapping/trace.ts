@@ -9,7 +9,7 @@ function panel(left: number, bytes: Uint8Array, width: number, height: number, c
   const scale = Math.min(440 / width, 340 / height)
   const w = width * scale, h = height * scale
   const x = left + (440 - w) / 2, y = 168 + (340 - h) / 2
-  return `<image x="${x}" y="${y}" width="${w}" height="${h}" image-rendering="pixelated" href="data:image/png;base64,${Buffer.from(bytes).toString('base64')}"/>
+  return `<image x="${x}" y="${y}" width="${w}" height="${h}" image-rendering="pixelated" href="data:image/png;base64,${Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')}"/>
   <g transform="translate(${x + (column + 0.5) * scale} ${y + (row + 0.5) * scale})" fill="none">
     <circle r="10" stroke="#132321" stroke-width="5"/><circle r="10" stroke="#fff763" stroke-width="2"/>
   </g>`

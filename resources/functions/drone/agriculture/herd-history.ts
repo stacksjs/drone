@@ -87,6 +87,7 @@ export function herdHistory(block: string, current: Report, text: string) {
     || !Array.isArray(input.previous) || !input.previous.length || input.previous.length > 31) invalid()
   const maxGapMs = int(input.maxGapMs, 1, current.maxAgeMs)
   const parsedBlock = parseHerdBlock(block)
+  if (parsedBlock.blockSha256 !== current.blockSha256) invalid()
   const visits = new Set<string>(), captures = new Set<string>(), pixels = new Set<string>()
   const transitions = []
   let previous: Report | undefined, comparisons = 0

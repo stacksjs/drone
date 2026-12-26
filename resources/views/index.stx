@@ -16,5 +16,5 @@ const pageDescription = 'Build owned vehicle autonomy with Stacks: runtime, sens
 </div>
 @endsection
 @section('footer')
-<footer class="flex flex-wrap gap-3 justify-between py-6 text-neutral-400 text-xs border-neutral-700 border-t"><span>Built with Stacks, stx, and Bun. <a href="/docs" class="underline hover:text-white" data-no-router>Documentation and implementation status</a></span><span>Simulation first. Physical flight requires separate validation.</span></footer>
+<footer class="flex flex-wrap gap-3 items-center justify-between py-6 text-neutral-400 text-xs border-neutral-700 border-t"><span>Built with Stacks, stx, and Bun. <a href="/docs" class="inline-flex items-center py-2.5 min-h-11 underline hover:text-white" data-no-router>Documentation and implementation status</a></span><span>Simulation first. Physical flight requires separate validation.</span></footer>
 @endsection

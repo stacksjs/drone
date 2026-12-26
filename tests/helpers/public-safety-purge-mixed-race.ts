@@ -13,7 +13,7 @@ export async function qualifyPurgeMixedFreezeRace(): Promise<void> {
     function run(mode: string, kind?: string) {
       const child = spawn(process.execPath, ['--no-install', `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/public-safety-access/purge-mixed-race.ts`, mode, ...(kind ? [kind] : [])], {
         cwd: root,
-        env: { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite'), MANAGED_REUSE_DATABASE: mode === 'create' ? '0' : '1' },
+        env: { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', APP_DEBUG: 'false', DEBUG: 'false', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite'), MANAGED_REUSE_DATABASE: mode === 'create' ? '0' : '1' },
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       })
@@ -23,8 +23,8 @@ export async function qualifyPurgeMixedFreezeRace(): Promise<void> {
       return { child, result }
     }
     async function marker(name: string, running: ReturnType<typeof run>) {
-      const deadline = Date.now() + 60000
-      while (!existsSync(join(root, name)) && running.child.exitCode === null && running.child.signalCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+      const deadline = performance.now() + 60000
+      while (!existsSync(join(root, name)) && running.child.exitCode === null && running.child.signalCode === null && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
       if (!existsSync(join(root, name))) { reapPidGroup(running.child.pid, 'SIGKILL'); const [code, stdout, stderr] = await running.result; throw new Error(`Actual parallel marker ${name} missing (${code})\n${stdout}\n${stderr}`) }
     }
     const create = run('create')
@@ -38,8 +38,8 @@ export async function qualifyPurgeMixedFreezeRace(): Promise<void> {
     const accepter = run('accept')
     await marker('mixed-acceptor-paused', accepter)
     let stopped = false
-    const deadline = Date.now() + 60000
-    while (accepter.child.exitCode === null && accepter.child.signalCode === null && Date.now() < deadline) {
+    const deadline = performance.now() + 60000
+    while (accepter.child.exitCode === null && accepter.child.signalCode === null && performance.now() < deadline) {
       const state = runTestSpawnSync('ps', ['-o', 'state=', '-p', String(accepter.child.pid)], { encoding: 'utf8', timeout: 5000 })
       if (state.status === 0 && state.stdout.trim().startsWith('T')) { stopped = true; break }
       await new Promise(resolve => setTimeout(resolve, 10))

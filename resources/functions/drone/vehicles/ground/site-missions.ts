@@ -65,10 +65,13 @@ export function siteCoverageMissions(coverage: SiteCoverage, options: SiteMissio
   if (fence.radiusM > 5000) throw new RangeError('Site coverage reaches beyond the mission fence limit')
   // The approach from the origin and the final return are straight; the planner routes only between lanes.
   const keepOuts = options.keepOutM ?? [], clearanceM = options.clearanceM ?? 0
-  if (!Array.isArray(keepOuts) || !Number.isFinite(clearanceM) || clearanceM < 0 || clearanceM > 5) throw new RangeError('Invalid site mission keep-outs or clearance')
+  if (!Array.isArray(keepOuts) || !Number.isFinite(clearanceM) || clearanceM < 0 || clearanceM > 5
+    || keepOuts.some(zone => !Array.isArray(zone) || zone.length < 3 || zone.some(pt => !Array.isArray(pt) || pt.length !== 2 || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1]))))
+    throw new RangeError('Invalid site mission keep-outs or clearance')
   const clear = (a: SitePoint, b: SitePoint) => keepOuts.every(zone => !pointInPolygon(a, zone) && !pointInPolygon(b, zone)
     && zone.every((p, i) => segmentSegmentDistance(a, b, p, zone[(i + 1) % zone.length]!) > clearanceM))
-  if (!clear([0, 0], waypoints[0]!.pointM)) throw new RangeError('The straight approach from the origin crosses a keep-out')
+  const firstCoveragePoint = coverage.legs[0]!.pointsM[0]!
+  if (!clear([0, 0], firstCoveragePoint)) throw new RangeError('The straight approach from the origin crosses a keep-out')
   if (!clear(waypoints.at(-1)!.pointM, [0, 0])) throw new RangeError('The straight return to the origin crosses a keep-out')
   const move = { acceptanceM: 0.22, maxArrivalSpeedMps: 0.08, settleMs: 300 }
   const fixedMs = 20 + 1000 + 1000 + 3000

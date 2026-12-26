@@ -30,6 +30,26 @@ const replay = derived(() => {
 const diagnosticReport = derived(() => current() ? diagnoseDiagnostics(current()!) : null)
 const firstOffset = derived(() => current()?.events[0]?.atMs ?? 0)
 const duration = derived(() => current()?.footer?.atMs ?? current()?.events.at(-1)?.atMs ?? 0)
+const sliderStep = derived(() => {
+  const span = Math.max(0, duration() - firstOffset())
+  return span <= 50 ? 0.1 : Math.max(0.1, Number((span / 200).toFixed(1)))
+})
+function stepEvent(delta: -1 | 1) {
+  const events = current()?.events ?? []
+  if (!events.length) return
+  const now = offset()
+  if (delta < 0) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (events[i]!.atMs < now) { offset.set(events[i]!.atMs); return }
+    }
+    offset.set(firstOffset())
+    return
+  }
+  for (let i = 0; i < events.length; i++) {
+    if (events[i]!.atMs > now) { offset.set(events[i]!.atMs); return }
+  }
+  offset.set(duration())
+}
 const rows = derived(() => (current()?.events ?? []).filter(row => row.atMs <= offset()).slice(-24))
 const maxExampleBytes = 4 * 1024 * 1024
 let revision = 0
@@ -122,7 +142,20 @@ onDestroy(() => { exampleAbort?.abort(); exampleAbort = null; revision++ })
         <div><h2 class="text-neutral-400 text-xs">Recording state</h2><p class="mt-2 font-mono text-emerald-200 text-lg" data-recording-completion>{{ current()?.completion }}</p><p class="mt-2 break-all font-mono text-neutral-400 text-xs">{{ current()?.header.runId }}</p></div>
         <dl class="flex flex-wrap gap-8 text-sm"><div><dt class="text-neutral-400">Evidence</dt><dd class="mt-2 font-mono">{{ current()?.header.evidence }}</dd></div><div><dt class="text-neutral-400">Verified events</dt><dd class="mt-2 font-mono">{{ current()?.events.length }}</dd></div><div><dt class="text-neutral-400">Known dropped</dt><dd class="mt-2 font-mono">{{ current()?.loss.knownDropped }}</dd></div><div><dt class="text-neutral-400">Tail</dt><dd class="mt-2 font-mono">{{ current()?.loss.tailUnknown ? 'unknown' : 'accounted' }}</dd></div></dl>
       </div>
-      <div class="mt-6"><label for="diagnostic-offset" class="flex gap-4 justify-between text-sm">Recorded time <span aria-live="polite" class="font-mono" data-replay-offset>{{ offset() }} / {{ duration() }} ms</span></label><input id="diagnostic-offset" type="range" :min="firstOffset()" :max="duration()" step="0.1" x-model.number="offset" :disabled="firstOffset() >= duration()" class="mt-3 w-full accent-emerald-200 disabled:opacity-40"><div class="flex gap-3 mt-3"><button type="button" @click="offset.set(firstOffset())" :disabled="firstOffset() >= duration()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Beginning</button><button type="button" @click="offset.set(duration())" :disabled="firstOffset() >= duration()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">End of recording</button></div></div>
+      <div class="mt-6">
+        <label for="diagnostic-offset" class="flex gap-4 justify-between text-sm">Recorded time <span aria-live="polite" class="font-mono" data-replay-offset>{{ offset() }} / {{ duration() }} ms</span></label>
+        <input id="diagnostic-offset" type="range" :min="firstOffset()" :max="duration()" :step="sliderStep()" x-model.number="offset" :disabled="firstOffset() >= duration()" class="mt-3 min-h-11 w-full accent-emerald-200 disabled:opacity-40 cursor-pointer">
+        <div class="flex flex-wrap gap-3 items-end mt-3">
+          <div>
+            <label for="diagnostic-offset-number" class="block mb-1 text-neutral-400 text-xs">Exact time / ms</label>
+            <input id="diagnostic-offset-number" type="number" :min="firstOffset()" :max="duration()" step="0.1" x-model.number="offset" :disabled="firstOffset() >= duration()" class="px-3 py-2.5 min-h-11 w-36 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">
+          </div>
+          <button type="button" @click="offset.set(firstOffset())" :disabled="firstOffset() >= duration()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Beginning</button>
+          <button type="button" @click="stepEvent(-1)" :disabled="firstOffset() >= duration() || offset() <= firstOffset()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Previous event</button>
+          <button type="button" @click="stepEvent(1)" :disabled="firstOffset() >= duration() || offset() >= duration()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Next event</button>
+          <button type="button" @click="offset.set(duration())" :disabled="firstOffset() >= duration()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">End of recording</button>
+        </div>
+      </div>
       <div class="grid gap-8 lg:grid-cols-[1.5fr_1fr] mt-8">
         <div class="min-w-0"><h2 class="font-semibold text-lg">Runtime at this epoch</h2><dl class="grid gap-5 grid-cols-2 sm:grid-cols-3 mt-5 text-sm"><div><dt class="text-neutral-400">Consumed records</dt><dd class="mt-2 font-mono">{{ replay()?.consumed }}</dd></div><div><dt class="text-neutral-400">Board ticks</dt><dd class="mt-2 font-mono">{{ replay()?.latest?.ticks ?? 'none' }}</dd></div><div><dt class="text-neutral-400">Deadline misses</dt><dd class="mt-2 font-mono">{{ replay()?.latest?.deadlineMisses ?? 'none' }}</dd></div><div><dt class="text-neutral-400">Maximum execution</dt><dd class="mt-2 font-mono">{{ replay()?.latest ? replay()?.latest?.maxExecutionUs + ' us' : 'none' }}</dd></div><div><dt class="text-neutral-400">Boot segments</dt><dd class="mt-2 font-mono">{{ replay()?.bootSegments }}</dd></div><div><dt class="text-neutral-400">Recorded commands</dt><dd class="mt-2 font-mono">{{ replay()?.commands }}</dd></div></dl>
           <p class="mt-5 text-neutral-400 text-sm">Observed faults: <span class="font-mono text-neutral-100" data-replay-faults>{{ replay()?.health.join(', ') || 'none at this epoch' }}</span></p>

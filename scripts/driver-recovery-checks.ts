@@ -42,8 +42,31 @@ async function openRaw(options: RecoveryReference['options'], link: Link) {
   if (options.transport === 'udp') {
     const socket = createSocket('udp4')
     socket.on('message', receive)
-    await new Promise<void>((resolve, reject) => { socket.once('error', reject); socket.bind(options.listenPort, '127.0.0.1', resolve) })
-    return { signing, frames, send: (bytes: Uint8Array) => { socket.send(bytes, options.sitlPort, '127.0.0.1') }, close: () => new Promise<void>(resolve => socket.close(() => resolve())) }
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onError = (error: Error) => reject(error)
+        socket.once('error', onError)
+        socket.bind(options.listenPort, '127.0.0.1', () => {
+          socket.off('error', onError)
+          resolve()
+        })
+      })
+    }
+    catch (error) {
+      try { socket.close() }
+      catch { /* already closed */ }
+      throw error
+    }
+    let closing: Promise<void> | undefined
+    return {
+      signing,
+      frames,
+      send: (bytes: Uint8Array) => { socket.send(bytes, options.sitlPort, '127.0.0.1') },
+      close: () => (closing ??= new Promise<void>(resolve => {
+        try { socket.close(() => resolve()) }
+        catch { resolve() }
+      })),
+    }
   }
   const socket = createConnection({ host: '127.0.0.1', port: options.port })
   // Closing happens once, so a second call has to find the first one's result.

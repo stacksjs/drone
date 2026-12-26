@@ -98,7 +98,7 @@ trap cleanup_temp EXIT
 semver_lt() {
   # Returns 0 if installed version ($1) is strictly less than required release ($2).
   # Prereleases of the same X.Y.Z (e.g. 1.4.4-canary) are strictly less than 1.4.4.
-  local inst="$1" req="$2"
+  local inst="${1%%+*}" req="${2%%+*}"
   local inst_core="${inst%%-*}"
   local inst_pre=""
   [ "$inst_core" != "$inst" ] && inst_pre="${inst#*-}"
@@ -196,22 +196,23 @@ if [ "$INSTALL_BUN" -eq 1 ]; then
   if [ "$DRY_RUN" -eq 1 ]; then
     if [ -n "$PINNED_SHA" ]; then
       printf '[dry-run] download %s/%s and verify against embedded SHA-256 %s\n' "$BUN_BASE_URL" "$BUN_ASSET" "$PINNED_SHA"
+    elif [ -n "${BUN_SHA256:-}" ]; then
+      printf '[dry-run] download %s/%s and verify against BUN_SHA256=%s\n' "$BUN_BASE_URL" "$BUN_ASSET" "$BUN_SHA256"
     else
-      printf '[dry-run] download %s/%s and verify against %s/SHASUMS256.txt\n' "$BUN_BASE_URL" "$BUN_ASSET" "$BUN_BASE_URL"
+      fail "Non-pinned BUN_VERSION (${BUN_VERSION}) requires an explicit BUN_SHA256 digest"
     fi
   else
-    BUN_TMP="$(mktemp -d)"
-    CLEANUP_PATHS+=("$BUN_TMP")
-    curl --proto '=https' --tlsv1.2 -fsSL "${BUN_BASE_URL}/${BUN_ASSET}" -o "${BUN_TMP}/${BUN_ASSET}"
     if [ -n "$PINNED_SHA" ]; then
       EXPECTED_SHA="$PINNED_SHA"
     elif [ -n "${BUN_SHA256:-}" ]; then
       EXPECTED_SHA="$BUN_SHA256"
     else
-      curl --proto '=https' --tlsv1.2 -fsSL "${BUN_BASE_URL}/SHASUMS256.txt" -o "${BUN_TMP}/SHASUMS256.txt"
-      EXPECTED_SHA="$(awk -v asset="$BUN_ASSET" '{ gsub(/\r$/, ""); f=$2; sub(/^\*/, "", f); if (f == asset) { print $1; exit } }' "${BUN_TMP}/SHASUMS256.txt")"
+      fail "Non-pinned BUN_VERSION (${BUN_VERSION}) requires an explicit BUN_SHA256 digest instead of unverified same-origin checksums"
     fi
     [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{64}$ ]] || fail "Valid SHA-256 checksum for ${BUN_ASSET} was not found"
+    BUN_TMP="$(mktemp -d)"
+    CLEANUP_PATHS+=("$BUN_TMP")
+    curl --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 180 -fsSL "${BUN_BASE_URL}/${BUN_ASSET}" -o "${BUN_TMP}/${BUN_ASSET}"
     (cd "$BUN_TMP" && printf '%s  %s\n' "$EXPECTED_SHA" "$BUN_ASSET" | sha256sum -c -)
     unzip -q -o "${BUN_TMP}/${BUN_ASSET}" -d "$BUN_TMP"
     mkdir -p "$HOME/.bun/bin"

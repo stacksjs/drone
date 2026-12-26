@@ -125,7 +125,7 @@ export async function writeHerdReview(directory: string, block: string, patrol: 
   ]
   const files = entries.map(entry => ({ path: entry.path, sha256: herdDigest(entry.contents), bytes: typeof entry.contents === 'string' ? Buffer.byteLength(entry.contents) : entry.contents.length }))
   const manifest = JSON.stringify({ profile: report.profile, files }) + '\n'
-  await writeCompletedArtifact(directory, entries, manifest, { directories: view ? ['blind'] : [] })
+  await writeCompletedArtifact(directory, entries, manifest, { directories: view ? ['blind'] : [], owned: true })
   return {
     kind: 'thermal-herd-screen', source: report.source, ...summary, manifestSha256: herdDigest(manifest),
     ...(comparison ? { comparison: { status: comparison.status, scores: comparison.scores, referenceSha256: comparison.referenceSha256 } } : {}),

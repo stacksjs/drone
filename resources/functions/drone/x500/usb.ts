@@ -176,6 +176,15 @@ export function identifyFlightControllerUsb(vendorId: string | null, productId: 
   const pid = productId.trim().toLowerCase()
   const exact = knownUsbCatalog[`${vid}:${pid}`]
   if (exact) {
+    if (vid === '0483' && pid === '5740' && (!product || !/pixhawk|px4|ardupilot|betaflight|inav|chibios|fmu|cube|holybro|matek|kakute|omnibus|speedybee|flight/i.test(product))) {
+      return {
+        label: 'STM32 Virtual COM Port (Unconfirmed Device)',
+        kind: 'usb-uart',
+        suggestedDriver: null,
+        defaultBaud: 115200,
+        notes: 'Generic STM32 VCP without autopilot product string. Pass --serial and --driver explicitly if this is a flight controller.',
+      }
+    }
     if (product && /bootloader/i.test(product) && exact.kind === 'flight-controller') {
       return {
         label: `${exact.label} (Bootloader)`,
@@ -386,7 +395,7 @@ export function discoverSerialControllers(adapters: UsbScanAdapters = createLinu
     return [...group].sort((a, b) => {
       const ia = a.interfaceNumber ?? (a.preferredPath.includes('-if00') ? '00' : '99')
       const ib = b.interfaceNumber ?? (b.preferredPath.includes('-if00') ? '00' : '99')
-      return ia.localeCompare(ib) || a.ttyName.localeCompare(b.ttyName)
+      return ia.localeCompare(ib) || a.ttyName.localeCompare(b.ttyName, undefined, { numeric: true })
     })[0]!
   })
   const usbUartAdapters = devices.filter(d => d.recognized?.kind === 'usb-uart')

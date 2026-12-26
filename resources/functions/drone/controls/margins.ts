@@ -230,10 +230,15 @@ export function axisMargins(axis: ControlAxis, options: MarginOptions): AxisMarg
     phaseMarginDeg = (p - turns * 2 * Math.PI + Math.PI) * 180 / Math.PI
     delayMarginMs = phaseMarginDeg * Math.PI / 180 / gain.omega * 1000
   }
+  const radius = (s: number) => { const m = closedLoopMatrixFromPlant(axisController(axis, { ...options, rateGainScale: s }), plant); return spectralRadius(m.matrix, m.size) }
+  const own = radius(rateGainScale)
   let phaseCrossoverRadS: number | null = null, upperGainMargin: number | null = null
   for (let i = 0; i < points - 1; i++) {
     const a = response[i]!, b = response[i + 1]!
-    if (a.im * b.im > 0 || omega[i]! < (gain?.omega ?? 0)) continue
+    if (a.im * b.im > 0) continue
+    // For stable conditionally-stable PID loops, ignore low-frequency crossings below gain crossover
+    // (lower gain margin); for unstable loops (own >= 1), search all frequencies so |L| >= 1 crossings are captured.
+    if (own < 1 && omega[i]! < (gain?.omega ?? 0)) continue
     const denom = a.im - b.im
     const t = denom === 0 ? 0 : a.im / denom, re = a.re + t * (b.re - a.re), im = 0
     if (re >= 0) continue
@@ -241,8 +246,6 @@ export function axisMargins(axis: ControlAxis, options: MarginOptions): AxisMarg
     const ratio = omega[i + 1]! / omega[i]!
     if (margin > 0 && (upperGainMargin === null || margin < upperGainMargin)) { upperGainMargin = margin; phaseCrossoverRadS = omega[i]! * ratio ** t }
   }
-  const radius = (s: number) => { const m = closedLoopMatrixFromPlant(axisController(axis, { ...options, rateGainScale: s }), plant); return spectralRadius(m.matrix, m.size) }
-  const own = radius(rateGainScale)
   let criticalRateGainScale = rateGainScale
   if (own < 1) {
     let low = rateGainScale, high = rateGainScale

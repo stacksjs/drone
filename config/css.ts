@@ -13,8 +13,8 @@ import { tailwindPreflight } from '@stacksjs/ts-css/engine'
  */
 export default {
   content: [
-    './resources/views/**/*.{stx,html}',
     './resources/**/*.{stx,html}',
+    './resources/functions/drone/x500/status-ui.ts',
     './storage/framework/defaults/resources/views/**/*.{stx,html}',
     './storage/framework/defaults/resources/components/**/*.{stx,html}',
     './storage/framework/core/error-handling/src/views/**/*.{stx,html}',

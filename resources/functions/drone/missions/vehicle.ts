@@ -311,10 +311,10 @@ export function createVehicleMissionEngine(input: unknown) {
       }
       else if ((action === 'pause' && state === 'running') || (action === 'recover' && active(state))) {
         if (pending) block('payload-recovery-uncertain')
-        else if (transition || currentTask.kind === 'vtol-mode' && currentTask.onFailure) {
+        else if (transition || (currentTask.kind === 'vtol-mode' && currentTask.onFailure) || (action === 'recover' && currentTask.kind === 'waypoint' && currentTask.onFailure && plan.vehicle === 'vtol')) {
           const task = currentTask
           if (recovery && recovery.hoverTaskId === task.id) { recoveryPauseRequested = true; reason = 'vtol-recovery-already-in-progress' }
-          else if (task.kind === 'vtol-mode' && task.onFailure) {
+          else if ((task.kind === 'vtol-mode' || task.kind === 'waypoint') && task.onFailure) {
             if (transition) readTransitionObservation(o)
             if (active(state) && !beginRecovery(task, o, action === 'pause' ? 'operator-pause' : 'operator-recover')) block('vtol-transition-recovery-uncertain')
           }

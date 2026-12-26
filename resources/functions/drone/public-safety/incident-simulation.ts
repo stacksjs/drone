@@ -223,14 +223,24 @@ export function simulateIncidentSearch(input: IncidentSimulationInput): Incident
         unreported.set(f.teamId, [...(unreported.get(f.teamId) ?? []), { sectorId: f.sectorId, coverage: f.coverage }])
         continue
       }
-      f.reported = send(reportAt, { kind: 'report', actor: f.teamId, sectorId: f.sectorId, coverage: f.coverage })
-      if (!f.reported) continue
-      // Draw both outcomes every report so the random sequence does not depend on where the subject is.
-      const detect = random(), falseAlarm = random()
-      const truth = f.sectorId === c.subjectSectorId && detect < 1 - Math.exp(-f.coverage) ? 'subject' : falseAlarm < c.falseAlarmPerReport ? 'false-alarm' : null
-      if (truth && !annotations.some(a => a.state === 'candidate')) {
-        send(reportAt + 1, { kind: 'find', actor: f.teamId, sectorId: f.sectorId })
-        annotations.push({ sortie: k, sectorId: f.sectorId, teamId: f.teamId, modalities: f.modalities, state: 'candidate', truth })
+      let remaining = f.coverage, reported = true
+      if (remaining === 0) reported = send(reportAt, { kind: 'report', actor: f.teamId, sectorId: f.sectorId, coverage: 0 })
+      else {
+        while (remaining > 0 && reported) {
+          const chunk = Math.min(10, remaining)
+          reported = send(reportAt, { kind: 'report', actor: f.teamId, sectorId: f.sectorId, coverage: chunk })
+          remaining = Math.max(0, remaining - chunk)
+        }
+      }
+      f.reported = reported
+      if (f.reported) {
+        // Draw both outcomes every report so the random sequence does not depend on where the subject is.
+        const detect = random(), falseAlarm = random()
+        const truth = f.sectorId === c.subjectSectorId && detect < 1 - Math.exp(-f.coverage) ? 'subject' : falseAlarm < c.falseAlarmPerReport ? 'false-alarm' : null
+        if (truth && !annotations.some(a => a.state === 'candidate')) {
+          send(reportAt + 1, { kind: 'find', actor: f.teamId, sectorId: f.sectorId })
+          annotations.push({ sortie: k, sectorId: f.sectorId, teamId: f.teamId, modalities: f.modalities, state: 'candidate', truth })
+        }
       }
       send(reportAt + 2, { kind: 'release', actor: f.teamId, sectorId: f.sectorId })
     }

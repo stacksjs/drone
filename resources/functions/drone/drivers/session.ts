@@ -133,7 +133,9 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
       return { ready: !transportError && timestamp - primeStarted >= 1500, reason: 'Stream zero-velocity setpoints before selecting PX4 Offboard' }
     },
     send(decision: Decision) {
-      if (closed || transportError || protocol.faulted || kind !== 'sitl' || !transport.available() || decision.kind === 'release') return
+      if (closed || transportError || kind !== 'sitl' || !transport.available() || decision.kind === 'release') return
+      protocol.tick()
+      if (protocol.faulted) return
       const timestamp = now()
       if (!Number.isFinite(timestamp) || timestamp < 0) { transportLost('Invalid monotonic clock timestamp'); return }
       if (driver === 'px4' && (timestamp - lastSetpointAt > 400 || timestamp < lastSetpointAt || timestamp - primeStarted < 1500 || !Number.isFinite(primeStarted) || telemetry.mode !== 'guided')) return

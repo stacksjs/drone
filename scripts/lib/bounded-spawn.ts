@@ -23,6 +23,7 @@ export function waitForClose(child: ChildProcess): Promise<[number | null, NodeJ
 export interface DetachedProcess {
   readonly pid: number
   readonly exitCode: number | null
+  readonly signalCode: NodeJS.Signals | null
   readonly exited: Promise<number | null>
   readonly stdout: NodeJS.ReadableStream | null
   readonly stderr: NodeJS.ReadableStream | null
@@ -67,6 +68,9 @@ export function spawnDetached(
     get exitCode() {
       return child.exitCode
     },
+    get signalCode() {
+      return child.signalCode
+    },
     exited,
     stdout: child.stdout,
     stderr: child.stderr,
@@ -77,7 +81,29 @@ export function spawnDetached(
 interface DetachedCommandOptions extends Omit<SpawnOptions, 'detached' | 'stdio'> {
   timeoutMs?: number
   captureStdout?: boolean
+  captureStderr?: boolean
   stdoutFd?: number | 'ignore' | 'inherit'
+}
+
+function collectNodeStream(stream: NodeJS.ReadableStream | null): Promise<string> {
+  if (!stream) return Promise.resolve('')
+  return new Promise<string>((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      resolve(Buffer.concat(chunks).toString('utf8'))
+    }
+    stream.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
+    stream.once('end', finish)
+    stream.once('close', finish)
+    stream.once('error', (err) => {
+      if (settled) return
+      settled = true
+      reject(err)
+    })
+  })
 }
 
 /**
@@ -88,11 +114,11 @@ export async function runDetachedCommand(
   command: string,
   args: readonly string[],
   options: DetachedCommandOptions = {},
-): Promise<{ exitCode: number | null, stdout: string, timedOut: boolean }> {
-  const { timeoutMs = 30_000, captureStdout = false, stdoutFd = 'inherit', ...spawnOptions } = options
+): Promise<{ exitCode: number | null, signal: NodeJS.Signals | null, stdout: string, stderr: string, timedOut: boolean }> {
+  const { timeoutMs = 30_000, captureStdout = false, captureStderr = false, stdoutFd = 'inherit', ...spawnOptions } = options
   const child = spawnDetached(command, args, {
     ...spawnOptions,
-    stdio: ['ignore', captureStdout ? 'pipe' : stdoutFd, 'inherit'],
+    stdio: ['ignore', captureStdout ? 'pipe' : stdoutFd, captureStderr ? 'pipe' : 'inherit'],
   })
   let timedOut = false
   const timer = setTimeout(() => {
@@ -100,27 +126,12 @@ export async function runDetachedCommand(
     reapProcessGroup(child, 'SIGKILL')
   }, timeoutMs)
   try {
-    const stdoutPromise = captureStdout && child.stdout
-      ? new Promise<string>((resolve, reject) => {
-          const chunks: Buffer[] = []
-          let settled = false
-          const finish = () => {
-            if (settled) return
-            settled = true
-            resolve(Buffer.concat(chunks).toString('utf8'))
-          }
-          child.stdout!.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
-          child.stdout!.once('end', finish)
-          child.stdout!.once('close', finish)
-          child.stdout!.once('error', (err) => {
-            if (settled) return
-            settled = true
-            reject(err)
-          })
-        })
-      : Promise.resolve('')
-    const [exitCode, stdout] = await Promise.all([child.exited, stdoutPromise])
-    return { exitCode, stdout, timedOut }
+    const [exitCode, stdout, stderr] = await Promise.all([
+      child.exited,
+      captureStdout ? collectNodeStream(child.stdout) : Promise.resolve(''),
+      captureStderr ? collectNodeStream(child.stderr) : Promise.resolve(''),
+    ])
+    return { exitCode, signal: child.signalCode, stdout, stderr, timedOut }
   }
   finally {
     clearTimeout(timer)

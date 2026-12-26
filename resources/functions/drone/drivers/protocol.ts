@@ -141,7 +141,9 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     if (t >= p.deadline) { end(new DriverProtocolError('timeout', 'Operation deadline expired; remote state may have changed')); return }
     if (t >= p.due) {
       if (p.inProgress || p.attempts >= limits.retries) { end(new DriverProtocolError('timeout', 'Response timeout; remote state may have changed')); return }
-      p.attempts++; p.due = t + p.retryMs; p.resend(p.attempts)
+      p.attempts++; p.due = t + p.retryMs
+      try { p.resend(p.attempts) }
+      catch (error) { end(new DriverProtocolError('invalid-response', error instanceof Error ? error.message : String(error))) }
     }
   }
   let compositeLock: symbol | null = null
@@ -305,7 +307,8 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       let acked = false, denials = 0, answer: T | null = null
       const finish = () => { if (acked && answer !== null) o.success(answer) }
       commandStage(o, 512, long(512, [id]), () => { acked = true; finish() })
-      const ackHandler = pending!.receive
+      if (!pending) return
+      const ackHandler = pending.receive
       o.receive(frame => {
         if (frame.id === id) { answer = parse(frame) ?? answer; finish() }
         else if (denied !== undefined && driver === 'px4' && acknowledged(frame, 512) === 2) o.success(denied)
@@ -448,7 +451,8 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         let acked = false, version: DriverCapabilities | null = null
         const finish = () => { if (acked && version) { capabilities = version; nextHeartbeat = lastNow; o.success({ ...version }) } }
         commandStage(o, 512, long(512, [148]), () => { acked = true; finish() })
-        const ackHandler = pending!.receive
+        if (!pending) return
+        const ackHandler = pending.receive
         o.receive(frame => { if (frame.id === 148) { version = parseCapabilities(frame, driver); finish() } else ackHandler(frame) })
       }, true)
     },
@@ -546,7 +550,8 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         let acked = false, interval: DriverMessageInterval | null = null
         const finish = () => { if (acked && interval) o.success(interval) }
         commandStage(o, 510, long(510, [messageId]), () => { acked = true; finish() })
-        const ackHandler = pending!.receive
+        if (!pending) return
+        const ackHandler = pending.receive
         o.receive(frame => {
           if (frame.id !== 244) return ackHandler(frame)
           const value = parseMessageInterval(frame)
@@ -559,7 +564,8 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         let acked = false, home: DriverHome | null = null
         const finish = () => { if (acked && home) o.success(home) }
         commandStage(o, 512, long(512, [242]), () => { acked = true; finish() })
-        const ackHandler = pending!.receive
+        if (!pending) return
+        const ackHandler = pending.receive
         o.receive(frame => { if (frame.id === 242) { home = parseHome(frame); finish() } else ackHandler(frame) })
       })
     },
@@ -569,7 +575,8 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         let acked = false, source: ComponentMetadataSource | null = null
         const finish = () => { if (acked && source) o.success(source) }
         commandStage(o, 512, long(512, [397]), () => { acked = true; finish() })
-        const ackHandler = pending!.receive
+        if (!pending) return
+        const ackHandler = pending.receive
         o.receive(frame => { if (frame.id === 397) { source = parseComponentMetadata(frame); finish() } else ackHandler(frame) })
       })
     },
@@ -1023,7 +1030,8 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           commandStage(o, 193, long(193, [1]), () => o.success({ index, accepted: true, executionConfirmed: false }))
         }
         commandStage(o, 224, long(224, [index, 0]), () => { acked = true; proceed() })
-        const handleAck = pending!.receive
+        if (!pending) return
+        const handleAck = pending.receive
         o.receive(frame => { if (frame.id === 42 && messageView(frame).getUint16(0, true) === index) { current = true; proceed() } else handleAck(frame) })
       })
     },

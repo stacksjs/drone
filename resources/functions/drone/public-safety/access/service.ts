@@ -6,6 +6,7 @@ import { isUniqueViolation, transaction } from '@stacksjs/orm'
 import { planPublicSafetyMission } from '../planner'
 import { publicSafetyRecordingData } from '../evidence'
 import { PublicSafetyAccessError } from './errors'
+import { livePermissions } from './live-permissions'
 import { queueIncidentWorkspaceRefresh } from '../workspace/updates'
 import { requirePublicSafetyPrincipal } from './principal'
 import { requireIncidentAccess, tagVerifiedCreatePrincipal, validateIncidentKey } from './policy'
@@ -75,7 +76,11 @@ export async function changePublicSafetyMembership(key: string, input: unknown):
   await authorizePublicSafetyIncident(key, 'manage-members')
   return mutation(key, 'manage-members', expected, async (tx, access) => {
     if (userId === access.incident.coordinator_id) throw new PublicSafetyAccessError(409, 'Coordinator transfer requires an explicit handover workflow')
-    if (!await tx.selectFrom('users').select('id').where('id', '=', userId).executeTakeFirst()) throw new PublicSafetyAccessError(422, 'Membership requires an existing account')
+    const targetUser = await tx.selectFrom('users').select('id').where('id', '=', userId).executeTakeFirst()
+    const targetPermissions = targetUser && role !== null ? await livePermissions(userId) : []
+    if (!targetUser || (role !== null && !targetPermissions.some(permission => permission.guard_name === 'web' && permission.name === 'public-safety:access'))) {
+      throw new PublicSafetyAccessError(422, 'Membership requires an eligible account')
+    }
     const member = asRow<IncidentMemberRow>(await tx.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', access.incident.id).where('user_id', '=', userId).executeTakeFirst())
     if (role === null && (!member || member.active !== true && member.active !== 1)) throw new PublicSafetyAccessError(409, 'The incident membership is already inactive')
     const at = new Date().toISOString(), nextVersion = (member?.version ?? 0) + 1

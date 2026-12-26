@@ -129,30 +129,38 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
   const maxRecommendedTakeoffGrams = 2500
   const remainingMarginGrams = Math.round(maxRecommendedTakeoffGrams - totalGrams)
 
-  const thrustToWeight = Number((maxTotalThrustGrams / totalGrams).toFixed(2))
+  const rawThrustToWeight = maxTotalThrustGrams / totalGrams
+  const thrustToWeight = Number(rawThrustToWeight.toFixed(2))
   // Momentum-theory hover scaling: thrust scales roughly with power^(2/3) -> power scales with mass^(3/2).
   const massRatioTo70 = totalGrams / seventyPercentThrustGrams
   const estimatedHoverThrottlePercent = Number(Math.min(100, Math.max(15, 70 * Math.sqrt(massRatioTo70))).toFixed(1))
 
-  const nominalVoltage = Number((resolved.batteryCells * x500Ref.nominalCellVolts).toFixed(2))
-  const nominalWh = Number(((resolved.batteryMah / 1000) * nominalVoltage).toFixed(2))
-  const usableWh = Number((nominalWh * (1 - resolved.reservePercent / 100)).toFixed(2))
+  const rawNominalVoltage = resolved.batteryCells * x500Ref.nominalCellVolts
+  const nominalVoltage = Number(rawNominalVoltage.toFixed(2))
+  const rawNominalWh = (resolved.batteryMah / 1000) * rawNominalVoltage
+  const nominalWh = Number(rawNominalWh.toFixed(2))
+  const rawUsableWh = rawNominalWh * (1 - resolved.reservePercent / 100)
+  const usableWh = Number(rawUsableWh.toFixed(2))
 
   // Reference propulsion power at 70% thrust on the 4S baseline (14.8 V); mechanical hover power
   // depends on airframe mass, so lower cell voltage draws proportionally higher current.
   const refVoltage4s = 4 * x500Ref.nominalCellVolts
   const refPropulsionWattsAt70 = x500Ref.motorCount * x500Ref.seventyPercentAmpsPerMotor * refVoltage4s
   const hoverPropulsionWatts = refPropulsionWattsAt70 * Math.pow(massRatioTo70, 1.5)
-  const hoverPropulsionAmps = hoverPropulsionWatts / nominalVoltage
-  const companionAmps = resolved.companionWatts / nominalVoltage
-  const estimatedHoverCurrentAmps = Number((hoverPropulsionAmps + companionAmps).toFixed(2))
+  const hoverPropulsionAmps = hoverPropulsionWatts / rawNominalVoltage
+  const companionAmps = resolved.companionWatts / rawNominalVoltage
+  const rawHoverCurrentAmps = hoverPropulsionAmps + companionAmps
+  const estimatedHoverCurrentAmps = Number(rawHoverCurrentAmps.toFixed(2))
   // Fixed-KV brushless motors on a fixed propeller load draw current proportional to (V / V_ref)^2 at full throttle.
-  const fullThrottleMotorAmps = x500Ref.motorCount * x500Ref.fullThrottleAmpsPerMotor * Math.pow(nominalVoltage / refVoltage4s, 2)
-  const estimatedFullThrottleCurrentAmps = Number((fullThrottleMotorAmps + companionAmps).toFixed(2))
-  const estimatedHoverWatts = Number((hoverPropulsionWatts + resolved.companionWatts).toFixed(1))
-  const estimatedHoverMinutes = totalGrams >= maxTotalThrustGrams || estimatedHoverWatts <= 0
+  const fullThrottleMotorAmps = x500Ref.motorCount * x500Ref.fullThrottleAmpsPerMotor * Math.pow(rawNominalVoltage / refVoltage4s, 2)
+  const rawFullThrottleCurrentAmps = fullThrottleMotorAmps + companionAmps
+  const estimatedFullThrottleCurrentAmps = Number(rawFullThrottleCurrentAmps.toFixed(2))
+  const rawHoverWatts = hoverPropulsionWatts + resolved.companionWatts
+  const estimatedHoverWatts = Number(rawHoverWatts.toFixed(1))
+  const rawHoverMinutes = totalGrams >= maxTotalThrustGrams || rawHoverWatts <= 0
     ? 0
-    : Number(((usableWh / estimatedHoverWatts) * 60).toFixed(1))
+    : (rawUsableWh / rawHoverWatts) * 60
+  const estimatedHoverMinutes = Number(rawHoverMinutes.toFixed(1))
 
   const warnings: X500BudgetWarning[] = []
   if (resolved.batteryCells !== 4) {
@@ -162,7 +170,7 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
       message: `${resolved.batteryCells}S pack selected. Stock X500 v2 20 A ESCs are rated for 4S LiPo packs only; never connect a 6S pack.`,
     })
   }
-  if (thrustToWeight < 2.0) {
+  if (rawThrustToWeight < 2.0) {
     warnings.push({
       severity: 'fail',
       code: 'low-thrust-margin',
@@ -176,21 +184,21 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
       message: `All-up weight (${totalGrams} g) exceeds the 2,500 g X500 v2 planning ceiling. Measure real hover throttle and motor temperatures before flight.`,
     })
   }
-  if (estimatedHoverCurrentAmps > x500Ref.pm02ContinuousAmps) {
+  if (rawHoverCurrentAmps > x500Ref.pm02ContinuousAmps) {
     warnings.push({
       severity: 'fail',
       code: 'above-pm02-continuous',
       message: `Estimated hover current (${estimatedHoverCurrentAmps} A) exceeds the supplied PM02 V3 lead continuous rating (${x500Ref.pm02ContinuousAmps} A).`,
     })
   }
-  else if (estimatedHoverCurrentAmps > x500Ref.pm02ContinuousAmps * 0.85) {
+  else if (rawHoverCurrentAmps > x500Ref.pm02ContinuousAmps * 0.85) {
     warnings.push({
       severity: 'warn',
       code: 'near-pm02-continuous',
       message: `Estimated hover current (${estimatedHoverCurrentAmps} A) is close to the supplied PM02 V3 30 A lead rating. Inspect harness gauge and temperature under load.`,
     })
   }
-  if (estimatedFullThrottleCurrentAmps > x500Ref.pm02BurstAmps) {
+  if (rawFullThrottleCurrentAmps > x500Ref.pm02BurstAmps) {
     warnings.push({
       severity: 'warn',
       code: 'full-throttle-above-pm02-burst',
@@ -204,7 +212,7 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
       message: 'Bench 27 W AC adapter selected. Switch to a dedicated 4S-to-5 V airborne regulator before flight tests.',
     })
   }
-  if (estimatedHoverMinutes < 10) {
+  if (rawHoverMinutes < 10) {
     warnings.push({
       severity: 'warn',
       code: 'short-endurance',

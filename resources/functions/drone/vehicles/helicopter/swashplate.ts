@@ -81,7 +81,7 @@ export function unmixSwashplate(profile: SwashplateProfile, servosRad: readonly 
  * collective outside the throw on its own is clamped and the cyclic is dropped.
  */
 export function allocateSwashplate(profile: SwashplateProfile, command: SwashplateCommand): SwashplateAllocation {
-  if (!command.every(Number.isFinite)) throw new RangeError('Invalid swashplate command')
+  if (!Array.isArray(command) || command.length !== 3 || !command.every(Number.isFinite)) throw new RangeError('Invalid swashplate command')
   validate(profile)
   const [low, high] = profile.servoLimitsRad, collective = Math.min(high, Math.max(low, command[0]))
   const collectiveClamped = collective !== command[0]

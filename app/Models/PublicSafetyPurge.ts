@@ -14,9 +14,9 @@ export default defineModel({
     { name: 'public_safety_purge_receipt_due', columns: ['receipt_retain_until_iso', 'id'], unique: false },
   ],
   attributes: {
-    incidentId: { required: true, fillable: true, foreignKey: { table: 'public_safety_incidents', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(2147483647) } },
-    retentionScopeId: { required: true, fillable: true, foreignKey: { table: 'public_safety_retention_scopes', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(2147483647) } },
-    acceptedByUserId: { required: true, fillable: true, foreignKey: { table: 'users', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(2147483647) } },
+    incidentId: { required: true, fillable: true, foreignKey: { table: 'public_safety_incidents', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(Number.MAX_SAFE_INTEGER) } },
+    retentionScopeId: { required: true, fillable: true, foreignKey: { table: 'public_safety_retention_scopes', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(Number.MAX_SAFE_INTEGER) } },
+    acceptedByUserId: { required: true, fillable: true, foreignKey: { table: 'users', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(Number.MAX_SAFE_INTEGER) } },
     purgeKey: { required: true, fillable: true, validation: { rule: schema.string().max(36) } },
     requestId: { required: true, fillable: true, validation: { rule: schema.string().max(36) } },
     operationNonce: { required: true, fillable: true, hidden: true, validation: { rule: schema.string().max(36) } },

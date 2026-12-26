@@ -176,16 +176,17 @@ describe('real loopback UDP boundary', () => {
 test('a late complete UDP burst cannot refresh the last snapshot after heartbeat expiry', async () => {
   const peer = await bindPeer()
   let now = 100
-  const adapter = await createUdpAdapter({ kind: 'sitl', listenPort: 0, now: () => now })
+  let adapter: Awaited<ReturnType<typeof createUdpAdapter>> | undefined
   try {
+    adapter = await createUdpAdapter({ kind: 'sitl', listenPort: 0, now: () => now })
     const burst = Buffer.concat(dataFrames())
     peer.send(burst, adapter.localPort, '127.0.0.1')
-    await waitUntil(() => adapter.read()?.receivedAtMs === 100)
+    await waitUntil(() => adapter!.read()?.receivedAtMs === 100)
     expect(adapter.telemetryWindow()).toMatchObject({ heartbeat: { frames: 1 }, localPosition: { frames: 1 }, systemStatus: { frames: 1 } })
     adapter.startTelemetryWindow()
     now += 1501
     peer.send(burst, adapter.localPort, '127.0.0.1')
-    await waitUntil(() => !!adapter.protocol.snapshot().fault)
+    await waitUntil(() => !!adapter!.protocol.snapshot().fault)
     const timing = adapter.telemetryWindow()
     for (const stream of [timing.heartbeat, timing.localPosition, timing.systemStatus])
       expect(stream).toEqual({ frames: 0, hz: 0, maxGapMs: 1501 })
@@ -193,7 +194,7 @@ test('a late complete UDP burst cannot refresh the last snapshot after heartbeat
     expect(adapter.read()?.positionHealthy).toBe(false)
     await expect(adapter.protocol.discover()).rejects.toHaveProperty('code', 'transport-lost')
   }
-  finally { adapter.close(); peer.close() }
+  finally { adapter?.close(); peer.close() }
 })
 
 test('UDP telemetry stamps the completing read before frame verification', async () => {
@@ -206,15 +207,16 @@ test('UDP telemetry stamps the completing read before frame verification', async
     signing: { key, linkId, timestamp: () => { now = 1000; return 100n } },
   }
   const remote = await bindPeer()
-  const adapter = await createUdpAdapter({ ...options, driver: 'px4', listenPort: 0 })
+  let adapter: Awaited<ReturnType<typeof createUdpAdapter>> | undefined
   try {
+    adapter = await createUdpAdapter({ ...options, driver: 'px4', listenPort: 0 })
     remote.send(packet, adapter.localPort, '127.0.0.1')
-    await waitUntil(() => adapter.protocol.snapshot().lastHeartbeatAtMs !== -Infinity)
+    await waitUntil(() => adapter!.protocol.snapshot().lastHeartbeatAtMs !== -Infinity)
     expect(now).toBe(1000)
     expect(adapter.protocol.snapshot().lastHeartbeatAtMs).toBe(600)
     now = 2101
     adapter.protocol.tick()
     expect(adapter.protocol.heartbeatExpired).toBe(true)
   }
-  finally { adapter.close(); await remote.close() }
+  finally { adapter?.close(); await remote.close() }
 })

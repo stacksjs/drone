@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { splitStrictAsciiLines } from '../shared/browser-files'
 
 export const massSheetLimit = 8192
 type Interval = { minMg: number, maxMg: number }
@@ -16,9 +17,7 @@ function difference(a: Interval, b: Interval): Interval {
 /** Cross-check three static weighings of one unchanged aircraft and its removable equipment. */
 export function inspectInstalledMass(csv: string) {
   const invalid = (): never => { throw new TypeError('Invalid installed mass worksheet') }
-  if (typeof csv !== 'string' || csv.length > massSheetLimit) invalid()
-  const rows = csv.replace(/\r\n/g, '\n').split('\n')
-  if (rows.at(-1) === '') rows.pop()
+  const rows = splitStrictAsciiLines(csv, massSheetLimit, invalid)
   const header = rows.shift()
   if (header !== 'installed-mass-v1,synthetic' && header !== 'installed-mass-v1,bench') invalid()
   if (rows.shift() !== 'configuration,readingMg,errorBoundMg' || rows.length > 96) invalid()

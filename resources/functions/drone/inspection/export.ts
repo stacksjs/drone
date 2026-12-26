@@ -68,6 +68,6 @@ export async function writeInspectionDataset(directory: string, input: Inspectio
   }
   const manifestJson = json(manifest)
   if (Buffer.byteLength(manifestJson) > inspectionEvidenceLimits.manifestBytes) throw new RangeError('Inspection manifest exceeds resource bound')
-  const output = await writeCompletedArtifact(directory, entries, manifestJson, { directories: ['images', 'thermal'] })
+  const output = await writeCompletedArtifact(directory, entries, manifestJson, { directories: ['images', 'thermal'], owned: true })
   return { ...output, recording: join(output.directory, 'recording.json'), images: images.length, manifestSha256: sha256(manifestJson) }
 }

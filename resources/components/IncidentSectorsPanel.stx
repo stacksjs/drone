@@ -1,0 +1,107 @@
+<script client>
+import type { SectorRow } from '../functions/drone/public-safety/access/sector-types'
+import { getIncidentWorkspaceModel } from '../functions/drone/public-safety/workspace/bus'
+
+const model = getIncidentWorkspaceModel()
+const workspace = state(model.get())
+const unsubscribe = model.subscribe(value => workspace.set(value))
+const chances = state<Record<string, string>>({})
+const contactMinutes = state(15)
+const offerMinutes = state(5)
+const sectorsPerMember = state(1)
+const sectorRecipient = state('')
+const sectorCoverage = state(1)
+const current = derived(() => workspace().snapshot)
+const available = derived(() => workspace().status === 'current' && !!current())
+const ready = derived(() => available() && !workspace().busy && !workspace().confirmationRequired)
+const validSectorCoverage = derived(() => {
+  const value = Number(sectorCoverage())
+  return Number.isFinite(value) && value >= 0.01 && value <= 10
+})
+
+let lastReset = -1, lastRoster = ''
+effect(() => {
+  if (workspace().reset !== lastReset) {
+    lastReset = workspace().reset
+    sectorRecipient.set(''); chances.set({}); contactMinutes.set(15); offerMinutes.set(5); sectorsPerMember.set(1); sectorCoverage.set(1)
+  }
+})
+effect(() => {
+  const snapshot = current()
+  if (snapshot) {
+    const roster = JSON.stringify(snapshot.recipients)
+    if (roster !== lastRoster) { lastRoster = roster; sectorRecipient.set('') }
+  }
+})
+onDestroy(() => { unsubscribe() })
+
+const sectorStatus: Record<SectorRow['status'], string> = { 'unassigned': 'Nobody is responsible', 'offered': 'Offered, not accepted yet', 'assigned': 'Assigned', 'out-of-contact': 'Assigned, but out of contact', 'membership-ended': 'The responsible member left or changed role', 'find-reported': 'A find was reported' }
+const sectorLabels: Record<SectorRow['actions'][number], string> = { offer: 'Offer', withdraw: 'Withdraw offer', revoke: 'Revoke responsibility', accept: 'Accept', decline: 'Decline', report: 'Report coverage', find: 'Report a find', release: 'Give up sector' }
+function sectorStatusText(status: SectorRow['status']) { return sectorStatus[status] }
+function sectorActionText(action: SectorRow['actions'][number]) { return sectorLabels[action] }
+const sectorPercent = (value: number) => `${(value * 100).toFixed(1)}%`
+function sectorPerson(person: SectorRow['owner']) { return !person ? 'None' : person.mine ? 'You' : person.userId === null ? 'Another member' : `Account ${person.userId}` }
+function setChance(id: string, event: { target: unknown }) {
+  const raw = (event.target as { value: string }).value
+  const next = { ...chances() }
+  if (!raw.trim()) delete next[id]
+  else next[id] = raw
+  chances.set(next)
+}
+function openSectors() {
+  const sectors = current()?.incident.config.sectors ?? []
+  void model.openSectors({ chances: sectors.map(sector => ({ sectorId: sector.id, chance: Number(chances()[sector.id] ?? '0') / 100 })), contactTimeoutSeconds: Number(contactMinutes()) * 60, offerSeconds: Number(offerMinutes()) * 60, maxSectorsPerMember: Number(sectorsPerMember()) })
+}
+function sectorAction(sectorId: string, kind: SectorRow['actions'][number]) {
+  if (kind === 'report') {
+    if (!validSectorCoverage()) return
+    void model.changeSector({ kind, sectorId, coverage: Number(sectorCoverage()) })
+    return
+  }
+  if (kind !== 'offer') { void model.changeSector({ kind, sectorId }); return }
+  const recipient = current()?.recipients?.entries.find(member => `${member.userId}:${member.role}:${member.membershipVersion}` === sectorRecipient())
+  if (recipient) void model.changeSector({ kind, sectorId, recipientUserId: recipient.userId, recipientMembershipVersion: recipient.membershipVersion })
+}
+</script>
+
+<template>
+  <section :if="current()" aria-labelledby="incident-sectors" class="mt-6 py-6 border-neutral-700 border-t" data-sector-panel>
+    <h2 id="incident-sectors" class="font-semibold text-lg">Search sectors</h2>
+    <p class="mt-2 max-w-3xl leading-relaxed text-neutral-400 text-sm">Who is responsible for searching each sector. This does not control a vehicle. Nothing is assigned until the person accepts, and nothing is reassigned automatically.</p>
+    <p :if="!current()?.sectors.opened && !current()?.sectors.actions.canOpen" class="mt-5 text-neutral-400 text-sm">The coordinator has not opened the sector board.</p>
+    <form :if="current()?.sectors.actions.canOpen" @submit.prevent="openSectors()" class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 mt-5" aria-label="Open the sector board">
+      <div :for="sector in current()?.incident.config.sectors ?? []" :key="sector.id"><label class="block mb-2 text-sm">Chance the subject is in {{ sector.id }}, percent<input type="number" min="0" max="100" step="0.1" required :value="chances()[sector.id] ?? ''" @input="setChance(sector.id, $event)" :data-sector-chance="sector.id" class="mt-2 px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></label></div>
+      <div><label for="sector-contact" class="block mb-2 text-sm">Out of contact after, minutes</label><input id="sector-contact" x-model.number="contactMinutes" type="number" min="1" max="60" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+      <div><label for="sector-offer" class="block mb-2 text-sm">Offers last, minutes</label><input id="sector-offer" x-model.number="offerMinutes" type="number" min="1" max="30" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+      <div><label for="sector-limit" class="block mb-2 text-sm">Most sectors per person</label><input id="sector-limit" x-model.number="sectorsPerMember" type="number" min="1" max="8" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+      <p class="sm:col-span-2 lg:col-span-3 text-neutral-400 text-xs">Chances may add up to less than 100. The rest is the chance that the subject is outside every sector. These settings cannot be changed later. Once the board is open, only the person responsible for the selected sector can start a search of it.</p>
+      <button type="submit" :disabled="!ready()" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40" data-sector-open>Open sector board</button>
+    </form>
+    <div :if="current()?.sectors.opened" class="mt-5">
+      <p :if="current()?.sectors.findUnderReview" role="status" class="mb-5 p-4 text-amber-200 text-sm border border-amber-200 rounded">A find is under review. No sector can be offered or accepted until the coordinator resumes the search.</p>
+      <div class="grid gap-5 sm:grid-cols-2">
+        <div :if="current()?.recipients"><label for="sector-recipient" class="block mb-2 text-sm">Offer to</label><select id="sector-recipient" x-model="sectorRecipient" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option value="">Choose a member</option><option :for="member in current()?.recipients?.entries ?? []" :key="`${member.userId}:${member.role}:${member.membershipVersion}`" :value="`${member.userId}:${member.role}:${member.membershipVersion}`">Account {{ member.userId }}, {{ member.role }}</option></select></div>
+        <div :if="current()?.sectors.sectors.some(sector => sector.actions.includes('report'))">
+          <label for="sector-coverage" class="block mb-2 text-sm">Coverage of this pass, area swept divided by sector area</label>
+          <input id="sector-coverage" x-model.number="sectorCoverage" type="number" min="0.01" max="10" step="0.01" :aria-invalid="!validSectorCoverage()" :aria-describedby="!validSectorCoverage() ? 'sector-coverage-error' : undefined" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200">
+          <p :if="!validSectorCoverage()" id="sector-coverage-error" role="alert" class="mt-2 text-red-200 text-xs">Enter a coverage value between 0.01 and 10.</p>
+        </div>
+      </div>
+      <ul class="mt-5 border-neutral-700 border-t">
+        <li :for="sector in current()?.sectors.sectors ?? []" :key="sector.id" class="py-5 border-b border-neutral-700" :data-sector="sector.id">
+          <div class="flex flex-wrap gap-3 justify-between"><h3 class="break-words font-medium">{{ sector.id }}</h3><p class="text-sm" data-sector-status>{{ sectorStatusText(sector.status) }}</p></div>
+          <dl class="grid gap-4 grid-cols-2 lg:grid-cols-4 mt-3 text-sm">
+            <div><dt class="text-neutral-400">Responsible</dt><dd class="mt-1" data-sector-owner>{{ sectorPerson(sector.owner) }}</dd></div>
+            <div><dt class="text-neutral-400">Offered to</dt><dd class="mt-1">{{ sectorPerson(sector.offer) }}</dd></div>
+            <div><dt class="text-neutral-400">Reported coverage</dt><dd class="mt-1">{{ sector.coverage.toFixed(2) }}</dd></div>
+            <div><dt class="text-neutral-400">Chance the subject is here</dt><dd class="mt-1">{{ sectorPercent(sector.remainingChance) }}</dd></div>
+          </dl>
+          <div class="flex flex-wrap gap-3 mt-4"><button :for="action in sector.actions" :key="action" type="button" @click="sectorAction(sector.id, action)" :disabled="!ready() || (action === 'offer' && !sectorRecipient()) || (action === 'report' && !validSectorCoverage())" :aria-label="`${sectorActionText(action)} for ${sector.id}`" :data-sector-action="action" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">{{ sectorActionText(action) }}</button></div>
+          <p :if="sector.actions.includes('offer') && !sectorRecipient()" class="mt-2 text-neutral-400 text-xs">Choose a member in Offer to above before offering this sector.</p>
+        </li>
+      </ul>
+      <p class="mt-4 text-neutral-400 text-sm">Chance the search would have found the subject so far: {{ sectorPercent(current()?.sectors.successChance ?? 0) }}. It rests on the coverage people reported, which nothing here measures.</p>
+      <div class="flex flex-wrap gap-3 mt-4"><button :if="current()?.sectors.actions.canCheckIn" type="button" @click="model.changeSector({ kind: 'contact' })" :disabled="!ready()" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40" data-sector-check-in>Check in</button><button :if="current()?.sectors.actions.canResumeSearch" type="button" @click="model.changeSector({ kind: 'resume-search' })" :disabled="!ready()" class="px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40" data-sector-resume>Resume the search after review</button></div>
+    </div>
+  </section>
+</template>

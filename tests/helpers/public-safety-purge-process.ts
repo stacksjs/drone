@@ -11,12 +11,12 @@ export async function qualifyPurgeProcessRecovery(stage: 'unlink-before-result-c
   try {
     const config = join(root, 'bunfig.toml'); await writeFile(config, ISOLATED_BUNFIG)
     const args = ['--no-install', `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/public-safety-access/purge-process.ts`]
-    const env = { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite') }
+    const env = { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', APP_DEBUG: 'false', DEBUG: 'false', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite') }
     const running = spawn(process.execPath, [...args, 'create', stage], { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     child = running
     const output = collectStream(running.stdout), errors = collectStream(running.stderr), exited = waitForClose(running)
-    const deadline = Date.now() + 90000
-    while (!await Bun.file(join(root, 'purge-process-paused.json')).exists() && running.exitCode === null && running.signalCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+    const deadline = performance.now() + 90000
+    while (!await Bun.file(join(root, 'purge-process-paused.json')).exists() && running.exitCode === null && running.signalCode === null && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
     if (!await Bun.file(join(root, 'purge-process-paused.json')).exists()) { reapPidGroup(running.pid, 'SIGKILL'); await exited; throw new Error(`Actual unlink/result COMMIT barrier was not observed\n${await output}\n${await errors}`) }
     reapPidGroup(running.pid, 'SIGKILL'); await exited; await Promise.all([output, errors])
     const { code, stdout, stderr, timedOut } = await runBoundedProcess(process.execPath, [...args, 'recover', stage], { cwd: root, env: { ...env, MANAGED_REUSE_DATABASE: '1' }, timeoutMs: 75_000 })

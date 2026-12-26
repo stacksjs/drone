@@ -4,7 +4,7 @@ import type { ApplicationPlantSnapshot } from './types'
 import { authorityStates } from '../authority/supervisor'
 import { replayVehicleMission } from '../missions/vehicle'
 import { createVehicleMeasurementQualifier, observeVehicleBattery } from '../vehicles/measurements'
-import { utf8ByteLengthWithin } from '../shared/browser-files'
+import { parseStrictJson, utf8ByteLengthWithin } from '../shared/browser-files'
 import { validatePlainData } from '../shared/plain-data'
 import { multirotorModel } from '../controls/model'
 import { applicationPulseFactor, applicationScaleFactor } from './calibration'
@@ -266,7 +266,7 @@ export function parseApplicationRecording(text: string): RecordedApplicationRun 
   if (typeof text !== 'string' || text.length > applicationEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
   if (!utf8ByteLengthWithin(text, applicationEvidenceLimits.recordingBytes)) fail('recording exceeds 16 MiB')
   let value: unknown
-  try { value = JSON.parse(text) }
+  try { value = parseStrictJson(text) }
   catch { throw new TypeError('Invalid application recording JSON') }
   bounded(value)
   const run = value as RecordedApplicationRun

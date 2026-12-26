@@ -13,7 +13,7 @@ export async function qualifyPurgeExecutorRace(stage: 'held-claim' | 'stale-read
     function run(mode: string, reuse: boolean) {
       const child = spawn(process.execPath, ['--no-install', `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/public-safety-access/purge-race.ts`, mode, stage], {
         cwd: root,
-        env: { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite'), MANAGED_REUSE_DATABASE: reuse ? '1' : '0' },
+        env: { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', APP_DEBUG: 'false', DEBUG: 'false', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite'), MANAGED_REUSE_DATABASE: reuse ? '1' : '0' },
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       })
@@ -25,11 +25,11 @@ export async function qualifyPurgeExecutorRace(stage: 'held-claim' | 'stale-read
     const setup = run('create', false)
     const [setupCode, setupOutput, setupErrors] = await setup.result
     expect(setupCode, `${setupOutput}\n${setupErrors}`).toBe(0)
-    const first = run('first', true), deadline = Date.now() + 45000
-    while (!existsSync(join(root, 'purge-race-paused.json')) && first.child.exitCode === null && first.child.signalCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+    const first = run('first', true), deadline = performance.now() + 45000
+    while (!existsSync(join(root, 'purge-race-paused.json')) && first.child.exitCode === null && first.child.signalCode === null && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
     if (!existsSync(join(root, 'purge-race-paused.json'))) { reapPidGroup(first.child.pid, 'SIGKILL'); const [code, stdout, stderr] = await first.result; throw new Error(`Actual ${stage} barrier not observed (${code})\n${stdout}\n${stderr}`) }
     let stopped = false
-    while (first.child.exitCode === null && first.child.signalCode === null && Date.now() < deadline) {
+    while (first.child.exitCode === null && first.child.signalCode === null && performance.now() < deadline) {
       const state = runTestSpawnSync('ps', ['-o', 'state=', '-p', String(first.child.pid)], { encoding: 'utf8', timeout: 5000 })
       if (state.status === 0 && state.stdout.trim().startsWith('T')) { stopped = true; break }
       await new Promise(resolve => setTimeout(resolve, 10))

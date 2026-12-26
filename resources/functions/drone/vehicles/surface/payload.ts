@@ -1,4 +1,5 @@
 import type { VehicleControllerContext, VehiclePayloadAck, VehiclePayloadCommand, VehiclePayloadPort } from '../types'
+import { vehicleReference } from '../measurements'
 import { qualifySurfaceMeasurement } from './sensors'
 export function createSurfaceSampler(mode: 'confirmed' | 'uncertain' | 'loss' = 'confirmed'): VehiclePayloadPort {
   if (!['confirmed', 'uncertain', 'loss'].includes(mode)) throw new RangeError('Invalid modeled sampler outcome')
@@ -8,7 +9,7 @@ export function createSurfaceSampler(mode: 'confirmed' | 'uncertain' | 'loss' = 
     const active = context?.mission.payload
     return !!context && context.enabled && context.mission.vehicle === 'surface' && context.mission.state === 'running'
       && context.mission.taskKind === 'payload' && context.mission.taskId === command.taskId
-      && Number.isFinite(context.nowMs) && context.nowMs >= command.issuedAtMs && context.nowMs <= command.expiresAtMs
+      && Number.isFinite(context.nowMs) && context.nowMs >= command.issuedAtMs && context.nowMs < command.expiresAtMs
       && !!active && active.eventId === command.eventId && active.taskId === command.taskId
       && active.operation === command.operation && active.containerId === command.containerId && active.reference === command.reference
       && active.issuedAtMs === command.issuedAtMs && active.expiresAtMs === command.expiresAtMs
@@ -34,7 +35,7 @@ export function createSurfaceSampler(mode: 'confirmed' | 'uncertain' | 'loss' = 
       const p = observed?.estimate.localPosition
       let position = p ? [...p.positionM] as [number, number, number] : [...command.positionM] as [number, number, number]
       try {
-        if (!hasActiveScope(observed, command) || !observed || observed.nowMs !== atMs || !observed.estimate.health.localPosition || !p || observed.estimate.nowMs !== atMs || atMs > command.expiresAtMs || `${observed.estimate.bootId}:${Object.values(observed.estimate.resets).join(',')}` !== command.reference) throw new Error('Sampler observation lost')
+        if (!hasActiveScope(observed, command) || !observed || observed.nowMs !== atMs || !observed.estimate.health.localPosition || !p || observed.estimate.nowMs !== atMs || atMs >= command.expiresAtMs || vehicleReference(observed.estimate) !== command.reference) throw new Error('Sampler observation lost')
         if (p.capturedAtMs === null || !Number.isFinite(p.capturedAtMs) || p.capturedAtMs > atMs || atMs - p.capturedAtMs > 200 || !Number.isFinite(p.predictedToMs) || p.predictedToMs > atMs || atMs - p.predictedToMs > 40 || p.positionM.length !== 3 || p.velocityMps.length !== 3 || [...p.positionM, ...p.velocityMps].some(n => !Number.isFinite(n))) throw new Error('Sampler position epoch unqualified')
         const m = qualifySurfaceMeasurement(observed.measurement, atMs, command.reference)
         if (!m.values.onSurface || !m.values.stopped || Math.hypot(...p.velocityMps) > 0.25 || Math.hypot(...position.map((n, i) => n - command.positionM[i]!)) > 0.4) throw new Error('Sampler moved outside capture envelope')

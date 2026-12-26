@@ -155,13 +155,13 @@ export function flyCameraPath(options: { case?: CameraPathFlightCase, shape?: Ca
       ]
       // Selection is explicit: only the selected identity is aimed at, whoever else is in view.
       const seen = observations.find(o => o.id === track.selectedSubjectId)
-      if (seen) {
+      if (seen && !abandoned) {
         lastSeen = { atS: shotS, positionM: [...seen.positionM], velocityMps: [...seen.velocityMps] }
         aimM = [...seen.positionM]
         aimedIds.add(seen.id)
-        if (!abandoned) rampTo(1, shotS)
+        rampTo(1, shotS)
       }
-      else {
+      else if (!seen) {
         const lostForS = shotS - lastSeen.atS
         if (lostForS <= track.coastS) { aimM = lastSeen.positionM.map((n, i) => n + lastSeen.velocityMps[i]! * lostForS) as SensorVector; coastedMs += 20 }
         else {

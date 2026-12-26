@@ -197,8 +197,8 @@ async function fileUnit(id: number, remainingBytes: number): Promise<{ progresse
     if (lockedItem.version > maximumVersion - 2 || lockedItem.generation > maximumVersion - 2 || context.row.version >= maximumVersion || context.row.generation >= maximumVersion || context.incident.version >= maximumVersion) throw new PurgeFileBlocked('capacity-exceeded')
     const claimed = await updateItem(tx, lockedItem, {})
     continuity(tx, context.row, claimed)
-    const delta = executePurgeFile(claimed, registeredNames)
-    await updateItem(tx, claimed, { state: 'verified-absent', result_code: delta.namesUnlinked > 0 ? 'observed-unlinked' : 'absence-reconciled', verified_at_iso: new Date().toISOString() })
+    const { delta, removed } = executePurgeFile(claimed, registeredNames)
+    await updateItem(tx, claimed, { state: 'verified-absent', result_code: removed ? 'observed-unlinked' : 'absence-reconciled', verified_at_iso: new Date().toISOString() })
     await recordStep(tx, context, 'result', delta, { state: context.row.db_state === 'complete' ? 'running' : context.row.state, fs_state: 'running', outcome_code: context.row.db_state === 'blocked' ? context.row.outcome_code : null })
   }, { retries: 0 })
   return { progressed: true, chargedBytes: staged.chargedBytes!, budgetBlocked: false }

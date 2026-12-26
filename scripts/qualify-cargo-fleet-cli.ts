@@ -60,9 +60,10 @@ for (const name of ['cancel', 'cancel-resume', 'cancel-after-grant', 'resume-aft
   const r = await runBoundedHostProcess([binary, 'cargo:fleet-control', '--case', name], { cwd: output, timeoutMs: 30000, stdoutBytes: 16384, stderrBytes: 1024, strictUtf8: true, label: 'Compiled cargo fleet control ' + name })
   const bytes = Buffer.from(r.stdout, 'utf8')
   await Bun.write(join(output, 'operator-' + name + '.stdout'), bytes); await Bun.write(join(output, 'operator-' + name + '.stderr'), r.stderr)
-  const completed = name === 'cancel-resume', s = JSON.parse(r.stdout)
-  if (r.exitCode !== (completed ? 0 : 2) || r.stderr !== '' || !r.stdout.endsWith('\n') || r.stdout.split('\n').length !== 2
-    || s.evidence !== 'owned-cargo-fleet-simulation' || s.operatorCase !== name || s.status !== (completed ? 'completed' : 'unqualified') || s.physicalFlightEnabled !== false || s.boardOutputsInhibited !== true || s.identityAuthenticated !== false
+  const completed = name === 'cancel-resume'
+  if (r.exitCode !== (completed ? 0 : 2) || r.stderr !== '' || !r.stdout.endsWith('\n') || r.stdout.split('\n').length !== 2) throw new Error('Unqualified copied operator report: ' + name)
+  const s = JSON.parse(r.stdout)
+  if (s.evidence !== 'owned-cargo-fleet-simulation' || s.operatorCase !== name || s.status !== (completed ? 'completed' : 'unqualified') || s.physicalFlightEnabled !== false || s.boardOutputsInhibited !== true || s.identityAuthenticated !== false
     || s.operator.identityAuthenticated !== false || !s.operator.contextId || s.operator.events[0]?.action !== 'cancel' || s.operator.events[0]?.outcome !== 'accepted' || s.operator.events[0]?.sequence !== 1
     || s.ownership.finalMassKg !== 3.1 || s.ownership.maximumMassErrorKg > 1e-12 || s.receiver.scope.bootId !== '102' || s.receiver.scope.sessionId !== '202') throw new Error('Unqualified copied operator report: ' + name)
   for (const v of [s.source, s.receiver]) if (v.board.physicalActuationEnabled !== false || JSON.stringify(v.board.actuators) !== '[0,0,0,0]' || v.board.expiresAtMs !== null) throw new Error('Unqualified copied operator output inhibition: ' + name)
@@ -89,9 +90,10 @@ for (const [scenario, exit, outcome, place, recorded] of [
   ['receiver-joint-shift-before-intake', 2, 'located', 'ground', 'rejected'], ['receiver-containment-breach-after-intake-receipt', 2, 'unresolved', 'receiver', 'received'],
 ] as const) {
   const r = await runBoundedHostProcess([binary, 'cargo:fleet', '--scenario', scenario, '--inspect'], { cwd: output, timeoutMs: 30000, stdoutBytes: 16384, stderrBytes: 1024, strictUtf8: true, label: 'Compiled cargo inspection ' + scenario })
-  const found = JSON.parse(r.stdout).reconciliation
   await Bun.write(join(output, 'inspect-' + scenario + '.stdout'), r.stdout)
-  if (r.exitCode !== exit || r.stderr !== '' || found.outcome !== outcome || found.place !== place || found.recorded.intake !== recorded || found.identityAuthenticated !== false) throw new Error('Unqualified copied cargo inspection: ' + scenario)
+  if (r.exitCode !== exit || r.stderr !== '') throw new Error('Unqualified copied cargo inspection: ' + scenario)
+  const found = JSON.parse(r.stdout).reconciliation
+  if (found.outcome !== outcome || found.place !== place || found.recorded.intake !== recorded || found.identityAuthenticated !== false) throw new Error('Unqualified copied cargo inspection: ' + scenario)
   console.log('inspect-' + scenario + ' PASS')
 }
 // A run stopped halfway and opened again by a new process ends like the one that never stopped.

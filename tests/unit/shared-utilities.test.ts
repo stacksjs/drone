@@ -60,7 +60,9 @@ describe('Chunk 8 shared math, plain-data, digest, and browser-file utilities', 
     }
     finally {
       if (originalSubtle) Object.defineProperty(globalThis.crypto, 'subtle', originalSubtle)
+      else Reflect.deleteProperty(globalThis.crypto, 'subtle')
     }
+    expect(globalThis.crypto.subtle).toBeDefined()
   })
 
   test('readBoundedUtf8File and parseStrictUtcIso validate bounds and canonical timestamps', async () => {

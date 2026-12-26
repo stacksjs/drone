@@ -53,13 +53,20 @@ export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialE
   }
 
   function choose(atUs: number) {
-    const best = lanes.filter(l => l.valid).sort((a, b) => a.score - b.score)[0]
+    const validLanes = lanes.filter(l => l.valid).sort((a, b) => a.score - b.score)
+    const best = validLanes[0]
     if (!best) return
-    for (const lane of lanes) lane.betterFor = lane === best && lane !== primary && lane.score + cfg.switchMargin < primary.score ? lane.betterFor + 1 : 0
-    if (!primary.valid || best.betterFor >= cfg.switchHoldUpdates) {
-      if (best !== primary) switches.push({ atUs, from: primary.laneId, to: best.laneId })
-      primary = best
-      best.betterFor = 0
+    for (const lane of lanes) {
+      lane.betterFor = lane.valid && lane !== primary && lane.score + cfg.switchMargin < primary.score
+        ? lane.betterFor + 1
+        : 0
+    }
+    const ready = validLanes.find(l => l !== primary && l.betterFor >= cfg.switchHoldUpdates)
+    const chosen = !primary.valid ? best : ready
+    if (chosen && chosen !== primary) {
+      switches.push({ atUs, from: primary.laneId, to: chosen.laneId })
+      primary = chosen
+      for (const lane of lanes) lane.betterFor = 0
     }
   }
 

@@ -1,5 +1,5 @@
 import type { readPatrolReviewSchedule } from './service'
-import { isValidBearerToken, withTimeoutSignal } from '../../shared/browser-files'
+import { isValidBearerToken, randomUuidV4, withTimeoutSignal } from '../../shared/browser-files'
 
 /** The owner's stored schedule exactly as the read endpoint returns it. */
 export type PatrolReviewRecord = Awaited<ReturnType<typeof readPatrolReviewSchedule>>
@@ -182,13 +182,13 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
     async create(key: string, token: string, draft: PatrolReviewDraft) {
       if (!draft.first && !draft.second) { publish({ error: 'Choose at least one flight.' }); return false }
       if (!begin(key, token)) return false
-      const requestId = crypto.randomUUID()
+      const requestId = randomUuidV4()
       return submit({ path: root, requestId, body: JSON.stringify(patrolReviewBody(requestId, key, draft)), label: 'create this schedule' })
     },
     async decide(dueUtcMs: number, operation: PatrolReviewOperation) {
       const record = view.record, occurrence = record?.occurrences.find(entry => entry.dueUtcMs === dueUtcMs)
       if (!free() || view.status !== 'current' || !record || occurrence?.state !== (operation === 'consume' ? 'approved' : 'awaiting-review')) return false
-      const requestId = crypto.randomUUID(), body = { expectedVersion: record.scheduleVersion, requestId, scopeDigest: occurrence.scopeDigest }
+      const requestId = randomUuidV4(), body = { expectedVersion: record.scheduleVersion, requestId, scopeDigest: occurrence.scopeDigest }
       return submit({ path: `${root}/${record.scheduleKey}/occurrences/${dueUtcMs}/${operation === 'consume' ? 'consume' : 'decision'}`, requestId, body: JSON.stringify(operation === 'consume' ? body : { ...body, decision: operation }), label: operation === 'consume' ? 'record this approval as used' : `${operation} this flight` })
     },
     /** Sends the identical bytes and request ID again, so the server can answer with the original receipt. */

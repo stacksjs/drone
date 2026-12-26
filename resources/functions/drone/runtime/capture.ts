@@ -1,4 +1,4 @@
-import { decodeRuntimeFrame, runtimeProtocol, type RuntimeFrame } from './protocol'
+import { decodeRuntimeFrame, runtimeFlags, runtimeProtocol, type RuntimeFrame } from './protocol'
 import { decodeSensorFrame, sensorFrameBytes } from '../sensors/protocol'
 
 export const maxRuntimeCaptureBytes = 1048576
@@ -21,6 +21,10 @@ export function inspectRuntimeCapture(bytes: Uint8Array) {
     try { frame = decodeRuntimeFrame(bytes.subarray(offset, offset + runtimeProtocol.frameBytes)) }
     catch { corruptCandidates++; offset++; discardedBytes++; continue }
     if (frame.kind !== 'status') { offset += runtimeProtocol.frameBytes; discardedBytes += runtimeProtocol.frameBytes; continue }
+    if (frame.bootId === 0n || frame.sequence === 0 || (frame.flags & (runtimeFlags.synthetic | runtimeFlags.neutralOnly)) !== 3
+      || (frame.flags & ~127) !== 0 || frame.stateBytes === 0 || frame.stateBytes > 128) {
+      corruptCandidates++; offset++; discardedBytes++; continue
+    }
     if (!latest || latest.bootId !== frame.bootId) boots++
     latest = frame; frames++; offset += runtimeProtocol.frameBytes
   }

@@ -122,7 +122,11 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
       if (!finite(leaseMs) || leaseMs < 1 || leaseMs > 1000) { halt('manual-expired'); throw new RangeError('Manual antenna lease must be 1..1000 ms') }
       const failure = angleFailure(c, next)
       if (failure) { halt(failure); return false }
-      if (mode !== 'manual') {
+      if (mode === 'manual') {
+        if (at - tickAt > c.maxTickGapMs) { halt('tick-gap'); return false }
+        if (at >= manualUntil) { halt('manual-expired'); return false }
+      }
+      else {
         if (mode === 'tracking' && at - tickAt > c.maxTickGapMs) { halt('tick-gap'); return false }
         if (mode !== 'tracking') velocity = { panDegPerSecond: 0, tiltDegPerSecond: 0 }
         tickAt = at

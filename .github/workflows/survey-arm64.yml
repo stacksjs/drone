@@ -11,18 +11,33 @@ on:
       - bin/bunfig.toml
       - bin/drone.ts
       - examples/pests/route.json
+      - scripts/field-marker-sheet.ts
       - scripts/qualify-distinct-visit.ts
       - scripts/qualify-archive-map.ts
+      - scripts/qualify-farm-optics.ts
       - scripts/qualify-full-still.ts
       - scripts/qualify-strip-map.ts
       - scripts/qualify-visit-archive.ts
       - scripts/reap-process.ts
+      - scripts/strip-review.ts
       - scripts/lib/**
       - resources/functions/artifacts/**
+      - resources/functions/host/process.ts
       - resources/functions/drone/shared/**
-      - resources/functions/drone/agriculture/pests.ts
+      - resources/functions/drone/agriculture/**
+      - resources/functions/drone/authority/**
+      - resources/functions/drone/camera/calibrated.ts
+      - resources/functions/drone/controls/**
+      - resources/functions/drone/estimation/**
+      - resources/functions/drone/internal/**
       - resources/functions/drone/mapping/**
+      - resources/functions/drone/missions/**
       - resources/functions/drone/payloads/**
+      - resources/functions/drone/runtime/protocol.ts
+      - resources/functions/drone/sensors/**
+      - resources/functions/drone/vehicles/types.ts
+      - resources/functions/drone/vision/fixtures.ts
+      - resources/functions/drone/volumes/geometry.ts
       - app/Commands/Mapping*.ts
 permissions:
   contents: read

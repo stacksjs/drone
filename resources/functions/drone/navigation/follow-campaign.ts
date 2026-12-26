@@ -63,6 +63,11 @@ export function createSelectedTargetGuard(policy: SelectedTargetGuardPolicy = se
     || !Number.isFinite(policy.noiseM) || policy.noiseM < 0) {
     throw new RangeError('Invalid selected target guard policy')
   }
+  const cfg: SelectedTargetGuardPolicy = Object.freeze({
+    ambiguityM: policy.ambiguityM,
+    maxSpeedMps: policy.maxSpeedMps,
+    noiseM: policy.noiseM,
+  })
   let selectedId: string | null = null, last: { positionM: SensorVector, atMs: number } | null = null, latched: string | null = null
   return {
     select(id: string) {
@@ -85,17 +90,18 @@ export function createSelectedTargetGuard(policy: SelectedTargetGuardPolicy = se
       if (!Number.isFinite(track.capturedAtMs) || track.capturedAtMs < 0 || !Array.isArray(track.positionM) || track.positionM.length !== 3 || !track.positionM.every(Number.isFinite)) {
         return { track: null, reason: 'selected-track-invalid' }
       }
-      if (tracks.some(t => t.id !== selectedId && (!Array.isArray(t.positionM) || t.positionM.length < 2 || !(Math.hypot(t.positionM[0] - track.positionM[0], t.positionM[1] - track.positionM[1]) >= policy.ambiguityM)))) {
+      if (tracks.some(t => t.id !== selectedId && (!Array.isArray(t.positionM) || t.positionM.length < 2 || !(Math.hypot(t.positionM[0] - track.positionM[0], t.positionM[1] - track.positionM[1]) >= cfg.ambiguityM)))) {
         latched = 'selected-track-ambiguous'
         return { track: null, reason: latched }
       }
       if (last) {
         if (!(track.capturedAtMs > last.atMs)) {
           if (track.capturedAtMs === last.atMs && track.positionM[0] === last.positionM[0] && track.positionM[1] === last.positionM[1] && track.positionM[2] === last.positionM[2]) return { track, reason: 'admitted' }
-          return { track: null, reason: 'selected-track-stale' }
+          latched = 'selected-track-stale'
+          return { track: null, reason: latched }
         }
         const jump = Math.hypot(track.positionM[0] - last.positionM[0], track.positionM[1] - last.positionM[1], track.positionM[2] - last.positionM[2])
-        if (!(jump <= policy.maxSpeedMps * (track.capturedAtMs - last.atMs) / 1000 + policy.noiseM)) {
+        if (!(jump <= cfg.maxSpeedMps * (track.capturedAtMs - last.atMs) / 1000 + cfg.noiseM)) {
           latched = 'selected-track-jump'
           return { track: null, reason: latched }
         }

@@ -12,6 +12,7 @@
  * Nothing here reads a regulatory table, measures a line or authorises live-line work.
  */
 import type { SensorVector } from '../sensors/types'
+import { isPlainRecord } from '../shared/plain-data'
 
 export interface PowerLineConductor { id: string, lateralM: number, attachmentHeightM: number, diameterM: number, unitWeightNpm: number }
 export interface PowerLineTower { id: string, baseM: SensorVector, radiusM: number, heightM: number }
@@ -56,7 +57,7 @@ function bounded(v: unknown, min: number, max: number, name: string): asserts v 
 }
 function id(v: unknown): void { if (typeof v !== 'string' || !/^[a-z][a-z0-9-]{0,23}$/.test(v)) fail('identifier') }
 function vector(v: unknown, name: string): asserts v is SensorVector {
-  if (!Array.isArray(v) || v.length !== 3 || v.some(n => typeof n !== 'number' || !Number.isFinite(n))) fail(name)
+  if (!Array.isArray(v) || v.length !== 3 || v.some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 1e5)) fail(name)
 }
 
 /** A catenary between heights hA (at 0) and hB (at L), both measured up, with parameter a = H / w. */
@@ -80,14 +81,22 @@ export function conductorBlowoutRad(conductor: Pick<PowerLineConductor, 'diamete
 }
 
 function validate(input: unknown): PowerLineInspectionConfig {
-  if (!input || typeof input !== 'object') fail('config')
-  const c = input as PowerLineInspectionConfig
+  if (!isPlainRecord(input)) fail('config')
+  const c = input as unknown as PowerLineInspectionConfig
   if (c.version !== 1) fail('version'); id(c.id)
   if (!Array.isArray(c.towers) || c.towers.length !== 2) fail('two towers required')
-  for (const t of c.towers) { id(t.id); vector(t.baseM, 'tower base'); bounded(t.radiusM, 0.2, 10, 'tower radius'); bounded(t.heightM, 5, 150, 'tower height') }
+  const towerIds = new Set<string>()
+  for (const t of c.towers) {
+    if (!isPlainRecord(t)) fail('tower')
+    id(t.id)
+    if (towerIds.has(t.id)) fail('duplicate tower')
+    towerIds.add(t.id)
+    vector(t.baseM, 'tower base'); bounded(t.radiusM, 0.2, 10, 'tower radius'); bounded(t.heightM, 5, 150, 'tower height')
+  }
   if (!Array.isArray(c.conductors) || c.conductors.length < 1 || c.conductors.length > 8) fail('conductor count')
   const ids = new Set<string>()
   for (const k of c.conductors) {
+    if (!isPlainRecord(k)) fail('conductor')
     id(k.id); if (ids.has(k.id)) fail('duplicate conductor'); ids.add(k.id)
     bounded(k.lateralM, -20, 20, 'conductor lateral offset'); bounded(k.diameterM, 0.003, 0.1, 'conductor diameter'); bounded(k.unitWeightNpm, 0.5, 100, 'conductor weight')
     if (c.towers.some(t => k.attachmentHeightM > t.heightM)) fail('attachment above tower')
@@ -104,11 +113,11 @@ function validate(input: unknown): PowerLineInspectionConfig {
   c.stationFractions.forEach((f, i) => { bounded(f, 0.05, 0.95, 'station fraction'); if (i && f <= c.stationFractions[i - 1]!) fail('stations must advance along the span') })
   vector(c.launchM, 'launch'); bounded(c.speedMps, 0.2, 15, 'speed')
   const cl = c.clearance
-  if (!cl || typeof cl !== 'object') fail('clearance')
+  if (!isPlainRecord(cl)) fail('clearance')
   bounded(cl.bodyRadiusM, 0.1, 2, 'body radius'); bounded(cl.positionBoundM, 0.05, 10, 'position bound'); bounded(cl.reactionMs, 50, 2000, 'reaction time'); bounded(cl.brakingAccelerationMps2, 0.5, 10, 'braking acceleration'); bounded(cl.towerSeparationM, 0.5, 20, 'tower separation')
-  if (!c.wind || typeof c.wind !== 'object') fail('wind')
+  if (!isPlainRecord(c.wind)) fail('wind')
   bounded(c.wind.speedMps, 0, 40, 'wind speed'); bounded(c.wind.airDensityKgM3, 0.5, 1.5, 'air density'); bounded(c.wind.dragCoefficient, 0.5, 2, 'drag coefficient')
-  if (!c.camera || typeof c.camera !== 'object') fail('camera')
+  if (!isPlainRecord(c.camera)) fail('camera')
   bounded(c.camera.focalPx, 100, 50000, 'focal length'); bounded(c.camera.maxGsdM, 0.0001, 0.1, 'GSD')
   if (c.camera.gsdScope !== undefined && c.camera.gsdScope !== 'nearest' && c.camera.gsdScope !== 'all') fail('GSD scope')
   return structuredClone(c)

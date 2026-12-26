@@ -1,5 +1,6 @@
 import type { FenceGap } from './fence-gaps'
-import { createObjectUrl, readBoundedUtf8File, releaseObjectUrl, utf8ByteLengthWithin } from '../shared/browser-files'
+import { createObjectUrl, parseStrictJson, readBoundedUtf8File, releaseObjectUrl, utf8ByteLengthWithin } from '../shared/browser-files'
+import { expectPlainRecord } from '../shared/plain-data'
 import { gapHeader, gapText, measuredGaps, walkChecks } from './fence-gaps'
 import { utmPoint } from '../mapping/utm'
 import type { CountUnit } from './scouting-input'
@@ -10,10 +11,7 @@ export type Finding = 'present' | 'absent' | 'unchecked'
 export type GroundWalk = Awaited<ReturnType<typeof openGroundWalk>>
 
 function fields(value: unknown, names: string): Record<string, unknown> {
-  const keys = names.split(' ')
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length
-    || keys.some(key => !Object.hasOwn(value, key))) invalid()
-  return value as Record<string, unknown>
+  return expectPlainRecord(value, names.split(' '), invalid)
 }
 
 function point(value: unknown) {
@@ -97,7 +95,7 @@ export function groundWalk(csv: string, locations: string) {
 function groundMap(locations: string) {
   if (typeof locations !== 'string' || !utf8ByteLengthWithin(locations, 8 * 1024 * 1024)) invalid()
   let parsed: unknown
-  try { parsed = JSON.parse(locations) }
+  try { parsed = parseStrictJson(locations) }
   catch { invalid() }
   const collection = fields(parsed, 'type features')
   const features = collection.features

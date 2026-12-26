@@ -1,5 +1,6 @@
 import { parseJsonSafe } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
+import { expectPlainRecord } from '../shared/plain-data'
 import { importGeoTiffSurface } from '../volumes/geotiff'
 import { importGridSurface } from '../volumes/import'
 import { validateSurfaceMetadata, validateSurfaceReference } from '../volumes/validation'
@@ -8,7 +9,7 @@ export const checkpointLimits = Object.freeze({ points: 4096, bytes: 1048576, me
 function invalid(): never { throw new TypeError('Invalid elevation checkpoint evidence') }
 const hash = sha256Hex
 function fields(value: unknown, keys: string[]): asserts value is Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) invalid()
+  expectPlainRecord(value, keys, invalid)
 }
 function metres(value: unknown, min = -100000000, max = 100000000) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) invalid()
@@ -22,9 +23,10 @@ function axis(position: number, start: number, step: number, count: number, radi
   // Decimal grid edges can round differently from a measured coordinate
   // (e.g. 3 * 0.1 versus 0.3). Never resolve such a tie by picking a side.
   const roundoff = 8 * Number.EPSILON * Math.max(1, Math.abs(start), Math.abs(position), count * step)
-  if (position < start - roundoff || position > end + roundoff) return 'outside'
-  const index = Math.floor((position - start) / step)
   const margin = radius + roundoff
+  if (position + margin < start || position - margin > end) return 'outside'
+  if (position - margin <= start || position + margin >= end) return 'ambiguous'
+  const index = Math.floor((position - start) / step)
   if (index < 0 || index >= count || position - margin <= start + index * step || position + margin >= start + (index + 1) * step) return 'ambiguous'
   return index
 }

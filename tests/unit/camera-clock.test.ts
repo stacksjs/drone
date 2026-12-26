@@ -131,12 +131,14 @@ test.skipIf(process.platform !== 'linux')('a live but stalled worker loses its l
   finally { session.stop() }
 }, 10000)
 
-test.skipIf(process.platform !== 'linux')('IMX500 refuses the wrong model or an unconfirmed crop before any preview', () => {
+test.skipIf(process.platform !== 'linux')('IMX500 refuses the wrong model or an unconfirmed crop before any preview', async () => {
+  const { runBoundedProcess } = await import('../helpers/spawn-isolated')
   for (const mode of ['wrong-label', 'wrong-size', 'crop-missing', 'crop-rejected', 'crop-offset']) {
-    const result = Bun.spawnSync(['/usr/bin/python3', '-u', 'tests/fixtures/camera/inference.py', mode], { timeout: 3000 })
-    const error = result.stderr.toString()
-    expect(result.stdout.byteLength).toBe(0)
-    expect(result.exitCode).toBe(1)
+    const result = await runBoundedProcess('/usr/bin/python3', ['-u', 'tests/fixtures/camera/inference.py', mode], { timeoutMs: 3000 })
+    const error = result.stderr
+    expect(result.timedOut).toBe(false)
+    expect(result.stdout.length).toBe(0)
+    expect(result.code).toBe(1)
     if (mode.startsWith('crop-')) {
       expect(error).toContain('stopped before capture\ncamera closed')
       expect(error).toContain('IMX500 inference crop')

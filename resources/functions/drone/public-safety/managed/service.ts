@@ -17,7 +17,7 @@ import { exactRecord, expectedVersion, advance, maximumVersion, pagination } fro
 import { verifyStoredSource, matchConfig } from '../access/records'
 import { renderPublicSafetyDataset } from '../export'
 import { authorizePublicSafetyManaged, requirePublicSafetyManagedAccess, managedDeadline } from './policy'
-import { managedBytes, managedRoot, sameRoot, qualifiedReceipt, sha256, managedUnavailable, inspectManagedArtifact, readManagedBytes, managedFingerprint } from './files'
+import { managedBytes, managedRoot, sameRoot, qualifiedReceipt, sha256, managedUnavailable, inspectManagedArtifactAsync, readManagedBytesAsync, managedFingerprint } from './files'
 export { PublicSafetyAccessError } from '../access/errors'
 
 interface ArtifactRow {
@@ -101,7 +101,7 @@ async function replay(tx: Reader, access: Access, requestId: string, fingerprint
   if (row.request_digest !== fingerprint || row.requester_user_id !== access.principal.userId) conflict()
   await boundSource(tx, access, row)
   const original = asRow<EventRow>(await tx.selectFrom(eventTable).selectAll().where('artifact_id', '=', row.id).where('step', '=', 'intent').executeTakeFirst()) ?? conflict()
-  managedDeadline(access.incident)
+  managedDeadline(access.incident, access.principal.tokenDeadline)
   return associateIncidentDeadline({ artifact: artifactProjection(row, access), event: eventProjection(original), replayed: true }, managedReleaseDeadline(access))
 }
 async function event(tx: TransactionHandle, access: Access, row: ArtifactRow, action: ManagedAction, requestId: string, fingerprint: string, step: EventRow['step']): Promise<ManagedReceipt> {
@@ -128,7 +128,7 @@ function continuity(tx: TransactionHandle, access: Access, row: ArtifactRow): vo
   if (typeof observed.executeSync !== 'function') managedUnavailable()
   const verified = observed.executeSync()
   if (!Array.isArray(verified) || verified.length !== 1 || !verified[0] || typeof verified[0] !== 'object' || (verified[0] as { id?: unknown }).id !== row.id) conflict()
-  managedDeadline(access.incident)
+  managedDeadline(access.incident, access.principal.tokenDeadline)
 }
 function planFile(path: string, contents: string | Uint8Array, ordinal: number) {
   const name = basename(path)
@@ -174,7 +174,7 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
       throw new PublicSafetyAccessError(422, 'Incident managed dataset quota exceeded')
     }
     access.incident = await advance(tx, access.incident) as ContentIncidentRow
-    managedDeadline(access.incident)
+    managedDeadline(access.incident, access.principal.tokenDeadline)
     await tx.insertInto(table).values({ artifact_key: artifactKey, incident_id: access.incident.id, retention_scope_id: scope.id, source_id: current.id, source_digest: current.digest, source_byte_length: current.byte_length, source_created_sequence: current.created_sequence, config_digest: sha256(access.incident.config_json), source_profile: current.replay_profile, dataset_profile: 'owned-public-safety-dataset-v1', request_id: requestId, request_digest: fingerprint, requester_user_id: access.principal.userId, requested_at_iso: at, version: 1, generation: 1, operation_nonce: randomUUID(), state: 'intent', created_incident_version: access.incident.version, latest_incident_version: access.incident.version, requested_retention_version: scope.version, planned_root_json: JSON.stringify(root), target_path: join(root.path, artifactKey), receipt_json: null, plan_digest: sha256(JSON.stringify(plan)), file_count: plan.length, total_planned_bytes: total, manifest_sha256: plan.at(-1)!.sha256, prepared_at_iso: null, completed_at_iso: null, interrupted_at_iso: null, completed_by_user_id: null, outcome_code: null, created_at: at, updated_at: at }).execute()
     const artifact = await findArtifact(tx, access, artifactKey)
     for (let i = 0; i < plan.length; i += 100) {
@@ -211,7 +211,7 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
       qualifiedReceipt(prepared.receipt)
       if (prepared.receipt.parent.path !== root.path || prepared.receipt.parent.dev !== root.dev || prepared.receipt.parent.ino !== root.ino || prepared.receipt.parent.birthtimeNs !== root.birthtimeNs) managedUnavailable()
       const encoded = JSON.stringify(prepared.receipt)
-      if (encoded.length > 4194304) managedUnavailable()
+      if (Buffer.byteLength(encoded, 'utf8') > 2000000) managedUnavailable()
       const files = await filesFor(tx, current)
       const receiptFilesByPath = new Map(prepared.receipt.files.map(item => [item.path, item]))
       for (const file of files) {
@@ -248,7 +248,7 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
     const access = await requirePublicSafetyManagedAccess(key, 'create', tx), row = await findArtifact(tx, access, artifactKey)
     await boundSource(tx, access, row)
     const result = { artifact: artifactProjection(row, access), event: eventProjection(await latest(tx, row)), replayed: false }
-    managedDeadline(access.incident)
+    managedDeadline(access.incident, access.principal.tokenDeadline)
     return associateIncidentDeadline(result, managedReleaseDeadline(access))
   }, { retries: 0 }))
 }
@@ -297,7 +297,7 @@ export async function readPublicSafetyManagedArtifactFile(key: string, artifactK
   }, { retries: 0 })
   let bytes: Uint8Array, byteLength: number, continuityHash: string
   try {
-    const read = readManagedBytes(staged.receipt, staged.files, staged.selected, !options?.headOnly)
+    const read = await readManagedBytesAsync(staged.receipt, staged.files, staged.selected, !options?.headOnly)
     bytes = read.bytes; byteLength = read.size
     continuityHash = managedFingerprint(staged.receipt)
   }
@@ -306,7 +306,7 @@ export async function readPublicSafetyManagedArtifactFile(key: string, artifactK
     const access = await requirePublicSafetyManagedAccess(key, 'read', tx), row = await findArtifact(tx, access, artifactKey)
     await boundSource(tx, access, row)
     if (row.state !== 'complete' || row.version !== staged.row.version || row.receipt_json !== staged.row.receipt_json || managedFingerprint(staged.receipt) !== continuityHash) conflict()
-    managedDeadline(access.incident)
+    managedDeadline(access.incident, access.principal.tokenDeadline)
     const releaseDeadline = managedReleaseDeadline(access)
     const effectiveRetainUntil = Number.isFinite(releaseDeadline) ? new Date(releaseDeadline).toISOString() : access.incident.retain_until
     return associateIncidentDeadline({ bytes, byteLength, mimeType: staged.selected.mime_type, filename: basename(staged.selected.relative_path), retainUntil: effectiveRetainUntil }, releaseDeadline)
@@ -335,11 +335,15 @@ export async function reconcilePublicSafetyManagedArtifact(key: string, artifact
     if (previous.length) {
       if (previous.some(item => item.request_digest !== fingerprint || item.actor_user_id !== access.principal.userId || item.step !== 'claim' && item.step !== 'result')) conflict()
       // Only resume finalizing when this requestId is still the latest active claim (never hijack another operator's active claim).
-      if (row.state === 'inspecting' && !previous.some(item => item.step === 'result')) {
+      const hasResult = previous.some(item => item.step === 'result')
+      if (!hasResult) {
+        if (row.state !== 'inspecting') conflict()
         const lastEvent = await latest(tx, row)
         if (lastEvent.step !== 'claim' || lastEvent.request_id !== body.requestId) conflict()
+        managedDeadline(access.incident, access.principal.tokenDeadline)
         return { row, files: await filesFor(tx, row), fingerprint }
       }
+      managedDeadline(access.incident, access.principal.tokenDeadline)
       return { existing: associateIncidentDeadline({ artifact: artifactProjection(row, access), event: eventProjection(previous.at(-1)!), replayed: true }, managedReleaseDeadline(access)) }
     }
     if (row.state === 'inspecting') {
@@ -348,6 +352,7 @@ export async function reconcilePublicSafetyManagedArtifact(key: string, artifact
       if (lastEvent.step !== 'claim' || !Number.isFinite(claimAgeMs) || claimAgeMs < inspectClaimLeaseMs) conflict()
     }
     if (access.incident.version !== expected || row.version !== expectedArtifact) conflict()
+    managedDeadline(access.incident, access.principal.tokenDeadline)
     const next = await transition(tx, access, row, 'inspecting')
     const result = await event(tx, access, next, 'reconcile-claimed', body.requestId as string, fingerprint, 'claim')
     return { row: next, files: await filesFor(tx, row), fingerprint, result }
@@ -357,7 +362,7 @@ export async function reconcilePublicSafetyManagedArtifact(key: string, artifact
   let inspection, continuityHash: string | undefined
   try {
     const ownership = row.receipt_json ? receipt(row) : null
-    inspection = inspectManagedArtifact(ownership, row.target_path, files)
+    inspection = await inspectManagedArtifactAsync(ownership, row.target_path, files)
     if (ownership && inspection.state !== 'blocked') continuityHash = managedFingerprint(ownership)
   }
   catch { inspection = { state: 'blocked' as const, observed: [] } }
@@ -366,12 +371,17 @@ export async function reconcilePublicSafetyManagedArtifact(key: string, artifact
     await boundSource(tx, access, current)
     if (current.version !== row.version || current.generation !== row.generation || current.state !== 'inspecting' || current.receipt_json !== row.receipt_json) conflict()
     const outcome: ManagedOutcome = inspection.state === 'complete' ? null : inspection.state === 'blocked' ? 'ownership-uncertain' : 'interrupted'
-    const next = await transition(tx, access, current, inspection.state, { outcome_code: outcome, ...(inspection.state === 'complete' ? { completed_at_iso: new Date().toISOString(), completed_by_user_id: access.principal.userId } : { interrupted_at_iso: new Date().toISOString() }) })
+    const next = await transition(tx, access, current, inspection.state, {
+      outcome_code: outcome,
+      ...(inspection.state === 'complete'
+        ? { completed_at_iso: current.completed_at_iso ?? new Date().toISOString(), completed_by_user_id: current.completed_by_user_id ?? access.principal.userId }
+        : { interrupted_at_iso: new Date().toISOString() }),
+    })
     continuity(tx, access, next)
     if (continuityHash && managedFingerprint(receipt(current)) !== continuityHash) conflict()
     for (const observed of inspection.observed) await tx.updateTable(fileTable).set({ observed_bytes: observed.bytes, observed_sha256: observed.sha256 }).where('id', '=', observed.id).where('artifact_id', '=', current.id).execute()
     const result = await event(tx, access, next, inspection.state === 'complete' ? 'reconciled-complete' : inspection.state, body.requestId as string, claim.fingerprint!, 'result')
-    managedDeadline(access.incident)
+    managedDeadline(access.incident, access.principal.tokenDeadline)
     return associateIncidentDeadline(result, managedReleaseDeadline(access))
   }, { retries: 0 }))
 }

@@ -24,7 +24,8 @@ export function createCameraPacketReader() {
   return (value: unknown, receivedAtMs: number, bootNs: bigint) => {
     const { frame, image, counter, timestamp } = parseCameraPacket(value, receivedAtMs, bootNs)
     const advance = lastCounter === undefined ? 1 : (counter - lastCounter) & 255
-    if (frame.sequence !== sequence + 1 || timestamp <= lastTimestamp || advance === 0 || advance >= 128)
+    const shortGap = lastTimestamp >= 0n && timestamp - lastTimestamp < 2_000_000_000n
+    if (frame.sequence !== sequence + 1 || timestamp <= lastTimestamp || (shortGap && (advance === 0 || advance >= 128)))
       throw new TypeError('Repeated or reordered inference')
     sequence++
     lastCounter = counter
@@ -39,7 +40,8 @@ function decodeCameraFrame(items: unknown[], jpeg: unknown, sequence: number, re
     const item = input as Record<string, unknown>
     if (item.label !== 'person' || typeof item.confidence !== 'number' || !Number.isFinite(item.confidence)
       || item.confidence < 0 || item.confidence > 1 || !validBox(item.box as never)) throw new TypeError('Invalid detection')
-    return { label: 'person' as const, confidence: item.confidence, box: { ...(item.box as CameraFrame['detections'][number]['box']) } }
+    const rawBox = item.box as CameraFrame['detections'][number]['box']
+    return { label: 'person' as const, confidence: item.confidence, box: { x: rawBox.x, y: rawBox.y, width: rawBox.width, height: rawBox.height } }
   })
   let image: string | null = null
   if (jpeg !== undefined) {

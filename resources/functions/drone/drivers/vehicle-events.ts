@@ -97,7 +97,7 @@ export function createVehicleEventLog(request?: (payload: Uint8Array) => void, t
       if (!request) { for (const [sequence, gap] of [...missing]) if (nowMs - gap.sinceMs >= vehicleEventLimits.waitMs) giveUp(sequence); return }
       const maxWritableAgeMs = vehicleEventLimits.waitMs + vehicleEventLimits.attempts * vehicleEventLimits.retryMs
       for (const [sequence, gap] of [...missing]) {
-        if (gap.attempts >= vehicleEventLimits.attempts || nowMs - gap.sinceMs >= maxWritableAgeMs) giveUp(sequence)
+        if ((gap.attempts >= vehicleEventLimits.attempts && nowMs >= gap.nextRetryAtMs) || nowMs - gap.sinceMs >= maxWritableAgeMs) giveUp(sequence)
       }
       if (!writable) return
       let first: number | undefined

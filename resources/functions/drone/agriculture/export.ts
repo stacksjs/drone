@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { sha256Hex } from '../shared/digest'
-import { agricultureEvidenceLimits, prepareAgricultureExport } from './evidence'
+import { agricultureEvidenceLimits, encodeValidatedAgricultureRun, prepareAgricultureExport, validateAgricultureRun } from './evidence'
 import { processValidatedAgriculture } from './layer'
 
 function json(value: unknown) { return `${JSON.stringify(value, null, 2)}\n` }
@@ -12,14 +12,36 @@ export interface PrecomputedAgricultureExport {
   layer: AgricultureLayer
   layerJson?: string
 }
+const brandedAgricultureExports = new WeakMap<PrecomputedAgricultureExport, {
+  run: AgricultureRun
+  recording: string
+  layer: AgricultureLayer
+  layerJson: string
+}>()
+/** Validate, encode, and process a run once so internal callers can reuse the verified buffers without bypassing validation. */
+export function preparePrecomputedAgricultureExport(input: AgricultureRun, options: { recordingMaxBytes?: number, layerMaxBytes?: number } = {}): { run: AgricultureRun, precomputed: PrecomputedAgricultureExport & { layerJson: string } } {
+  const run = validateAgricultureRun(input)
+  const recording = encodeValidatedAgricultureRun(run)
+  const recordingLimit = options.recordingMaxBytes ?? agricultureEvidenceLimits.recordingBytes
+  if (Buffer.byteLength(recording, 'utf8') > recordingLimit) throw new RangeError('Agriculture recording resource bound')
+  const layer = processValidatedAgriculture(run)
+  const layerJson = json(layer)
+  const layerLimit = options.layerMaxBytes ?? 16 * 1024 * 1024
+  if (Buffer.byteLength(layerJson, 'utf8') > layerLimit) throw new RangeError('Agriculture layer resource bound')
+  const precomputed = { recording, layer, layerJson }
+  brandedAgricultureExports.set(precomputed, { run, recording, layer, layerJson })
+  return { run, precomputed }
+}
 /** Compute the exact version 1 dataset files and manifest for publication or readback. */
 export async function buildAgricultureDataset(input: AgricultureRun, declarations: readonly LivestockObservation[] = [], precomputed?: PrecomputedAgricultureExport) {
-  const prepared = precomputed && declarations.length === 0
-    ? { run: input, observations: [] as LivestockObservation[], recording: precomputed.recording }
+  const trusted = precomputed ? brandedAgricultureExports.get(precomputed) : undefined
+  const reuse = trusted && trusted.run === input && declarations.length === 0 ? trusted : undefined
+  const prepared = reuse
+    ? { run: reuse.run, observations: [] as LivestockObservation[], recording: reuse.recording }
     : await prepareAgricultureExport(input, declarations)
   const { run, observations, recording } = prepared
-  const layer = precomputed?.layer ?? processValidatedAgriculture(run)
-  const layerJson = precomputed?.layerJson ?? json(layer)
+  const layer = reuse ? reuse.layer : processValidatedAgriculture(run)
+  const layerJson = reuse ? reuse.layerJson : json(layer)
   const entries: { path: string, contents: string | Uint8Array }[] = [
     { path: 'recording.json', contents: recording },
     { path: 'livestock-observations.json', contents: json(observations) },

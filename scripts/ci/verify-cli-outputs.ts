@@ -13,6 +13,27 @@ function assertByteLimit(raw: string | Buffer, maxBytes: number, label: string):
   assert(bytes <= maxBytes, `${label} exceeded ${maxBytes} bytes (${bytes})`)
 }
 
+/** Verifies compact JSON stdout and enforces `physicalFlightEnabled === false` when present or required. */
+export function verifyCliJsonOutput(text: string, options: { requirePhysicalDisabled?: boolean } = {}): Record<string, unknown> {
+  const trimmed = text.trim()
+  if (!trimmed) throw new Error('CLI output is empty')
+  let parsed: unknown
+  try { parsed = JSON.parse(trimmed) }
+  catch (error) { throw new Error(`CLI output is not valid JSON: ${error instanceof Error ? error.message : String(error)}`) }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('CLI output JSON must be an object')
+  }
+  const record = parsed as Record<string, unknown>
+  if (Object.hasOwn(record, 'physicalFlightEnabled') && record.physicalFlightEnabled !== false) {
+    throw new Error('CLI output reported physicalFlightEnabled !== false')
+  }
+  if (options.requirePhysicalDisabled && record.physicalFlightEnabled !== false) {
+    throw new Error('CLI output omitted required physicalFlightEnabled: false')
+  }
+  return record
+}
+
+if (import.meta.main) {
 const [command, ...args] = process.argv.slice(2)
 
 switch (command) {
@@ -483,6 +504,13 @@ switch (command) {
     break
   }
 
+  case 'json-safe': {
+    const requirePhysicalDisabled = args.includes('--require-physical-disabled')
+    verifyCliJsonOutput(await readStdinText(), { requirePhysicalDisabled })
+    break
+  }
+
   default:
     throw new Error(`Unknown verifier command: ${command ?? '(none)'}`)
+}
 }

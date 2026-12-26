@@ -1,7 +1,7 @@
 import type { BroadcastStreamClientOptions } from '@stacksjs/stx/composables/use-broadcast-stream'
 import type { PublicSafetyScenario } from '../runtime-types'
 import type { ExecutionView } from './types'
-import { withTimeoutSignal } from '../../shared/browser-files'
+import { randomUuidV4, withTimeoutSignal } from '../../shared/browser-files'
 import { useBroadcastStream } from '@stacksjs/stx/composables/use-broadcast-stream'
 
 export interface ExecutionClientContext { available: boolean, scope: string | null, canMutate: boolean, version: number, catalogDigests: string[] }
@@ -160,7 +160,7 @@ export function openIncidentExecution(settings: ExecutionClientOptions) {
     if (!Number.isInteger(seconds) || seconds < 8 || seconds > 120) { publish({ error: 'Requested seconds must be a whole number from 8 through 120.' }); return false }
     beginMutation()
     const version = generation, scope = context.scope
-    intent = crypto.randomUUID()
+    intent = randomUuidV4()
     publish({ hasReservation: true, busy: true, error: '', notice: '' })
     try {
       const value = await json<ExecutionView>(settings.endpoint(), { intent, scope, scenario, seconds })

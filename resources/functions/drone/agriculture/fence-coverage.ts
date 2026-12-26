@@ -1,4 +1,5 @@
-import { utf8ByteLengthWithin } from '../shared/browser-files'
+import { parseStrictJson, utf8ByteLengthWithin } from '../shared/browser-files'
+import { isPlainRecord } from '../shared/plain-data'
 import { splitGaps } from './fence-gaps'
 import { minimumLossColumns } from './fence-sampling'
 import type { GroundWalk } from './ground-client'
@@ -18,9 +19,9 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
   if (typeof text !== 'string' || !utf8ByteLengthWithin(text, 8 * 1024 * 1024) || !walk.sites.length) invalid()
   let report: Record<string, unknown>
   try {
-    const parsed = JSON.parse(text)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) invalid()
-    report = parsed as Record<string, unknown>
+    const parsed = parseStrictJson(text)
+    if (!isPlainRecord(parsed)) invalid()
+    report = parsed
   }
   catch { invalid() }
   if (report.profile !== 'rail-contrast-v1' || report.surveySha256 !== walk.surveySha256
@@ -46,22 +47,25 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
   let pendingLength = 0, pendingLoss = 0, pendingGap = 0, largest = 0
   let largestGap: string | null = null
   for (const section of report.segments) {
+    if (!isPlainRecord(section)) invalid()
     const { segment, width, spans } = section
+    if (typeof segment !== 'string') invalid()
     const site = sites.get(segment) ?? invalid()
     const length = site.lengthMm ?? invalid()
     if (grower && grower.minimumMm > length) invalid()
     if (sections.has(segment) || length !== section.lengthMm || length > 1000000 || length < minSpanMm
-      || !Number.isSafeInteger(width) || width < 8 || width > 1024 || width > length
+      || typeof width !== 'number' || !Number.isSafeInteger(width) || width < 8 || width > 1024 || width > length
       || !Array.isArray(spans) || spans.length > width) invalid()
     const requiredColumns = minimumLossColumns(length, width, minSpanMm)
     const intervals = []
     let offset = 0, loss = 0, gap = 0
     for (const span of spans) {
+      if (!isPlainRecord(span)) invalid()
       const { start, end, fromMm, toMm } = span
-      if (start !== offset || !Number.isSafeInteger(end) || end <= start || end > width
+      if (start !== offset || typeof end !== 'number' || !Number.isSafeInteger(end) || end <= start || end > width
         || fromMm !== Math.round(start * length / width) || toMm !== Math.round(end * length / width)) invalid()
       offset = end
-      const state = label(span.state, states)
+      const state = label(typeof span.state === 'string' ? span.state : undefined, states)
       if ((state === 'loss' && end - start < requiredColumns)
         || (state === 'short-loss' && end - start >= requiredColumns)) invalid()
       if (state === 'stable') continue

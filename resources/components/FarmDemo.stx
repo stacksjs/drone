@@ -31,6 +31,7 @@ const player = state(startDemo())
 const answers = derived(() => bus().debriefAnswers)
 const report = derived(() => partnerReview(answers()))
 const topicIndex = state(-1)
+const revisitHeading = useRef<HTMLHeadingElement>('revisitHeading')
 const topic = derived(() => report()?.revisit[topicIndex()])
 
 function saveTour() {
@@ -222,6 +223,10 @@ effect(() => {
   if (previousPanel !== 'tour' && currentPanel === 'tour') {
     const trigger = bus().lastTrigger
     void nextTick(() => {
+      if (topicIndex() >= 0 && revisitHeading.current) {
+        revisitHeading.current.focus({ preventScroll: true })
+        return
+      }
       const target = trigger === 'flights' ? flightsBtn.current
         : trigger === 'alignment' ? alignmentBtn.current
         : trigger === 'maize' ? maizeBtn.current
@@ -251,7 +256,7 @@ onDestroy(() => { tourTimer.pause(); unsubscribe(); resetFarmDemoBus() })
       <button :for="item in chapters" :key="item.index" type="button" :aria-pressed="player().index === item.index" @click="selectScene(item.index)" :class="player().index === item.index ? 'px-2 py-3 min-h-11 font-medium text-sm text-white bg-emerald-900 rounded-lg' : 'px-2 py-3 min-h-11 font-medium text-sm text-emerald-950 bg-white hover:bg-stone-200 rounded-lg'">{{ item.tab }}</button>
     </nav>
     <aside :if="topic()" class="mb-4 p-4 bg-white rounded-xl" aria-label="Replay discussion">
-      <h2 id="revisit-topic" aria-live="polite" class="font-bold text-emerald-900">Revisit {{ topicIndex() + 1 }} of {{ report()?.revisit.length }} · {{ topic()?.scene }}</h2>
+      <h2 id="revisit-topic" ref="revisitHeading" tabindex="-1" aria-live="polite" class="font-bold text-emerald-900 focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Revisit {{ topicIndex() + 1 }} of {{ report()?.revisit.length }} · {{ topic()?.scene }}</h2>
       <p class="mt-1 font-semibold">{{ topic()?.question }}</p>
       <p class="mt-1 text-sm">First answer · {{ topic()?.answer }}</p>
       <p class="mt-1">{{ topic()?.explanation }}</p>

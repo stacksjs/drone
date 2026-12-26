@@ -37,6 +37,7 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
   // A new adapter would otherwise forget which signed packets it had already seen.
   if (driverOptions.signing && !driverOptions.signing.state) throw new TypeError('Automatic reconnection needs a signing store')
   const uncertain = new Set(driverOptions.uncertain)
+  if (uncertain.size >= 64) throw new RangeError('Too many uncertain transactions to continue')
   let state: DriverConnectionState = 'connecting', adapter: AutopilotAdapter | null = null, identity: string | null = null
   let session = 0, failures = 0, retryAtMs: number | null = null, lastError: string | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -46,7 +47,8 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
 
   function change(next: DriverConnectionState) {
     state = next
-    onChange?.(snapshot())
+    try { onChange?.(snapshot()) }
+    catch {}
   }
   function clearPendingTimer() {
     clearTimeout(timer)
@@ -142,8 +144,8 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
       if (identity !== null && identity !== found) return stop('A different autopilot answered after the connection was lost')
       identity = found
     }
-    change('ready')
     watch(current, now())
+    change('ready')
   }
   later(() => { void connect() }, 0)
 
@@ -166,6 +168,7 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
       if (state !== 'ready') throw new Error('Only a ready connection can be restarted')
       clearPendingTimer()
       release(adapter)
+      if (uncertain.size >= 64) return stop('Too many uncertain transactions to continue')
       later(() => { void connect() }, 0)
       change('connecting')
     },

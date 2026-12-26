@@ -53,7 +53,11 @@ function readScanlines(bytes: Buffer) {
       // Size one output chunk for all validated rows and a spare byte so
       // finishing an exact-size stream does not require joining chunks.
       let scanlines: Buffer
-      try { scanlines = inflateSync(compressed, { chunkSize: Math.max(64, expected + 1), maxOutputLength: expected }) }
+      try {
+        const inflated = inflateSync(compressed, { chunkSize: Math.max(64, expected + 1), maxOutputLength: expected, info: true } as Parameters<typeof inflateSync>[1]) as unknown as { buffer: Buffer, engine: { bytesWritten: number } }
+        if (inflated.engine.bytesWritten !== compressed.length) invalid()
+        scanlines = inflated.buffer
+      }
       catch { invalid() }
       if (scanlines.length !== expected) invalid()
       for (let i = 0; i < scanlines.length; i += stride) if (scanlines[i]! > 4) invalid()
@@ -112,11 +116,14 @@ function unpack({ width, height, channels, scanlines }: ReturnType<typeof readSc
 }
 
 export async function readReviewPng(path: string) {
-  const bytes = await readBytes(path, photoArchiveLimits.single, 57)
-  const image = readScanlines(bytes)
-  const { width, height, data } = unpack(image)
+  let bytes: Buffer | undefined = await readBytes(path, photoArchiveLimits.single, 57)
   const sha256 = pestHash(bytes)
-  if (image.channels === 4) return { width, height, data, sha256 }
+  let image: ReturnType<typeof readScanlines> | undefined = readScanlines(bytes)
+  bytes = undefined
+  const channels = image.channels
+  const { width, height, data } = unpack(image)
+  image = undefined
+  if (channels === 4) return { width, height, data, sha256 }
   const rgba = new Uint8Array(width * height * 4)
   for (let i = 0, j = 0; i < data.length; i += 3, j += 4) {
     rgba[j] = data[i]!

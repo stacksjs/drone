@@ -39,7 +39,7 @@ onDestroy(() => { unsubscribe() })
     <div class="p-5 text-white bg-emerald-950 rounded-xl">
       <p id="maize-count" class="font-semibold text-2xl">{{ maize().green }} of {{ maize().blocks }} blocks looked mostly green</p>
       <p class="mt-2 text-emerald-100">{{ maize().images }} images · At least five of nine sampled points looked green in each selected block.</p>
-      <button id="maize-reveal" type="button" :aria-expanded="revealed()" aria-controls="maize-labels" @click="revealed.set(!revealed())" class="mt-5 px-4 py-3 min-h-11 font-semibold text-emerald-950 bg-lime-300 rounded-lg">{{ revealed() ? 'Hide labels' : 'Reveal field labels' }}</button>
+      <button id="maize-reveal" type="button" :aria-expanded="revealed()" :aria-controls="revealed() ? 'maize-labels' : undefined" @click="revealed.set(!revealed())" class="mt-5 px-4 py-3 min-h-11 font-semibold text-emerald-950 bg-lime-300 rounded-lg">{{ revealed() ? 'Hide labels' : 'Reveal field labels' }}</button>
       <div :if="revealed()" id="maize-labels" aria-live="polite">
         <p class="mt-5">We checked all 3,600 pixel labels per selected block. A majority means more than half.</p>
         <div :for="group in maize().groups" :key="group.label" class="mt-4">

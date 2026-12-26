@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statfsSync, statSync } from 'node:fs'
+import { constants, existsSync, readFileSync, statfsSync, statSync } from 'node:fs'
+import { open as openAsync, stat as statAsync } from 'node:fs/promises'
 import { arch, hostname, platform, release } from 'node:os'
 import { piBootPower, piReading } from '../agriculture/pi-health'
 import { piMemory } from '../agriculture/pi-memory'
@@ -70,23 +71,70 @@ export interface DoctorProbes {
 export const expectedImx500ModelPath = '/usr/share/imx500-models/imx500_network_ssd_mobilenetv2_fpnlite_320x320_pp.rpk'
 export const expectedImx500ModelSha256 = 'c7d92dd1e6dce90ac22aa8d34a8f115ed2505021987aa25dcdfad182409d526c'
 
-function parseSemver(version: string): [number, number, number] | null {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim())
+interface ParsedSemver {
+  readonly major: number
+  readonly minor: number
+  readonly patch: number
+  readonly prerelease: boolean
+}
+
+function parseSemver(version: string): ParsedSemver | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version.trim())
   if (!match) return null
-  return [Number(match[1]), Number(match[2]), Number(match[3])]
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] !== undefined,
+  }
 }
 
 function versionAtLeast(actual: string, minimum: [number, number, number]): boolean {
   const parsed = parseSemver(actual)
   if (!parsed) return false
+  const parts = [parsed.major, parsed.minor, parsed.patch]
   for (let i = 0; i < 3; i++) {
-    if (parsed[i]! > minimum[i]!) return true
-    if (parsed[i]! < minimum[i]!) return false
+    if (parts[i]! > minimum[i]!) return true
+    if (parts[i]! < minimum[i]!) return false
   }
-  return true
+  return !parsed.prerelease
 }
 
 let cachedModelDigest: { path: string, dev: number, ino: number, size: number, mtimeMs: number, ctimeMs: number, sha256: string } | null = null
+
+async function cachedFileSha256Async(path: string, maxBytes: number): Promise<string | null> {
+  try {
+    const stat = await statAsync(path)
+    if (!stat.isFile() || stat.size > maxBytes) return null
+    if (cachedModelDigest && cachedModelDigest.path === path && cachedModelDigest.dev === stat.dev && cachedModelDigest.ino === stat.ino && cachedModelDigest.size === stat.size && cachedModelDigest.mtimeMs === stat.mtimeMs && cachedModelDigest.ctimeMs === stat.ctimeMs) {
+      return cachedModelDigest.sha256
+    }
+    const handle = await openAsync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    try {
+      const fstat = await handle.stat()
+      if (!fstat.isFile() || fstat.size > maxBytes) return null
+      const hash = createHash('sha256')
+      const chunk = Buffer.allocUnsafe(65536)
+      let total = 0
+      for (;;) {
+        const { bytesRead } = await handle.read(chunk, 0, chunk.length, null)
+        if (bytesRead === 0) break
+        total += bytesRead
+        if (total > maxBytes) return null
+        hash.update(chunk.subarray(0, bytesRead))
+      }
+      const sha256 = hash.digest('hex')
+      cachedModelDigest = { path, dev: fstat.dev, ino: fstat.ino, size: fstat.size, mtimeMs: fstat.mtimeMs, ctimeMs: fstat.ctimeMs, sha256 }
+      return sha256
+    }
+    finally {
+      await handle.close()
+    }
+  }
+  catch {
+    return null
+  }
+}
 
 function cachedFileSha256(path: string, readBytes: () => Uint8Array | null, useDiskCache: boolean): string | null {
   if (!useDiskCache) {
@@ -216,6 +264,7 @@ export async function runX500DoctorAsync(options: { rootDir?: string, probes?: D
   const keyFor = (cmd: string, args: string[]) => JSON.stringify([cmd, ...args])
   let asyncGroups: string[] | null = null
   let asyncModemManager: boolean | null = null
+  let asyncModelSha256: string | null | undefined
 
   if (hostPlatform === 'linux') {
     const tasks: Promise<void>[] = [
@@ -235,10 +284,15 @@ export async function runX500DoctorAsync(options: { rootDir?: string, probes?: D
         ['/usr/bin/vcgencmd', ['measure_temp']],
         ['/usr/bin/vcgencmd', ['pmic_read_adc', 'EXT5V_V']],
       )
-      if (!base.cameraPythonError) {
-        commands.push([base.cameraPython, ['-c', piCameraPythonProbeCode]])
-      }
-      commands.push([defaultRpicamHelloBin, ['--list-cameras']])
+    }
+    if (!base.cameraPythonError) {
+      commands.push([base.cameraPython, ['-c', piCameraPythonProbeCode]])
+    }
+    commands.push([defaultRpicamHelloBin, ['--list-cameras']])
+    if (base.fileExists(expectedImx500ModelPath)) {
+      tasks.push(cachedFileSha256Async(expectedImx500ModelPath, maxImx500ModelBytes).then((digest) => {
+        asyncModelSha256 = digest
+      }))
     }
     for (const [cmd, args] of commands) {
       tasks.push(runHostProbeAsync(cmd, args, 3000).then((res) => { results.set(keyFor(cmd, args), res) }))
@@ -255,10 +309,10 @@ export async function runX500DoctorAsync(options: { rootDir?: string, probes?: D
       isDialoutMember: () => asyncGroups ? asyncGroups.includes('dialout') : null,
     })),
   }
-  return runX500Doctor({ rootDir, probes })
+  return runX500Doctor({ rootDir, probes, precomputedModelSha256: asyncModelSha256 })
 }
 
-export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes } = {}): X500DoctorReport {
+export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes, precomputedModelSha256?: string | null } = {}): X500DoctorReport {
   const rootDir = options.rootDir ?? process.cwd()
   const probes = options.probes ?? createDefaultProbes(rootDir)
   const checks: X500DoctorCheck[] = []
@@ -544,7 +598,9 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
     }
 
     if (probes.fileExists(expectedImx500ModelPath)) {
-      const sha = cachedFileSha256(expectedImx500ModelPath, () => probes.readBytes(expectedImx500ModelPath), !options.probes)
+      const sha = options.precomputedModelSha256 !== undefined
+        ? options.precomputedModelSha256
+        : cachedFileSha256(expectedImx500ModelPath, () => probes.readBytes(expectedImx500ModelPath), !options.probes)
       if (sha === null) {
         checks.push({
           id: 'camera-imx500-model',
@@ -635,20 +691,28 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
     }
     if (usb.modemManagerActive !== null) {
       const udevRule = probes.readText('/etc/udev/rules.d/99-drone-pixhawk.rules')
-      const detectedVids = [...new Set(
-        usb.controllers
-          .map(controller => controller.vendorId?.toLowerCase())
-          .filter((vid): vid is string => typeof vid === 'string' && /^[0-9a-f]{4}$/.test(vid)),
-      )]
-      const targetVids = detectedVids.length > 0 ? detectedVids : ['3185']
+      const detectedPairs = usb.controllers
+        .map(controller => ({
+          vid: controller.vendorId?.toLowerCase() ?? null,
+          pid: controller.productId?.toLowerCase() ?? null,
+        }))
+        .filter((pair): pair is { vid: string, pid: string | null } => typeof pair.vid === 'string' && /^[0-9a-f]{4}$/.test(pair.vid))
+      const targetPairs = detectedPairs.length > 0 ? detectedPairs : [{ vid: '3185', pid: null }]
       const activeUdevLines = udevRule
-        ? udevRule.split(/\r?\n/).map(line => line.trim()).filter(line => line.length > 0 && !line.startsWith('#'))
+        ? udevRule
+            .split(/\r?\n/)
+            .map(line => line.replace(/#.*$/, '').trim())
+            .filter(line => line.length > 0)
         : []
-      const udevIgnoresPixhawk = targetVids.every(vid =>
+      const udevIgnoresPixhawk = targetPairs.every(({ vid, pid }) =>
         activeUdevLines.some((line) => {
-          if (!/ID_MM_DEVICE_IGNORE/.test(line)) return false
+          if (!/ENV\{ID_MM_DEVICE_IGNORE\}\s*=\s*(?:"1"|'1')/.test(line)) return false
           const lower = line.toLowerCase()
-          return lower.includes(`idvendor}=="${vid}"`) || lower.includes(`idvendor}=='${vid}'`) || !lower.includes('idvendor')
+          const matchesVendor = lower.includes(`idvendor}=="${vid}"`) || lower.includes(`idvendor}=='${vid}'`)
+          if (!matchesVendor) return false
+          const hasProductRule = /idproduct\}\s*==\s*["'][0-9a-f]{4}["']/.test(lower)
+          if (!hasProductRule) return true
+          return pid !== null && (lower.includes(`idproduct}=="${pid}"`) || lower.includes(`idproduct}=='${pid}'`))
         }),
       )
       checks.push({
@@ -795,9 +859,9 @@ function sanitizePublicText(text: string): string {
   return text
     .replace(/\/dev\/serial\/by-(?:id|path)\/[^\s)]+/g, '<usb-serial-device>')
     .replace(/\/dev\/(?:ttyACM|ttyUSB|ttyAMA|ttyS)\d+/g, '<usb-serial-device>')
-    .replace(/\/(?:usr|home|Users|etc|var|opt|boot|root|tmp|srv|mnt|run|nix|private|Volumes|proc|sys)\/[^\s:,)'"]+/g, '<path>')
+    .replace(/(^|[\s(:='"[])(\/(?!api\/)[A-Za-z0-9._-]+\/[^\s:,)'"]+)/g, '$1<path>')
     .replace(/\(\d+ chars\)/g, '(configured)')
-    .replace(/\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+local\b/g, '<pi-host>.local')
+    .replace(/\b(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?\.)+local\b/g, '<pi-host>.local')
 }
 
 /** Sanitized readiness payload for the local /api/x500/readiness UI endpoint (no secrets, no serial numbers, no paths). */

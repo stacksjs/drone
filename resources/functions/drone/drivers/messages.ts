@@ -143,7 +143,7 @@ export function parameterBytes(value: number, type: ParameterType, encoding: Dri
 export function parameterResponsePrefix(frame: MavlinkFrame): string | null {
   const rawId = frame.payload.subarray(8, 24), end = rawId.indexOf(0)
   const id = new TextDecoder().decode(rawId.subarray(0, end < 0 ? 16 : end))
-  return /^[A-Za-z0-9_]{1,16}$/.test(id) ? id : null
+  return /^[\x21-\x7E]{1,16}$/.test(id) ? id : null
 }
 export function parameterResponseId(frame: MavlinkFrame) {
   const rawId = frame.payload.subarray(8, 24), end = rawId.indexOf(0), id = new TextDecoder().decode(rawId.subarray(0, end < 0 ? 16 : end))

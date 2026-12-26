@@ -69,15 +69,18 @@ const degrees = (radians: number) => radians * 180 / Math.PI
 export function parseGimbalAttitude(frame: MavlinkFrame): GimbalAttitude {
   const view = messageView(frame), flags = view.getUint16(36, true)
   const [w, x, y, z] = [4, 8, 12, 16].map(offset => view.getFloat32(offset, true)) as [number, number, number, number]
+  const norm = Math.hypot(w, x, y, z)
   // Written so that NaN fails too.
-  if (!(Math.abs(Math.hypot(w, x, y, z) - 1) <= 0.01)) throw new Error('Invalid gimbal attitude')
+  if (!(Math.abs(norm - 1) <= 0.01)) throw new Error('Invalid gimbal attitude')
+  const nw = w / norm, nx = x / norm, ny = y / norm, nz = z / norm
   // Without either frame flag, the older yaw lock flag decides.
   const inVehicle = (flags & 32) !== 0, inEarth = (flags & 64) !== 0
   if (inVehicle && inEarth) throw new Error('Contradictory gimbal yaw reference')
-  const sine = 2 * (w * y - z * x), attitude = { gimbal: frame.payload[48] ?? 0, yawReference: inEarth || !inVehicle && (flags & 16) !== 0 ? 'north' as const : 'vehicle' as const, bootMs: view.getUint32(0, true), failureFlags: view.getUint32(32, true) }
+  const sine = Math.max(-1, Math.min(1, 2 * (nw * ny - nz * nx)))
+  const attitude = { gimbal: frame.payload[48] ?? 0, yawReference: inEarth || !inVehicle && (flags & 16) !== 0 ? 'north' as const : 'vehicle' as const, bootMs: view.getUint32(0, true), failureFlags: view.getUint32(32, true) }
   // Straight up or down, roll and yaw are the same turn, so report all of it as yaw.
-  if (Math.abs(sine) > 0.99999) return { ...attitude, rollDeg: 0, pitchDeg: Math.sign(sine) * 90, yawDeg: degrees(Math.atan2(2 * (w * z - x * y), 1 - 2 * (x * x + z * z))) }
-  return { ...attitude, rollDeg: degrees(Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y))), pitchDeg: degrees(Math.asin(sine)), yawDeg: degrees(Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))) }
+  if (Math.abs(sine) > 0.99999) return { ...attitude, rollDeg: 0, pitchDeg: Math.sign(sine) * 90, yawDeg: degrees(Math.atan2(2 * (nw * nz - nx * ny), 1 - 2 * (nx * nx + nz * nz))) }
+  return { ...attitude, rollDeg: degrees(Math.atan2(2 * (nw * nx + ny * nz), 1 - 2 * (nx * nx + ny * ny))), pitchDeg: degrees(Math.asin(sine)), yawDeg: degrees(Math.atan2(2 * (nw * nz + nx * ny), 1 - 2 * (ny * ny + nz * nz))) }
 }
 
 export function parseGimbalControl(frame: MavlinkFrame, systemId: number, componentId: number): GimbalControl {

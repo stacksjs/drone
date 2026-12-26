@@ -4,7 +4,7 @@ import { checkFarmExit } from './farm-command-result'
 import { reapProcessGroup } from './reap-process'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { runSpawnSync as spawnSync, waitForClose } from './lib/bounded-spawn'
+import { runDetachedCommand, runSpawnSync as spawnSync, waitForClose } from './lib/bounded-spawn'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -19,8 +19,9 @@ async function withWorkspace<T>(binary: string, role: 'participant' | 'observer'
   const closed = waitForClose(child)
   const timeout = setTimeout(() => reapProcessGroup(child, 'SIGKILL'), 240000)
   let failed = false
+  const rl = createInterface({ input: child.stdout })
   try {
-    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+    const lines = rl[Symbol.asyncIterator]()
     const url = (await lines.next()).value
     assert(url)
     assert.match(url, role === 'demo' ? /^http:\/\/127\.0\.0\.1:\d+\/demo$/ : role === 'observer' ? /^http:\/\/127\.0\.0\.1:\d+\/trial$/ : /^http:\/\/127\.0\.0\.1:\d+\/$/)
@@ -31,6 +32,7 @@ async function withWorkspace<T>(binary: string, role: 'participant' | 'observer'
     throw error
   }
   finally {
+    rl.close()
     clearTimeout(timeout)
     reapProcessGroup(child, 'SIGTERM')
     const killTimer = setTimeout(() => reapProcessGroup(child, 'SIGKILL'), 5000)
@@ -62,8 +64,14 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
       assert.equal((await fetch(new URL('/' + page, demo))).status, 404)
     if (browserArgs) {
       const start = performance.now()
-      const result = spawnSync(process.execPath, ['scripts/qualify-partner-demo.ts', demo], { stdio: 'inherit', encoding: 'utf8', timeout: partnerBrowserTimeoutMs })
-      checkFarmExit('browser', 'farm:partner-demo', 0, result, performance.now() - start)
+      const res = await runDetachedCommand(process.execPath, ['scripts/qualify-partner-demo.ts', demo], { timeoutMs: partnerBrowserTimeoutMs })
+      checkFarmExit('browser', 'farm:partner-demo', 0, {
+        status: res.exitCode,
+        signal: res.signal,
+        stdout: null,
+        stderr: null,
+        error: res.timedOut ? Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT' }) : undefined,
+      }, performance.now() - start)
     }
   })
   return withWorkspace(participantBinary ?? binary, 'participant', url => withWorkspace(binary, 'observer', async (observerUrl) => {
@@ -109,10 +117,17 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
       assert.equal((await fetch(url + path)).status, 404)
     if (browserArgs) {
       const start = performance.now()
-      const result = spawnSync(process.execPath, ['scripts/qualify-farm-browser.ts', url, ...browserArgs], {
-        stdio: 'inherit', encoding: 'utf8', env: { ...process.env, DRONE_TEST_PACKAGED_UI: '1', DRONE_TEST_OBSERVER_URL: observerUrl }, timeout: 210000,
+      const res = await runDetachedCommand(process.execPath, ['scripts/qualify-farm-browser.ts', url, ...browserArgs], {
+        env: { ...process.env, DRONE_TEST_PACKAGED_UI: '1', DRONE_TEST_OBSERVER_URL: observerUrl },
+        timeoutMs: 210000,
       })
-      checkFarmExit('browser', 'farm:workspace', 0, result, performance.now() - start)
+      checkFarmExit('browser', 'farm:workspace', 0, {
+        status: res.exitCode,
+        signal: res.signal,
+        stdout: null,
+        stderr: null,
+        error: res.timedOut ? Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT' }) : undefined,
+      }, performance.now() - start)
     }
     return { pages: farmPages.length + 1, assets: assets.size, loopback: true, observerSeparate: true }
   }))

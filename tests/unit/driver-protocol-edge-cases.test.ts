@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'bun:test'
+import { createCorrectionReader } from '../../resources/functions/drone/drivers/corrections'
 import { describeVehicleEvent, parseEventCatalog } from '../../resources/functions/drone/drivers/event-descriptions'
-import { parseParameter } from '../../resources/functions/drone/drivers/messages'
+import { parseGimbalAttitude } from '../../resources/functions/drone/drivers/gimbal'
+import { parameterResponsePrefix, parseParameter } from '../../resources/functions/drone/drivers/messages'
+import { samePlan } from '../../resources/functions/drone/drivers/mission-items'
+import { parameterValueProblem } from '../../resources/functions/drone/drivers/parameter-metadata'
+import { fenceRegions } from '../../resources/functions/drone/drivers/plan-items'
 import { createDriverProtocol } from '../../resources/functions/drone/drivers/protocol'
 import { createAutopilotSession } from '../../resources/functions/drone/drivers/session'
-import { parseFileEntries } from '../../resources/functions/drone/drivers/vehicle-files'
+import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
+import { createVehicleEventLog } from '../../resources/functions/drone/drivers/vehicle-events'
+import { parseFileEntries, parseFileReply } from '../../resources/functions/drone/drivers/vehicle-files'
 import { createMavlinkStreamDecoder, decodeDatagram, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 import vectors from '../fixtures/drivers/wire.json'
 
@@ -149,5 +156,85 @@ describe('Wave 4 MAVLink and driver protocol hardening', () => {
     protocol.tick()
     deliver(2, report(today + 505))
     expect(await setting).toEqual({ unixMs: today + 505, changed: true })
+  })
+
+  it('disables MavlinkSigner permanently on close so zeroed keys never sign or verify', () => {
+    const key = new Uint8Array(32).fill(7)
+    const signer = createMavlinkSigning({ key, linkId: 1, timestamp: () => 10_000_000n })
+    const packet = encodeFrameV2(0, Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3), 1, 1, 1, signer)
+    expect(signer.verify(packet)).toBe(true)
+    signer.close?.()
+    expect(signer.fault).toBe('Signing session closed')
+    expect(() => signer.sign(packet.subarray(0, -13))).toThrow('closed')
+    expect(signer.verify(packet)).toBe(false)
+    // A frame forged with an all-zero key must also be rejected after close.
+    const zeroSigner = createMavlinkSigning({ key: new Uint8Array(32), linkId: 2, timestamp: () => 10_000_001n })
+    const forged = encodeFrameV2(0, Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3), 2, 1, 1, zeroSigner)
+    expect(signer.verify(forged)).toBe(false)
+  })
+
+  it('normalizes gimbal attitude quaternions, preserves final event retry window, and enforces parameter/plan/FTP/RTCM bounds', () => {
+    // 0.991-norm quaternion at 90 deg pitch must still resolve near 90 deg, not 79.1 deg.
+    const payload = new Uint8Array(49)
+    const view = new DataView(payload.buffer)
+    const s = 0.991 * Math.SQRT1_2
+    view.setFloat32(4, s, true) // w
+    view.setFloat32(12, s, true) // y
+    payload[48] = 1
+    const att = parseGimbalAttitude({ version: 2, sequence: 1, signed: false, id: 285, systemId: 1, componentId: 1, payload })
+    expect(att.pitchDeg).toBeCloseTo(90, 2)
+
+    // Vehicle event log gives attempt 3 a full retryMs response window before giving up.
+    let requests = 0
+    const log = createVehicleEventLog(() => { requests++ })
+    const ev = (seq: number) => {
+      const p = new Uint8Array(53)
+      const dv = new DataView(p.buffer)
+      dv.setUint32(0, 100, true)
+      dv.setUint16(8, seq, true)
+      p[12] = 6
+      return { version: 2 as const, sequence: seq, signed: false, id: 410, systemId: 1, componentId: 1, payload: p }
+    }
+    log.receive(ev(0), 0)
+    log.receive(ev(2), 10) // sequence 1 missing
+    log.tick(10, true) // attempt 1
+    log.tick(510, true) // attempt 2
+    log.tick(1010, true) // attempt 3
+    expect(requests).toBe(3)
+    log.tick(1035, true) // 25 ms after attempt 3: must still be waiting
+    expect(log.counts().waiting).toBe(1)
+    log.receive(ev(1), 1200)
+    expect(log.counts().lost).toBe(0)
+
+    // Signed Int32 bitmask with sign bit declared accepts -2147483648 and rejects undeclared bits.
+    const desc = { id: 'SYS_MASK', type: 6 as const, default: 0, minimum: null, maximum: null, units: null, summary: null, group: null, rebootRequired: false, readOnly: false, volatile: false, values: [], bits: [{ index: 0, description: 'a' }, { index: 31, description: 'sign' }] }
+    expect(parameterValueProblem(desc, -2147483648)).toBeNull()
+    expect(parameterValueProblem(desc, -1)).not.toBeNull()
+
+    // parameterResponsePrefix accepts printable ASCII names with '-' and '.'.
+    const paramPayload = new Uint8Array(25)
+    paramPayload.set(new TextEncoder().encode('SYS-A.1'), 8)
+    expect(parameterResponsePrefix({ version: 2, sequence: 0, signed: false, id: 22, systemId: 1, componentId: 1, payload: paramPayload })).toBe('SYS-A.1')
+
+    // samePlan compares passRadiusM on PX4.
+    const wp = { command: 16 as const, frame: 6 as const, latitudeDeg: 37.5, longitudeDeg: -122.1, altitudeM: 20, holdSeconds: 0, acceptanceRadiusM: 2, passRadiusM: 0, yawDeg: null }
+    expect(samePlan([wp], [{ ...wp, passRadiusM: 5 }], 'px4')).toBe(false)
+
+    // fenceRegions rejects circle radius > 100 km.
+    expect(() => fenceRegions([{ latitudeDeg: 37.5, longitudeDeg: -122.1, command: 5003, frame: 5, value: 150_000, altitudeM: 0 }])).toThrow('100 km')
+
+    // RTCM reader rejects oversized chunks, and FTP parseFileReply rejects 0-byte NAKs.
+    expect(() => createCorrectionReader().push(new Uint8Array(65_537))).toThrow('65536')
+    const nakPayload = new Uint8Array(254)
+    nakPayload[6] = 129
+    nakPayload[7] = 0
+    expect(() => parseFileReply({ version: 2, sequence: 0, signed: false, id: 110, systemId: 1, componentId: 1, payload: nakPayload })).toThrow('empty')
+
+    // Event catalog rejects oversized templates.
+    const oversized = new TextEncoder().encode(JSON.stringify({
+      version: 2,
+      components: { '1': { namespace: 'px4', event_groups: { default: { events: { '1': { name: 'big', message: 'a'.repeat(5000) } } } } } },
+    }))
+    expect(() => parseEventCatalog(oversized)).toThrow('Invalid event description')
   })
 })

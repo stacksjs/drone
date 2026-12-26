@@ -2,6 +2,7 @@ import type { BigIntStats } from 'node:fs'
 import type { CompletedArtifactIdentity, PreparedCompletedArtifactReceipt } from '@stacksjs/storage/prepared-completed-artifact-directory'
 import { createHash } from 'node:crypto'
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync } from 'node:fs'
+import { lstat, open, readdir } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { env } from '@stacksjs/env'
 import { publicPath, storagePath } from '@stacksjs/path'
@@ -142,6 +143,94 @@ export function readManagedBytes(receipt: PreparedCompletedArtifactReceipt, file
   const links = selected.role === 'manifest' && pending ? '2' : '1'
   if (selected.role === 'manifest' && pending) identityMatches(original, lstatSync(original.path, { bigint: true }), '2')
   const actual = readObserved(expected, selected.planned_bytes, links, retain)
+  if (actual.size !== selected.planned_bytes || actual.hash !== selected.sha256) managedUnavailable()
+  return { bytes: actual.bytes, size: actual.size }
+}
+
+async function missingAsync(path: string): Promise<boolean> {
+  try { await lstat(path); return false }
+  catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true; throw error }
+}
+
+async function readObservedAsync(expected: CompletedArtifactIdentity, maximum: number, links: string, retain = false): Promise<{ bytes: Uint8Array, size: number, hash: string }> {
+  const before = await lstat(expected.path, { bigint: true })
+  identityMatches(expected, before, links)
+  if (before.size < 0n || before.size > BigInt(maximum) || maximum > managedBytes) managedUnavailable()
+  const handle = await open(expected.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const stat = await handle.stat({ bigint: true })
+    identityMatches(expected, stat, links)
+    if (stat.size !== before.size) managedUnavailable()
+    const size = Number(stat.size), hash = createHash('sha256')
+    const output = retain ? new Uint8Array(size) : new Uint8Array(0)
+    const scratch = new Uint8Array(Math.min(65536, Math.max(size, 1)))
+    let offset = 0
+    while (offset < size) {
+      const { bytesRead } = await handle.read(scratch, 0, Math.min(scratch.length, size - offset), offset)
+      if (bytesRead <= 0) managedUnavailable()
+      hash.update(scratch.subarray(0, bytesRead))
+      if (retain) output.set(scratch.subarray(0, bytesRead), offset)
+      offset += bytesRead
+    }
+    const { bytesRead: extra } = await handle.read(scratch, 0, 1, size)
+    if (extra !== 0) managedUnavailable()
+    const afterFd = await handle.stat({ bigint: true })
+    identityMatches(expected, afterFd, links)
+    identityMatches(expected, await lstat(expected.path, { bigint: true }), links)
+    if (afterFd.size !== BigInt(size)) managedUnavailable()
+    return { bytes: output, size, hash: hash.digest('hex') }
+  }
+  finally { await handle.close() }
+}
+
+async function checkDirectoryEntriesAsync(receipt: PreparedCompletedArtifactReceipt, pending: boolean, complete: boolean): Promise<void> {
+  const directories = [receipt.root, ...receipt.directories]
+  const expected = new Map(directories.map(item => [item.path, [] as string[]]))
+  for (const directory of receipt.directories) expected.get(dirname(directory.path))!.push(basename(directory.path))
+  for (const file of receipt.files) expected.get(dirname(file.path))!.push(basename(file.path))
+  if (pending) expected.get(receipt.directory)!.push('manifest.pending.json')
+  if (complete) expected.get(receipt.directory)!.push('manifest.json')
+  for (const [path, names] of expected) {
+    const actual = (await readdir(path)).sort(), wanted = names.sort()
+    if (actual.length !== wanted.length || actual.some((name, i) => name !== wanted[i])) managedUnavailable()
+  }
+}
+
+export async function inspectManagedArtifactAsync(receipt: PreparedCompletedArtifactReceipt | null, target: string, files: readonly FilePlan[]): Promise<ArtifactInspection> {
+  try {
+    if (!receipt) return { state: await missingAsync(target) ? 'interrupted' : 'blocked', observed: [] }
+    if (receipt.directory !== target) managedUnavailable()
+    const byPath = ledger(receipt, files)
+    const pending = !await missingAsync(receipt.pendingManifest.path), complete = !await missingAsync(receipt.completedManifest)
+    if (!pending && !complete) managedUnavailable()
+    await checkDirectoryEntriesAsync(receipt, pending, complete)
+    let full = complete
+    const observed: FileObservation[] = []
+    for (const file of files) {
+      const original = file.role === 'manifest' ? receipt.pendingManifest : byPath.get(join(receipt.directory, file.relative_path))!
+      const item = file.role === 'manifest' && complete ? { ...original, path: receipt.completedManifest } : original
+      const links = file.role === 'manifest' && pending && complete ? '2' : '1'
+      const actual = await readObservedAsync(item, file.planned_bytes, links)
+      if (file.role === 'manifest' && pending && complete) identityMatches(original, await lstat(original.path, { bigint: true }), '2')
+      if (actual.size !== file.planned_bytes || actual.hash !== file.sha256) full = false
+      observed.push({ id: file.id, bytes: actual.size, sha256: actual.hash })
+    }
+    return { state: full ? 'complete' : 'interrupted', observed }
+  }
+  catch { return { state: 'blocked', observed: [] } }
+}
+
+export async function readManagedBytesAsync(receipt: PreparedCompletedArtifactReceipt, files: readonly FilePlan[], selected: FilePlan, retain = true): Promise<{ bytes: Uint8Array, size: number }> {
+  const byPath = ledger(receipt, files)
+  const pending = !await missingAsync(receipt.pendingManifest.path), complete = !await missingAsync(receipt.completedManifest)
+  if (!complete) managedUnavailable()
+  await checkDirectoryEntriesAsync(receipt, pending, complete)
+  const original = selected.role === 'manifest' ? receipt.pendingManifest : byPath.get(join(receipt.directory, selected.relative_path))
+  if (!original) managedUnavailable()
+  const expected = selected.role === 'manifest' ? { ...original, path: receipt.completedManifest } : original
+  const links = selected.role === 'manifest' && pending ? '2' : '1'
+  if (selected.role === 'manifest' && pending) identityMatches(original, await lstat(original.path, { bigint: true }), '2')
+  const actual = await readObservedAsync(expected, selected.planned_bytes, links, retain)
   if (actual.size !== selected.planned_bytes || actual.hash !== selected.sha256) managedUnavailable()
   return { bytes: actual.bytes, size: actual.size }
 }

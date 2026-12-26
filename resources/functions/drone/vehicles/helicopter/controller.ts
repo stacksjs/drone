@@ -242,21 +242,24 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
       const inertia = m.inertiaKgM2
       const cyclicForward = holding ? 0 : clamp(-(inertia[1] * alpha[1]) / stiffness, m.cyclicRad)
       const cyclicRight = holding ? 0 : clamp(inertia[0] * alpha[0] / stiffness, m.cyclicRad)
-      // Tail: cancel the motor reaction, plus the yaw acceleration demand.
-      const motorTorque = throttle * m.maximumMotorTorqueNm
-      const tailThrust = (motorTorque - inertia[2] * alpha[2]) / m.tailArmM
+      // Governor first: compute current-tick throttle from main-rotor and estimated tail torque load
+      // so tail anti-torque feedforward avoids 1-tick lag on collective steps.
       const tailSpeed = Math.max(omega, 1) * m.tailGearRatio
       const bodySway = -s0 * vn + c0 * ve
-      const tailPitch = clamp(collectiveForThrust(tailThrust, tailSpeed, bodySway - wz * m.tailArmM, 0, m.tailRadiusM, m.tailSolidity), m.tailPitchRad)
-      // Governor: model torque feedforward at the commanded pitches, plus PI on measured rotor speed.
-      const load = bladeElementRotor(collective, Math.max(omega, 1), m.rotorRadiusM, m.rotorSolidity, bodyClimb, inPlane).torqueNm
-        + bladeElementRotor(tailPitch, tailSpeed, m.tailRadiusM, m.tailSolidity, 0, 0).torqueNm * m.tailGearRatio
+      const mainLoad = bladeElementRotor(collective, Math.max(omega, 1), m.rotorRadiusM, m.rotorSolidity, bodyClimb, inPlane).torqueNm
+      const estTailThrust = (throttle * m.maximumMotorTorqueNm - inertia[2] * alpha[2]) / m.tailArmM
+      const estTailPitch = clamp(collectiveForThrust(estTailThrust, tailSpeed, bodySway - wz * m.tailArmM, 0, m.tailRadiusM, m.tailSolidity), m.tailPitchRad)
+      const load = mainLoad + bladeElementRotor(estTailPitch, tailSpeed, m.tailRadiusM, m.tailSolidity, 0, 0).torqueNm * m.tailGearRatio
       const speedError = spoolTarget - omega
       const unclampedThrottle = load / m.maximumMotorTorqueNm + k.governorGain * speedError + governor
       if ((unclampedThrottle < 1 || speedError < 0) && (unclampedThrottle > 0 || speedError > 0)) {
         governor = clamp(governor + k.governorIntegral * speedError * dt, 0.3)
       }
       throttle = clamp(load / m.maximumMotorTorqueNm + k.governorGain * speedError + governor, 0, 1)
+      // Tail: cancel current-tick motor reaction torque, plus the yaw acceleration demand.
+      const motorTorque = throttle * m.maximumMotorTorqueNm
+      const tailThrust = (motorTorque - inertia[2] * alpha[2]) / m.tailArmM
+      const tailPitch = clamp(collectiveForThrust(tailThrust, tailSpeed, bodySway - wz * m.tailArmM, 0, m.tailRadiusM, m.tailSolidity), m.tailPitchRad)
       const reason = holding ? (airborne ? 'helicopter-landed-flat-pitch' : 'helicopter-rotor-spool') : c.mission.state === 'paused' ? 'helicopter-paused-hold' : 'helicopter-cyclic-track'
       return result(c, [collective, cyclicForward, cyclicRight, tailPitch, throttle], reason, false)
     }

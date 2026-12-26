@@ -26,7 +26,7 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
   const soaring = options.soaring ? { ...options.soaring } : null, centring = soaring ? createThermalCentring(soaring) : null
   let lastThrottle = 0, lastSpeed: number | null = null, speedRate = 0, lift = 0, pausedAtMs: number | null = null
   const clock = createVehicleControllerClock(60)
-  let lastSequence = -1, lastCaptured = -Infinity, signature = '', reference: string | null = null, fault = ''
+  let lastSequence = -1, lastCaptured = -Infinity, lastMeasurement: VehicleMeasurement | null = null, signature: string | null = null, reference: string | null = null, fault = ''
   let hasFlown = false, lastTask = '', landingContact = false
   let loiterCenter: number[] | null = null, landingHeading: number | null = null, approach: 'established' | { holdDownM: number, outbound: boolean } | null = null
   function output(c: VehicleControllerContext, a: number[], reason: string, inhibited = false): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'fixed-wing', atMs: c.nowMs, actuators: [...a], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
@@ -37,9 +37,14 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
     const v = m.values
     if (!v || typeof v !== 'object' || Array.isArray(v)) return false
     if (typeof v.differentialPressurePa !== 'number' || !Number.isFinite(v.differentialPressurePa) || v.differentialPressurePa < 0 || Math.abs(Math.sqrt(2 * v.differentialPressurePa / airModel.densityKgM3) - (v.airspeedMps as number)) > 0.02 || typeof v.airspeedMps !== 'number' || !Number.isFinite(v.airspeedMps) || v.airspeedMps < 0 || v.airspeedMps > 60 || typeof v.alphaRad !== 'number' || !Number.isFinite(v.alphaRad) || Math.abs(v.alphaRad) > Math.PI || typeof v.betaRad !== 'number' || !Number.isFinite(v.betaRad) || Math.abs(v.betaRad) > Math.PI || typeof v.onSurface !== 'boolean' || typeof v.stopped !== 'boolean' || !Array.isArray(v.rateRadS) || v.rateRadS.length !== 3 || !v.rateRadS.every(n => Number.isFinite(n) && Math.abs(n) < 40)) return false
-    const nextSignature = JSON.stringify(m)
-    if (m.sequence < lastSequence || m.capturedAtMs < lastCaptured || (m.sequence === lastSequence && nextSignature !== signature) || (m.sequence > lastSequence && m.capturedAtMs <= lastCaptured)) return false
-    lastSequence = m.sequence; lastCaptured = m.capturedAtMs; signature = nextSignature; reference = m.reference
+    if (m.sequence < lastSequence || m.capturedAtMs < lastCaptured || (m.sequence > lastSequence && m.capturedAtMs <= lastCaptured)) return false
+    if (m.sequence === lastSequence) {
+      signature ??= JSON.stringify(lastMeasurement)
+      if (JSON.stringify(m) !== signature) return false
+    }
+    else {
+      lastSequence = m.sequence; lastCaptured = m.capturedAtMs; lastMeasurement = structuredClone(m); signature = null; reference = m.reference
+    }
     return true
   }
   return {

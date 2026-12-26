@@ -48,6 +48,7 @@ export function createCorrectionReader() {
   return {
     counts: (): CorrectionCounts => ({ ...counts }),
     push(chunk: Uint8Array): CorrectionFrame[] {
+      if (!(chunk instanceof Uint8Array) || chunk.length > 65_536) throw new RangeError('RTCM correction chunk exceeds 65536 bytes')
       const data = new Uint8Array(held.length + chunk.length), frames: CorrectionFrame[] = []
       data.set(held); data.set(chunk, held.length)
       let at = 0

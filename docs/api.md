@@ -127,8 +127,8 @@ and frame 1. It never encodes arm, takeoff or mode-change commands.
 workspace, backed by `runX500Doctor()` and `publicX500Readiness()`. Its JSON response schema is:
 
 - `kind`: `'x500-readiness-v1'`
-- `overall`: `'ready' | 'needs-attention' | 'blocked'`
-- `host`: platform, architecture, Bun runtime version and Raspberry Pi 5 model summary
+- `overall`: `'ready' | 'review' | 'action-required'`
+- `host`: `{ platform, arch, kernel, bunVersion, isPi5, boardModel }`
 - `counts`: `{ pass, warn, fail, skip }`
 - `checks`: array of `{ id, category, title, status, summary, fix? }`
 - `usb`: `{ supported, controllerCount, ambiguous, duplicateSerialZero, modemManagerActive, dialoutMember, uniqueLabel, uniqueDriver, uniqueReadable }`

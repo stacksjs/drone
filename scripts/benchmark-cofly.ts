@@ -85,10 +85,10 @@ try {
 }
 finally {
   clearTimeout(watchdog)
-  if (reader.exitCode === null) {
+  if (reader.exitCode === null && reader.signalCode === null) {
     reapProcessGroup(reader, 'SIGTERM')
     await Promise.race([reader.exited, Bun.sleep(1000)])
-    if (reader.exitCode === null) reapProcessGroup(reader, 'SIGKILL')
+    if (reader.exitCode === null && reader.signalCode === null) reapProcessGroup(reader, 'SIGKILL')
     await reader.exited
   }
 }

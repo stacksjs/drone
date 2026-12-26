@@ -136,14 +136,18 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
   const stdoutDone = (async () => {
     const reader = child.stdout.getReader(), decoder = new TextDecoder('utf-8', { fatal: true })
     activeReader = reader
-    let text = ''
+    let chunks: string[] = []
+    let bufferedChars = 0
     try {
       while (!closed) {
         const part = await reader.read(); if (part.done) break
         const chunk = decoder.decode(part.value, { stream: true })
-        text += chunk
-        if (text.length > limits.packetCharacters) throw new PayloadCaptureError('invalid', 'Camera packet exceeded budget')
+        bufferedChars += chunk.length
+        if (bufferedChars > limits.packetCharacters) throw new PayloadCaptureError('invalid', 'Camera packet exceeded budget')
+        chunks.push(chunk)
         if (!chunk.includes('\n')) continue
+        let text = chunks.length === 1 ? chunks[0]! : chunks.join('')
+        chunks = []
         let index
         while ((index = text.indexOf('\n')) >= 0) {
           const line = text.slice(0, index); text = text.slice(index + 1)
@@ -153,10 +157,13 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
           catch { throw new PayloadCaptureError('invalid', 'Malformed JSON camera packet') }
           packet(parsed)
         }
+        bufferedChars = text.length
+        if (text.length > 0) chunks.push(text)
       }
       if (!closed) {
-        text += decoder.decode()
-        if (text.length > 0) throw new PayloadCaptureError('invalid', 'Truncated camera process packet')
+        const tail = decoder.decode()
+        if (tail.length > 0) chunks.push(tail)
+        if (chunks.length > 0) throw new PayloadCaptureError('invalid', 'Truncated camera process packet')
         fail(new PayloadCaptureError('device', 'Camera process stream ended'))
       }
     }

@@ -1,6 +1,7 @@
 import type { SurfaceMetadata, SurfaceGeometry } from './types'
-import { utf8ByteLengthWithin } from '../shared/browser-files'
+import { parseStrictJson, utf8ByteLengthWithin } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
+import { expectPlainRecord } from '../shared/plain-data'
 import { captureSurfaceBytes, SurfaceByteRejection } from './bytes'
 import { validateKnownSurface, validateSurfaceMetadata, volumeLimits } from './validation'
 
@@ -23,21 +24,15 @@ function reject(kind: Rejection['kind'] = 'input'): never { throw new Rejection(
 const finite = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 const integer = (value: unknown, min: number, max: number): value is number => Number.isSafeInteger(value) && finite(value, min, max)
 function closed(input: unknown, keys: readonly string[]): Record<string, unknown> {
-  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.getPrototypeOf(input) !== Object.prototype) return reject()
-  const own = Reflect.ownKeys(input), descriptors = Object.getOwnPropertyDescriptors(input)
-  if (own.length !== keys.length || own.some(key => typeof key !== 'string' || !keys.includes(key))) return reject()
-  const result: Record<string, unknown> = {}
-  for (const key of keys) {
-    const descriptor = descriptors[key]
-    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) return reject()
-    result[key] = descriptor.value
-  }
-  return result
+  return expectPlainRecord(input, keys, () => reject())
 }
 function declaration(text: string): LasGridDeclaration {
   if (typeof text !== 'string') return reject()
   if (!utf8ByteLengthWithin(text, 32768)) return reject('budget')
-  const d = closed(JSON.parse(text), ['version', 'profile', 'verticalReference', 'metadata', 'selection', 'grid'])
+  let parsed: unknown
+  try { parsed = parseStrictJson(text) }
+  catch { return reject() }
+  const d = closed(parsed, ['version', 'profile', 'verticalReference', 'metadata', 'selection', 'grid'])
   if (d.version !== 1 || d.profile !== 'las12-utm-mean-grid-v1' || d.verticalReference !== 'declared-sidecar') return reject()
   let metadata: SurfaceMetadata
   try { metadata = validateSurfaceMetadata(d.metadata) }

@@ -1,8 +1,8 @@
 import { visitArchiveLimits } from './visit-limits'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { link, lstat, mkdir, open, statfs, unlink } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { link, lstat, mkdir, open, realpath, statfs, unlink } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import { Buffer } from 'node:buffer'
 import { parseJsonText } from '@stacksjs/router/json'
 
@@ -171,10 +171,14 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
       const parentDir = dirname(photo.source)
       const parentStat = await lstat(parentDir)
       if (!parentStat.isDirectory() || parentStat.isSymbolicLink()) throw new Error('Archive photo parent must be a directory')
-      const parentHandle = await open(parentDir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0))
-      await parentHandle.close()
+      const canonicalParent = await realpath(parentDir)
+      const expectedSource = join(canonicalParent, basename(photo.source))
       const input = await open(photo.source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
       try {
+        const afterParentStat = await lstat(parentDir)
+        if (!afterParentStat.isDirectory() || afterParentStat.isSymbolicLink() || afterParentStat.dev !== parentStat.dev || afterParentStat.ino !== parentStat.ino)
+          throw new Error('Archive photo parent changed')
+        if (await realpath(photo.source) !== expectedSource) throw new Error('Archive photo path traversed a symbolic link')
         const stat = await input.stat()
         if (!stat.isFile() || stat.size !== photo.bytes) throw new Error('Archive photo size changed')
         const output = await open(join(target, photo.path), 'wx', 0o600)

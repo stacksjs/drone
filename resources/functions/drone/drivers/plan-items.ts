@@ -46,7 +46,7 @@ export function fenceRegions(items: readonly PlanItem[]): GeofenceRegion[] {
   for (let at = 0; at < items.length;) {
     const first = items[at]!, rule = first.command % 2 === 1 ? 'stay-inside' : 'stay-outside'
     if (first.command === 5003 || first.command === 5004) {
-      if (!(first.value > 0)) throw new Error('Fence circle without a radius')
+      if (!(first.value > 0 && first.value <= 100000)) throw new Error('Fence circle radius must be above 0 and at most 100 km')
       regions.push({ kind: 'circle', rule, center: position(first), radiusM: first.value }); at++
       continue
     }

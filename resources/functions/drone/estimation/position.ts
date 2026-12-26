@@ -1,7 +1,7 @@
 /** Three independent [position, velocity] constant-velocity Kalman blocks. Not an INS/EKF. */
 export interface AxisState { p: number, v: number, pp: number, pv: number, vv: number }
 function validAxisState(s: AxisState): boolean {
-  return !!s && [s.p, s.v, s.pp, s.pv, s.vv].every(Number.isFinite) && s.pp >= 0 && s.vv >= 0
+  return !!s && [s.p, s.v, s.pp, s.pv, s.vv].every(Number.isFinite) && s.pp >= 0 && s.vv >= 0 && s.pv * s.pv <= s.pp * s.vv + 1e-12
 }
 export function predictAxis(s: AxisState, dt: number, acceleration?: number, accelerationVariance = 4): AxisState {
   if (!validAxisState(s) || !Number.isFinite(dt) || dt < 0 || !Number.isFinite(accelerationVariance) || accelerationVariance < 0 || (acceleration !== undefined && !Number.isFinite(acceleration))) {

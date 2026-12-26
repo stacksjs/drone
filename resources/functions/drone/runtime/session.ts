@@ -54,6 +54,9 @@ export function createRuntimeSession(options: { nonce?: () => bigint } = {}) {
         || (baseline && (status.bootId !== baseline.bootId || status.sequence <= baseline.sequence || status.sampleTimeUs < baseline.sampleTimeUs || status.ticks < baseline.ticks
           || (status.sampleTimeUs > baseline.sampleTimeUs) !== (status.ticks > baseline.ticks))))
         return lose('Runtime identity, capabilities, sequence or health rejected')
+      if (phase === 'handshaking' && (status.leaseUs !== 0 || (status.flags & runtimeFlags.leased) !== 0)) {
+        return lose('Runtime handshake returned an active lease')
+      }
       if (stopping) {
         if (status.leaseUs !== 0 || (status.flags & runtimeFlags.leased) !== 0) return lose('Runtime stop did not revoke active lease')
         awaitingStopFrom = undefined

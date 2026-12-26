@@ -24,8 +24,8 @@ export function createController(adapter: FlightAdapter, behavior: Behavior, opt
     },
     setTarget(next: Target) {
       if (closed || next.id !== targetId || !Number.isFinite(next.receivedAtMs)) return
-      const poisonedFuture = target !== undefined && Number.isFinite(lastNow) && target.receivedAtMs > lastNow && next.receivedAtMs <= lastNow && next.receivedAtMs > lastValidTargetMs
-      if ((!target && next.receivedAtMs > lastValidTargetMs) || poisonedFuture || (target !== undefined && next.receivedAtMs > target.receivedAtMs)) {
+      const floor = Math.max(lastValidTargetMs, target?.receivedAtMs ?? -Infinity)
+      if (next.receivedAtMs > floor) {
         target = structuredClone(next)
       }
     },

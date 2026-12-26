@@ -17,6 +17,7 @@ import { createSimulatedOutputWatchdog } from '../authority/watchdog'
 import { createRigidBody } from '../controls/physics'
 import { createPhysicsSensorFeed } from '../controls/sensors'
 import { createEstimator } from '../estimation/estimator'
+import { vehicleReference } from '../vehicles/measurements'
 import { createSimulatedMultirotorController } from '../controls/controller'
 import { createMissionEngine, observeMission, missionLimits } from '../missions/engine'
 import { exampleMission, validateMission } from '../missions/plan'
@@ -136,7 +137,7 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
     const obstacles = scenario === 'replan' && nowMs >= 5000 ? replanObstacles : baseObstacles
     for (const obstacle of obstacles) minTruthClearanceM = Math.min(minTruthClearanceM, Math.hypot(truth.positionM[0] - obstacle.northM, truth.positionM[1] - obstacle.eastM) - obstacle.radiusM - 0.3)
     if (estimate.localPosition && estimate.attitude && estimate.health.tilt && estimate.health.localPosition && !(scenario === 'range-loss' && nowMs >= 6000)) {
-      const pose: NavigationPose = { reference: `${estimate.bootId}:${Object.values(estimate.resets).join(',')}`, atMs: nowMs, positionM: [...estimate.localPosition.positionM] as [number, number, number], quaternionWxyz: [...estimate.attitude.quaternionWxyz], positionSigmaM: 0.02 }
+      const pose: NavigationPose = { reference: vehicleReference(estimate), atMs: nowMs, positionM: [...estimate.localPosition.positionM] as [number, number, number], quaternionWxyz: [...estimate.attitude.quaternionWxyz], positionSigmaM: 0.02 }
       rangeFeed.capture(nowMs, truth, pose, { obstacles, groundNorthSlope: -0.03, landingM: [0.1, 0.06, -0.003] }, scenario === 'landing-loss' && mission.taskId === 'land')
     }
     const packet = rangeFeed.advanceTo(nowMs)
@@ -422,7 +423,7 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
     else if (nowMs + 20 + worstCaseMs + (contactProfile ? contactModel.windowMs : 0) + 2000 > horizonMs) item.reason = 'insufficient-session-time'
     else {
       if (contactProfile && !contactFeed) {
-        contactContext = { vehicleId: 'navigation-vehicle', sessionId: String(supervisor.snapshot().sessionId), bootId: String(estimate.bootId), reference: `${estimate.bootId}:${Object.values(estimate.resets).join(',')}`, origin: JSON.stringify(estimate.localPosition!.origin) }
+        contactContext = { vehicleId: 'navigation-vehicle', sessionId: String(supervisor.snapshot().sessionId), bootId: String(estimate.bootId), reference: vehicleReference(estimate), origin: JSON.stringify(estimate.localPosition!.origin) }
         contactFeed = createContactFeed(contactProfile, contactContext)
       }
       item.binding = qualification.binding

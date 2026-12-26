@@ -174,10 +174,11 @@ async function loadFiles(event: Event) {
       ? await openTeamGroundWalk(files)
       : { walk: await openGroundWalk(files), teams: [] }
     if (token === generation) {
-      if (!sources.length) plot.set(fieldPlot(result.sites))
+      const nextPlot = sources.length ? null : fieldPlot(result.sites)
+      show(result)
+      if (nextPlot !== null) plot.set(nextPlot)
       drawRoster.set(result.sites.map(s => ({ sample: s.sample })))
       teams.set(sources)
-      show(result)
     }
   }
   catch (error) {
@@ -246,7 +247,7 @@ onDestroy(() => { generation++; release() })
         </div>
       </form>
       <p :if="query().trim()" class="mt-2 text-amber-200 text-sm">Find the sample or clear the search before recording.</p>
-      <button type="button" id="ground-overview" :aria-expanded="showMap()" aria-controls="ground-map-panel" @click="showMap.set(!showMap())" class="mt-3 px-4 py-3 border border-neutral-600 rounded">{{ showMap() ? 'Hide sample map' : 'Show sample map' }}</button>
+      <button type="button" id="ground-overview" :aria-expanded="showMap()" :aria-controls="showMap() ? 'ground-map-panel' : undefined" @click="showMap.set(!showMap())" class="mt-3 px-4 py-3 border border-neutral-600 rounded">{{ showMap() ? 'Hide sample map' : 'Show sample map' }}</button>
       <figure :if="showMap()" id="ground-map-panel" class="mt-3 max-w-sm">
         <p class="flex justify-between text-emerald-200 text-sm"><span>Sample locations</span><span>North ↑</span></p>
         <svg data-ground-map viewBox="0 0 320 320" role="img" aria-label="North-up sample locations. Use Find by ID to select a sample." @click="pick($event)" class="block mt-2 w-full bg-neutral-900 rounded cursor-pointer">

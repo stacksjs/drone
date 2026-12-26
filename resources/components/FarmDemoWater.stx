@@ -62,7 +62,7 @@ onDestroy(() => { waterTimer.pause(); unsubscribe() })
     <div class="mt-5 p-5 text-white bg-emerald-950 rounded-xl">
       <div class="flex gap-3 items-center">
         <button id="water-play" type="button" @click="playWater()" class="px-4 py-3 min-h-11 font-semibold text-emerald-950 bg-lime-300 rounded-lg">{{ runningWater() ? 'Pause' : waterStep() === lastWaterStep ? 'Replay' : 'Play' }}</button>
-        <input id="water-seek" aria-label="Time since simulated stop requests" type="range" min="0" :max="lastWaterStep" :value="waterStep()" @input="seekWater($event)" class="min-w-0 w-full">
+        <input id="water-seek" aria-label="Time since simulated stop requests" type="range" min="0" :max="lastWaterStep" :value="waterStep()" @input="seekWater($event)" class="min-h-11 min-w-0 w-full cursor-pointer">
       </div>
       <p :aria-live="runningWater() ? 'off' : 'polite'" class="mt-3 text-emerald-100 text-sm">2× playback · Step {{ waterStep() }} / {{ lastWaterStep }} · Additional water after each stop request · Scale 0 to 50 mL</p>
       <button id="water-strip" type="button" @click="inspectStrip()" class="inline-flex items-center mt-2 py-2 min-h-11 font-semibold underline">Jump to first modeled water inside the protected strip</button>

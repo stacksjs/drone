@@ -16,9 +16,35 @@ export function validateMetadata(bytes: Buffer) {
   if (typeof expires !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(expires) || !Number.isFinite(Date.parse(expires)) || new Date(expires).toISOString().replace('.000Z', 'Z') !== expires) throw new Error('TUF metadata requires a valid UTC expiration date')
   const keys = signed._type === 'root' ? object(signed.keys) : signed._type === 'targets' && signed.delegations !== undefined ? object(object(signed.delegations).keys) : undefined
   // The SDK verifies signatures by key ID but does not recompute the ID. Reject arbitrary
-  // identifier aliases by binding each declared ID to the canonical key object.
+  // identifier aliases by binding each declared ID to the canonical key object and ensuring
+  // distinct underlying cryptographic keys across encodings (e.g. hex vs PEM).
+  const keyIdentities = new Map<string, string>()
+  const seenIdentities = new Set<string>()
   for (const [id, key] of Object.entries(keys ?? {})) {
     if (id !== sha256(Buffer.from(canonicalize(object(key))))) throw new Error('TUF key identifier does not match canonical key data')
+    const identity = publicKeyIdentity(key)
+    if (seenIdentities.has(identity)) throw new Error('TUF metadata declares duplicate cryptographic public key under distinct keyids')
+    seenIdentities.add(identity)
+    keyIdentities.set(id, identity)
+  }
+  const roleEntries: unknown[] = signed._type === 'root'
+    ? Object.values(object(signed.roles))
+    : signed._type === 'targets' && signed.delegations !== undefined && Array.isArray(object(signed.delegations).roles)
+      ? object(signed.delegations).roles as unknown[]
+      : []
+  for (const entry of roleEntries) {
+    const role = object(entry)
+    if (!Array.isArray(role.keyids)) continue
+    const roleIdentities = new Map<string, string>()
+    for (const rawId of role.keyids) {
+      if (typeof rawId !== 'string') throw new Error('TUF role keyids must be strings')
+      const identity = keyIdentities.get(rawId)
+      if (identity) {
+        const previousId = roleIdentities.get(identity)
+        if (previousId && previousId !== rawId) throw new Error('TUF role reuses the same cryptographic key across keyids')
+        roleIdentities.set(identity, rawId)
+      }
+    }
   }
 }
 

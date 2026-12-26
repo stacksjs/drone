@@ -77,6 +77,8 @@ struct Bmp280 {
         if (!ready) {
             uint8_t status = 0;
             if (!bus.read(0xf3, &status, 1)) { pending = false; return -1; }
+            // Bits 7..4 and 2..1 of BMP280 status (0xF3) are reserved 0; non-zero signals a corrupted/floating bus read.
+            if ((status & 0xf6u) != 0) { pending = false; return -1; }
             if (status & 9) { if (now - triggered_us > 20000) { pending = false; return -1; } return 0; }
             ready = true;
             return 0;
@@ -99,6 +101,7 @@ struct UbxNavPvt {
     uint32_t last_tow = 0;
     bool seen = false;
     bool resynced = false;
+    bool tow_validated = false;
     bool feed(uint8_t byte, uint64_t now, SensorFrame& frame);
 };
 static_assert(sizeof(SensorFrame) <= 128, "Sensor record budget exceeded");
