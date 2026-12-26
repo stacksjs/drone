@@ -1,6 +1,7 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { createOpenFarmingClient, createSetupCode, droneKey, payloads } from '../../resources/functions/drone/openfarming/client'
+import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'openfarming:connect <keyFile>',
@@ -15,20 +16,23 @@ export default defineCommand({
   },
   async handle(options, keyFile) {
     try {
-      if (!/^[\w.-]{1,64}$/.test(options.serial ?? '')) throw new Error('Name the drone with --serial')
-      const model = options.model?.trim()
+      const serial = requireStringOption(options.serial, 'Name the drone with --serial')
+      if (!/^[\w.-]{1,64}$/.test(serial)) throw new Error('Name the drone with --serial')
+      const model = requireStringOption(options.model, 'Say what kind of drone it is with --model').trim()
       if (!model || model.length > 80) throw new Error('Say what kind of drone it is with --model')
-      const payload = payloads.find(name => name === (options.payload ?? 'rgb'))
+      const rawPayload = optionalStringOption(options.payload, `Select a payload: ${payloads.join(', ')}`) ?? 'rgb'
+      const payload = payloads.find(name => name === rawPayload)
       if (!payload) throw new Error(`Select a payload: ${payloads.join(', ')}`)
-      const rawBattery = options.battery
+      const rawBattery = optionalStringOption(options.battery, 'Give the charge of the battery with --battery, from 0 to 100')
       const batteryPercent = typeof rawBattery === 'string' && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(rawBattery.trim())
         ? Number(rawBattery.trim())
         : Number.NaN
       if (!(batteryPercent >= 0 && batteryPercent <= 100)) throw new Error('Give the charge of the battery with --battery, from 0 to 100')
-      const client = createOpenFarmingClient({ url: options.url ?? 'https://openfarm.ing', key: droneKey(keyFile) })
-      const setupCode = options.code ?? createSetupCode()
+      const url = optionalStringOption(options.url, 'Supply a single --url value') ?? 'https://openfarm.ing'
+      const client = createOpenFarmingClient({ url, key: droneKey(keyFile) })
+      const setupCode = optionalStringOption(options.code, 'Supply a single --code value') ?? createSetupCode()
       // In maintenance it is never handed a flight. This application records flights and flies none.
-      const answer = await client.checkIn({ setupCode, serial: options.serial!, model, payload, batteryPercent, state: 'maintenance' })
+      const answer = await client.checkIn({ setupCode, serial, model, payload, batteryPercent, state: 'maintenance' })
       if (answer.status !== 200) throw new Error(answer.message ?? `Open Farming answered ${answer.status}`)
       const connected = answer.body?.status === 'connected'
       await printAsync(connected ? 'Connected' : `Enter the setup code ${setupCode} under Drone in the dashboard, then run this again with --code ${setupCode}`)

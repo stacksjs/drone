@@ -1,12 +1,17 @@
 import { execFileSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { verifyVisitFolder, writeVisitKit } from '../../resources/functions/drone/agriculture/visit-kit'
 import { exportObserverPage, participantEntries } from '../../resources/functions/drone/agriculture/workspace-build'
+import { requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 function sourceRevision() {
   const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', timeout: 15000 }).trim()
-  if (git('status', '--porcelain', '--untracked-files=all', '--', 'app', 'resources', 'scripts', 'public',
+  const top = git('rev-parse', '--show-toplevel')
+  if (realpathSync(top) !== realpathSync(process.cwd()))
+    throw new Error('Run farming:visit-kit from the repository root.')
+  if (git('status', '--porcelain', '--untracked-files=all', '--', 'app', 'bin', 'resources', 'scripts', 'public',
     'config', 'package.json', 'bun.lock', 'tsconfig.json', 'bunfig.toml', '*.config.ts'))
     throw new Error('Commit pending changes to the visit build inputs first.')
   return git('rev-parse', 'HEAD')
@@ -19,7 +24,8 @@ export default defineCommand({
   async handle(options, directory) {
     try {
       if (options.verify !== undefined) {
-        await printAsync(JSON.stringify(await verifyVisitFolder(directory, options.verify)))
+        const digest = requireStringOption(options.verify, 'Supply a single --verify digest')
+        await printAsync(JSON.stringify(await verifyVisitFolder(directory, digest)))
         return
       }
       const revision = sourceRevision()

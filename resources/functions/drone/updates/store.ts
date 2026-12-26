@@ -8,7 +8,7 @@ import { acquireRuntimeTime } from './time'
 import type { RuntimeTimeExchange } from './time'
 import {
   acknowledgedUnresolved, candidateIntegrity, candidateRows, candidatesSummary,
-  carriedGenerations, checkedMetadataBytes, closeStore, copyProtectedTree, hostRows,
+  carriedGenerations, checkedMetadataBytes, closedBy, closeStore, copyProtectedTree, hostRows,
   hostTranscript, initializeStore, ownedDescription, slotsSummary, state, summary,
   upgradeFormat, withOpenStore, withStore,
 } from './store-db'
@@ -76,7 +76,13 @@ export async function replaceRuntimeTrustStore(options: ReplaceOptions): Promise
     }
     const current = state(db, binding)
     const created = await initializeStore({ ...options.replacement, output }, next, { timeAuthority: options.timeAuthority ?? binding.timeAuthority, predecessor: { storeId: binding.storeId, storeSha256: options.storeSha256, enrollmentSha256: binding.enrollmentSha256, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, unresolvedAttemptId } })
-    await closeStore(db, created, options.onProgress)
+    try { await closeStore(db, created, options.onProgress) }
+    catch (error) {
+      if (closedBy(db)?.storeSha256 !== created.storeSha256) {
+        try { rmSync(output, { recursive: true, force: true }) } catch {}
+      }
+      throw error
+    }
     return created
   })
 }
@@ -190,7 +196,13 @@ export async function moveRuntimeTrustStore(options: MoveOptions): Promise<Reado
       try { rmSync(output, { recursive: true, force: true }) } catch {}
       throw error
     }
-    await closeStore(db, created, options.onProgress)
+    try { await closeStore(db, created, options.onProgress) }
+    catch (error) {
+      if (closedBy(db)?.storeSha256 !== created.storeSha256) {
+        try { rmSync(output, { recursive: true, force: true }) } catch {}
+      }
+      throw error
+    }
     return created
   })
 }

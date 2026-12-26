@@ -128,10 +128,30 @@ export function state(db: Database, binding: Binding) {
   if (rows.length !== 1 || rows[0]!.store_id !== binding.storeId || rows[0]!.enrollment_sha256 !== binding.enrollmentSha256) throw new Error('Invalid update-store identity')
   return rows[0]!
 }
+export function reachableRoles(rows: MetadataRow[]): Set<string> {
+  const byRole = new Map(rows.map(row => [row.role, row]))
+  const active = new Set(['root', 'timestamp', 'snapshot', 'targets'])
+  const queue = ['targets']
+  while (queue.length) {
+    const role = queue.shift()!
+    const row = byRole.get(role)
+    if (!row) continue
+    const signed = object(object(strictJson(checkedMetadataBytes(row))).signed)
+    const delegations = signed.delegations ? object(signed.delegations) : null
+    const roles = delegations && Array.isArray(delegations.roles) ? delegations.roles : []
+    for (const item of roles) {
+      const name = object(item).name
+      if (typeof name === 'string' && !active.has(name)) { active.add(name); queue.push(name) }
+    }
+  }
+  return active
+}
 export function activeMetadata(db: Database, generation: number) {
   const root = db.query<MetadataRow, [number]>("SELECT * FROM metadata WHERE role = 'root' AND generation <= ? ORDER BY generation DESC LIMIT 1").get(generation)
   if (!root) throw new Error('Missing protected root')
-  return db.query<MetadataRow, [number, number]>("SELECT * FROM metadata WHERE generation IN (SELECT max(generation) FROM metadata WHERE generation <= ? AND (role = 'root' OR epoch = ?) GROUP BY role) ORDER BY role").all(generation, root.epoch)
+  const rows = db.query<MetadataRow, [number, number]>("SELECT * FROM metadata WHERE generation IN (SELECT max(generation) FROM metadata WHERE generation <= ? AND (role = 'root' OR epoch = ?) GROUP BY role) ORDER BY role").all(generation, root.epoch)
+  const reachable = reachableRoles(rows)
+  return rows.filter(row => reachable.has(row.role))
 }
 export function checkedMetadataBytes(row: MetadataRow) {
   const bytes = Buffer.from(row.bytes)

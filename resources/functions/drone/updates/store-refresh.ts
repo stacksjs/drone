@@ -14,9 +14,10 @@ import type { RuntimeFirmwareStage } from './staging'
 import { acquireRuntimeTime } from './time'
 import type { RuntimeTimeExchange } from './time'
 import {
-  activeAttempts, activeMetadata, checkedMetadataBytes, checkCurrentSchema, state, summary,
+  activeAttempts, activeMetadata, checkedMetadataBytes, checkCurrentSchema, reachableRoles, state, summary,
   upgradeFormat, withOpenStore,
 } from './store-db'
+export { reachableRoles }
 import { maximumAttempts, maximumGeneration } from './store-types'
 import type {
   Binding, InputRow, MetadataRow, PreparedRuntimeFirmware, ProgressObserver, RefreshOptions,
@@ -66,24 +67,6 @@ function invalidateActiveCache(cache: string) {
     try { unlinkSync(join(cache, name)) }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
   }
-}
-export function reachableRoles(rows: MetadataRow[]): Set<string> {
-  const byRole = new Map(rows.map(row => [row.role, row]))
-  const active = new Set(['root', 'timestamp', 'snapshot', 'targets'])
-  const queue = ['targets']
-  while (queue.length) {
-    const role = queue.shift()!
-    const row = byRole.get(role)
-    if (!row) continue
-    const signed = object(object(parseJsonText(checkedMetadataBytes(row).toString('utf8'), { rejectDuplicateKeys: true })).signed)
-    const delegations = signed.delegations ? object(signed.delegations) : null
-    const roles = delegations && Array.isArray(delegations.roles) ? delegations.roles : []
-    for (const item of roles) {
-      const name = object(item).name
-      if (typeof name === 'string' && !active.has(name)) { active.add(name); queue.push(name) }
-    }
-  }
-  return active
 }
 function commitMetadata(db: Database, binding: Binding, attempt: string, ordinal: number, role: string, bytes: Buffer) {
   validateMetadata(bytes)

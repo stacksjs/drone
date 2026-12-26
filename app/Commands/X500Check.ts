@@ -5,6 +5,7 @@ import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { formatX500BenchCheck, installedMassTemplateCsv, runX500BenchCheck } from '../../resources/functions/drone/x500/bench-check'
 import type { X500ControllerModel } from '../../resources/functions/drone/x500/px4-profile'
 import { formatX500ParamsReference, generatePx4FixParams } from '../../resources/functions/drone/x500/px4-profile'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'x500:check [target]',
@@ -20,8 +21,9 @@ export default defineCommand({
   },
   async handle(options, target) {
     try {
-      if (options.initMassSheet) {
-        const dest = resolve(options.initMassSheet)
+      const initMassSheet = optionalStringOption(options.initMassSheet, 'Supply a single --init-mass-sheet file path')
+      if (initMassSheet) {
+        const dest = resolve(initMassSheet)
         try {
           await writePrivateFile(dest, installedMassTemplateCsv, { exclusive: true, syncDir: true })
         }
@@ -35,7 +37,7 @@ export default defineCommand({
         return
       }
       if (options.paramsReference) {
-        const controller = options.controller as X500ControllerModel
+        const controller = (optionalStringOption(options.controller, 'Select --controller pixhawk-6c or pixhawk-6x') ?? 'pixhawk-6c') as X500ControllerModel
         if (controller !== 'pixhawk-6c' && controller !== 'pixhawk-6x') {
           throw new TypeError('Select --controller pixhawk-6c or pixhawk-6x')
         }
@@ -45,7 +47,7 @@ export default defineCommand({
       if (!target) {
         throw new TypeError('Supply a QGroundControl .params file, a bench export folder, --params-reference, or --init-mass-sheet')
       }
-      const sku = String(options.compassSku ?? '12040')
+      const sku = optionalStringOption(options.compassSku, 'Select --compass-sku 12040 or 12093') ?? '12040'
       if (sku !== '12040' && sku !== '12093') throw new TypeError('Select --compass-sku 12040 or 12093')
 
       const report = await runX500BenchCheck(target, {
