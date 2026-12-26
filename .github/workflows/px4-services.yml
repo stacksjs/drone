@@ -7,6 +7,9 @@ on:
     paths:
       - .github/workflows/px4-services.yml
       - .github/workflows/px4-constraints.txt
+      - .github/actions/setup-drone/action.yml
+      - package.json
+      - bun.lock
       - scripts/qualify-px4.ts
       - scripts/driver-recovery-checks.ts
       - scripts/driver-service-checks.ts
@@ -15,6 +18,9 @@ on:
       - scripts/reap-process.ts
       - scripts/lib/**
       - resources/functions/drone/drivers/**
+      - resources/functions/drone/shared/**
+      - resources/functions/drone/missions/**
+      - resources/functions/drone/internal/**
       - resources/functions/drone/mavlink.ts
       - resources/functions/drone/udp.ts
       - resources/functions/drone/types.ts

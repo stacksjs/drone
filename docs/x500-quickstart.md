@@ -17,7 +17,7 @@ What this does automatically:
 1. Installs `imx500-all`, `python3-picamera2`, `python3-opencv`, `usbutils` and `git`.
 2. Adds your user to `dialout` (Pixhawk USB serial) and `video` (`vcgencmd` power/thermal checks and camera).
 3. Installs `/etc/udev/rules.d/99-drone-pixhawk.rules` so Linux `ModemManager` never probes or locks your Pixhawk `/dev/ttyACM*` port.
-4. Installs Bun >= 1.4.4 (if missing) and runs `bun install --frozen-lockfile`.
+4. Installs Bun 1.4.4 (pinned in `package.json`, if missing) and runs `bun install --frozen-lockfile`.
 5. Creates `.env` with `0600` permissions, generates `APP_KEY` and a 64-character `DRONE_CAMERA_TOKEN`, and runs the hardware readiness doctor.
 
 Reboot once after the first install so IMX500 firmware and your new `dialout`/`video` groups take effect:
