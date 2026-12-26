@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import type { createArduPilotDriver, MissionItem } from '../resources/functions/drone/drivers'
+import { normalizeMissionItem } from '../resources/functions/drone/drivers/mission-items'
 import { defaultLimits } from '../resources/functions/drone/safety'
 import { at, flightProfiles } from './uploaded-mission-flight'
 
@@ -10,6 +11,11 @@ const circles = [
   { index: 4, center: [0, 14], radiusM: 5, turns: 1, direction: 'counterclockwise' },
 ] as const
 const landIndex = 5
+/** A stored place keeps seven decimals, about a centimetre. */
+const place = (north: number, east: number) => {
+  const { latitudeDeg, longitudeDeg } = at(north, east)
+  return { latitudeDeg: Math.round(latitudeDeg * 1e7) / 1e7, longitudeDeg: Math.round(longitudeDeg * 1e7) / 1e7 }
+}
 /** A circle counts from the first position this close to its edge, after the straight flight towards it. */
 const onEdgeM = 1
 
@@ -17,9 +23,9 @@ const onEdgeM = 1
 export async function flyTurns(adapter: Pick<Awaited<ReturnType<typeof createArduPilotDriver>>, 'protocol' | 'read'>) {
   const p = adapter.protocol, profile = flightProfiles.ardupilot, order: number[] = []
   const items: MissionItem[] = [
-    { command: 16, frame: 5, latitudeDeg: 1, longitudeDeg: 1, altitudeM: 10 }, { command: 22, frame: 6, ...at(0, 0), altitudeM }, { command: 178, speedMps },
-    ...circles.map(({ center, radiusM, turns, direction }) => ({ command: 18, frame: 6, ...at(center[0], center[1]), altitudeM, turns, radiusM, direction } as const)),
-    { command: 21, frame: 6, ...at(0, 0), altitudeM: 0 },
+    { command: 16, frame: 5, latitudeDeg: 1, longitudeDeg: 1, altitudeM: 10 }, { command: 22, frame: 6, ...place(0, 0), altitudeM }, { command: 178, speedMps },
+    ...circles.map(({ center, radiusM, turns, direction }) => ({ command: 18, frame: 6, ...place(center[0], center[1]), altitudeM, turns, radiusM, direction } as const)),
+    { command: 21, frame: 6, ...place(0, 0), altitudeM: 0 },
   ]
   const flown = circles.map(circle => ({ ...circle, sweptDeg: 0, farthestFromEdgeM: 0, fastestMps: 0, lastBearing: null as number | null }))
   let landed = false
@@ -56,7 +62,8 @@ export async function flyTurns(adapter: Pick<Awaited<ReturnType<typeof createArd
     }
   }
   assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
-  assert.deepEqual(await p.downloadMission(), items)
+  // ArduCopter keeps its own home in the first item. Everything after it must read back exactly.
+  assert.deepEqual((await p.downloadMission()).slice(1), items.slice(1).map(normalizeMissionItem))
   await p.setMessageRate(42, 5)
   await until(() => p.snapshot().missionProgress?.state === 'not-started', 3000, 'The transferred mission was not reported')
   assert.equal(observe().armed, false)
