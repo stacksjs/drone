@@ -202,7 +202,7 @@ function execute() { clear(); busy.set(true); computation.start() }
       </section>
       <details class="mt-8 pt-5 border-neutral-700 border-t"><summary class="py-2.5 min-h-11 text-sm focus-visible:outline-emerald-200 cursor-pointer">Warnings, uncertainty assumptions and evidence limits</summary><ul class="mt-4 space-y-3 text-neutral-400 text-sm"><li :for="warning in volumeReport()?.warnings ?? []" :key="warning" class="break-words text-amber-200">{{ warning }}</li><li :for="assumption in volumeReport()?.uncertainty.assumptions ?? []" :key="assumption" class="break-words">{{ assumption }}</li><li :for="limitation in volumeReport()?.limitations ?? []" :key="limitation" class="break-words">{{ limitation }}</li></ul></details>
       <p class="mt-6 text-neutral-400 text-xs">For known-surface import and auditable dataset export, use the native Stacks volume commands. Binary LiDAR, raw-point meshing and surveyed field validation remain separate work.</p>
-      <a href="https://github.com/stacksjs/drone/issues/19" class="inline-block mt-4 text-emerald-200 text-sm underline underline-offset-4">Volume processing scope and remaining evidence</a>
+      <a href="https://github.com/stacksjs/drone/issues/19" class="inline-flex items-center mt-4 py-2.5 min-h-11 text-emerald-200 text-sm underline underline-offset-4">Volume processing scope and remaining evidence</a>
     </div>
   </section>
 </template>

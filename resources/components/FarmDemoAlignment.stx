@@ -43,7 +43,7 @@ onDestroy(() => { unsubscribe() })
           <div class="flex flex-wrap gap-2 items-center justify-between py-3"><dt>Elevation</dt><dd id="elevation-error" class="font-semibold text-2xl">{{ alignment().vertical }}</dd></div>
         </dl>
         <p class="leading-relaxed">Suppose each error must stay within 10 cm. Can a horizontal result under 10 cm hide a larger miss?</p>
-        <button id="reveal-errors" type="button" :aria-expanded="expanded()" aria-controls="alignment-errors" @click="expanded.set(!expanded())" class="mt-4 px-4 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg">{{ expanded() ? 'Hide individual errors' : 'Reveal individual errors' }}</button>
+        <button id="reveal-errors" type="button" :aria-expanded="expanded()" :aria-controls="expanded() ? 'alignment-errors' : undefined" @click="expanded.set(!expanded())" class="mt-4 px-4 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg">{{ expanded() ? 'Hide individual errors' : 'Reveal individual errors' }}</button>
       </article>
       <article :if="expanded()" id="alignment-errors" class="p-5 text-white bg-emerald-950 rounded-xl" aria-live="polite">
         <h3 id="error-count" class="font-semibold text-xl">{{ alignment().misses }} errors over 10 cm</h3>

@@ -85,7 +85,7 @@ onDestroy(() => { flightTimer.pause(); unsubscribe() })
         </div>
         <div class="flex gap-4 items-center mt-4">
           <button id="play" type="button" @click="playFlight()" class="px-5 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg">{{ playing() ? 'Pause' : step() >= lastFlightStep() ? 'Replay' : 'Play' }}</button>
-          <input id="seek" aria-label="Recording progress" type="range" min="0" :max="lastFlightStep()" :value="step()" @input="seek($event)" class="w-full">
+          <input id="seek" aria-label="Recording progress" type="range" min="0" :max="lastFlightStep()" :value="step()" @input="seek($event)" class="min-h-11 w-full cursor-pointer">
         </div>
         <p :aria-live="playing() ? 'off' : 'polite'" class="mt-2 font-mono text-xs">Step {{ step() }} / {{ lastFlightStep() }} · 25 s playback · Time scaled to fit · North up</p>
       </section>

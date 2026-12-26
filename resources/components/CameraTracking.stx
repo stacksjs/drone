@@ -151,9 +151,9 @@ onDestroy(() => { pollTimer.pause(); revision++; abortActive(); hintAbort?.abort
         <div role="region" class="aspect-[4/3] overflow-hidden relative bg-[#1b1f1d] border border-neutral-700 rounded-lg" aria-label="Camera target selection">
           <img :if="current()?.image" :src="current()?.image" width="640" height="480" alt="Live Pi AI Camera preview" class="absolute inset-0 object-contain h-full w-full">
           <p :if="!current()?.image" class="absolute left-4 right-4 top-4 text-neutral-400 text-sm">{{ current()?.source === 'replay' ? 'REPLAY / schematic detections, no camera image' : 'Waiting for fresh camera inference and preview' }}</p>
-          <button :for="candidate in current()?.tracking.candidates || []" :key="candidate.id" type="button" tabindex="-1" aria-hidden="true" @click="select(candidate.id)" :disabled="busy()" :style="`left:${candidate.box.x * 100}%;top:${candidate.box.y * 100}%;width:${candidate.box.width * 100}%;height:${candidate.box.height * 100}%`" :class="`absolute overflow-hidden text-left bg-transparent border-2 ${isLocked(candidate.id) ? 'border-amber-300' : 'border-emerald-200'}`">
+          <div :for="candidate in current()?.tracking.candidates || []" :key="candidate.id" aria-hidden="true" @click="!busy() && select(candidate.id)" :style="`left:${candidate.box.x * 100}%;top:${candidate.box.y * 100}%;width:${candidate.box.width * 100}%;height:${candidate.box.height * 100}%`" :class="`absolute overflow-hidden text-left bg-transparent border-2 cursor-pointer ${isLocked(candidate.id) ? 'border-amber-300' : 'border-emerald-200'}`">
             <span :class="`absolute bottom-0 left-0 right-0 px-1 py-0.5 truncate font-mono text-xs bg-neutral-950 ${isLocked(candidate.id) ? 'text-amber-200' : 'text-emerald-200'}`">{{ isLocked(candidate.id) ? 'LOCKED' : 'Select' }} {{ Math.round(candidate.confidence * 100) }}%</span>
-          </button>
+          </div>
         </div>
         <p class="mt-3 text-neutral-400 text-xs">{{ current()?.source === 'imx500' ? 'IMX500 / SSD MobileNet / 640 x 480' : 'Camera replay / deterministic test source' }}</p>
         <div :if="(current()?.tracking.candidates || []).length > 0" class="flex flex-wrap gap-2 mt-4" role="group" aria-label="Detected people">
