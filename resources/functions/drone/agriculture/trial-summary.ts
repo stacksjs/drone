@@ -1,3 +1,4 @@
+import { utf8ByteLengthWithin } from '../shared/browser-files'
 import { reviewTrial, trialConfusions, trialExercises, trialResponses } from './grower-trial'
 
 export const groupLimit = 100
@@ -19,7 +20,7 @@ export function summarizeTrials(texts: string[]) {
 }
 
 export function parseTrialReport(text: string) {
-  if (new TextEncoder().encode(text).length > reportBytes) throw new RangeError('Oversize report')
+  if (!utf8ByteLengthWithin(text, reportBytes)) throw new RangeError('Oversize report')
   const input = JSON.parse(text)
   const report = reviewTrial(input)
   // Exported strings contain no whitespace or escapes. Reject repeated keys and lossy numbers.

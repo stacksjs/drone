@@ -80,24 +80,33 @@ export function exportObserverPage() {
   return offlinePage('trial')
 }
 
+const offlineCsp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; base-uri \'none\'; form-action \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\' data:; style-src \'unsafe-inline\' data:; img-src data: blob:; connect-src \'none\'">'
+
 function offlinePage(page: FarmDemoPage | 'trial') {
   const files = buildFarmPages([page])
   const inline = inlineAssets(files)
-  // A single offline page has no sibling routes, so the shared menu goes. A page keeps its own title and notices.
-  inline.on('header[data-farm-menu]', { element(node) { node.remove() } })
+  // A single offline page has no sibling workspace routes; strip only the top-level site navigation header and external links.
+  inline.on('header[data-site-nav]', { element(node) { node.remove() } })
+  inline.on('a[href^="http://"],a[href^="https://"]', { element(node) { node.remove() } })
   return inline.transform(files['/' + page]!)
 }
 
 function inlineAssets(files: Record<string, string>) {
-  return new HTMLRewriter().on('link[href],script[src]', {
-    element(node) {
-      const attribute = node.tagName === 'script' ? 'src' : 'href'
-      const path = node.getAttribute(attribute)!
-      assert(path === farmIcon || farmAsset.test(path))
-      const mime = path === farmIcon ? 'image/svg+xml' : path.endsWith('.css') ? 'text/css' : 'text/javascript'
-      node.setAttribute(attribute, 'data:' + mime + ';base64,' + Buffer.from(files[path]!).toString('base64'))
-    },
-  })
+  return new HTMLRewriter()
+    .on('head', {
+      element(node) {
+        node.prepend(offlineCsp, { html: true })
+      },
+    })
+    .on('link[href],script[src]', {
+      element(node) {
+        const attribute = node.tagName === 'script' ? 'src' : 'href'
+        const path = node.getAttribute(attribute)!
+        assert((path === farmIcon || farmAsset.test(path)) && Object.hasOwn(files, path))
+        const mime = path === farmIcon ? 'image/svg+xml' : path.endsWith('.css') ? 'text/css' : 'text/javascript'
+        node.setAttribute(attribute, 'data:' + mime + ';base64,' + Buffer.from(files[path]!).toString('base64'))
+      },
+    })
 }
 
 export function participantEntries() {

@@ -24,9 +24,9 @@ export function createDiagnosticsReplay(input: DiagnosticJournal, options: { clo
         if (e.kind === 'runtime' && e.direction === 'tx') commands++
         if (e.kind === 'runtime' && e.direction === 'rx') {
           const f = e.frame
-          if (!latest || f.bootId !== latest.bootId) { boots++; if (latest) event(at, 'boot-change') }
           const high = statusHighWater.get(f.bootId), boardUs = BigInt(f.sampleTimeUs)
           const isReplay = Boolean(high && f.sequence <= high.sequence)
+          if (!isReplay && (!latest || f.bootId !== latest.bootId)) { boots++; if (latest) event(at, 'boot-change') }
           if (isReplay) { replayedStatus++; event(at, 'status-replay') }
           else {
             if (high) {

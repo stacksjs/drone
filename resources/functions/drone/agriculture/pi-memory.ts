@@ -20,7 +20,7 @@ export function piMemory(source: string) {
   const fields = new Map<string, number>()
   for (const line of source.split('\n')) {
     if (!/^(MemTotal|MemAvailable|SwapTotal|SwapFree|CmaTotal|CmaFree)\b/.test(line)) continue
-    const match = /^(\w+):[ \t]+(\d+) kB$/.exec(line)
+    const match = /^(\w+):[ \t]+(\d+) kB\r?$/.exec(line)
     if (!match || fields.has(match[1]!)) invalid()
     fields.set(match[1]!, Number(match[2]))
   }

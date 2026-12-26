@@ -6,6 +6,7 @@ import type { SerialTelemetryReader } from '../../resources/functions/drone/seri
 import { openSerialTelemetry } from '../../resources/functions/drone/serial'
 import type { AutopilotAdapter } from '../../resources/functions/drone/udp'
 import { createUdpAdapter } from '../../resources/functions/drone/udp'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 import { discoverSerialControllers } from '../../resources/functions/drone/x500/usb'
 import { explainOpenError, formatTelemetryLine } from '../../resources/functions/drone/x500/watch'
 
@@ -15,7 +16,7 @@ export default defineCommand({
   options: {
     '--driver <name>': 'Autopilot driver: px4 or ardupilot (auto-selected from detected USB controller when omitted)',
     '--serial <device>': 'Explicit Linux serial device under /dev (required if multiple controllers are plugged in)',
-    '--baud <rate>': { description: 'Serial baud rate (57600, 115200, 230400, 460800, 921600)', default: '115200' },
+    '--baud <rate>': 'Serial baud rate (57600, 115200, 230400, 460800, 921600), defaults to 115200',
     '--port <port>': 'Listen on local loopback UDP port instead of serial (e.g. 14551)',
     '--json': 'Print raw JSON telemetry lines instead of the human-readable summary',
   },
@@ -24,18 +25,25 @@ export default defineCommand({
     let adapter: AutopilotAdapter | SerialTelemetryReader | undefined
     const interrupt = () => { stop.abort() }
     try {
-      let driver: AutopilotDriverId | undefined = options.driver as AutopilotDriverId | undefined
+      const driverOption = optionalStringOption(options.driver, 'Select --driver px4 or ardupilot')
+      let driver: AutopilotDriverId | undefined = driverOption as AutopilotDriverId | undefined
       if (driver !== undefined && driver !== 'px4' && driver !== 'ardupilot') {
         throw new TypeError('Select --driver px4 or ardupilot')
       }
-      if (options.serial !== undefined && options.port !== undefined) {
+      const serialOption = optionalStringOption(options.serial, 'Supply a single --serial device path')
+      const portOption = optionalStringOption(options.port, 'Invalid loopback UDP port')
+      const baudOption = optionalStringOption(options.baud, 'Invalid serial baud rate')
+      if (serialOption !== undefined && portOption !== undefined) {
         throw new TypeError('Select either --serial or --port, not both')
       }
+      if (portOption !== undefined && baudOption !== undefined) {
+        throw new TypeError('Select --baud only with serial telemetry, not with --port')
+      }
 
-      let serialPath = options.serial
+      let serialPath = serialOption
       let detectedLabel: string | null = null
 
-      if (options.port === undefined && serialPath === undefined) {
+      if (portOption === undefined && serialPath === undefined) {
         const discovery = discoverSerialControllers()
         if (!discovery.supported) {
           throw new Error('Direct USB serial telemetry requires Linux (run this on your Raspberry Pi 5, or pass --port 14551 for local loopback UDP).')
@@ -56,19 +64,20 @@ export default defineCommand({
       }
 
       driver ??= 'px4'
-      const baud = Number(options.baud ?? '115200')
-      if (options.port === undefined && (!/^\d{1,6}$/.test(String(options.baud ?? '115200')) || !Number.isSafeInteger(baud))) {
+      const rawBaud = baudOption ?? '115200'
+      const baud = Number(rawBaud)
+      if (portOption === undefined && (!/^\d{1,6}$/.test(rawBaud) || !Number.isSafeInteger(baud))) {
         throw new TypeError('Invalid serial baud rate')
       }
-      if (options.port !== undefined && (!/^\d{1,5}$/.test(String(options.port)) || Number(options.port) > 65535)) {
+      if (portOption !== undefined && (!/^\d{1,5}$/.test(portOption) || Number(portOption) > 65535)) {
         throw new TypeError('Invalid loopback UDP port')
       }
 
       process.once('SIGINT', interrupt)
       process.once('SIGTERM', interrupt)
 
-      adapter = options.port !== undefined
-        ? await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: Number(options.port) })
+      adapter = portOption !== undefined
+        ? await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: Number(portOption) })
         : openSerialTelemetry({ device: serialPath!, driver, baud })
 
       if (stop.signal.aborted) return

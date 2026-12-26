@@ -195,6 +195,7 @@ function loadFailed() {
 }
 
 function removeMark(mark: MarkerPoint) {
+  uncertain.set(false)
   lastRemovedMark.set(mark)
   marks.set(marks().filter(m => m.code !== mark.code))
 }
@@ -204,6 +205,7 @@ function undoRemoveMark() {
   try {
     const next = [...marks(), removed]
     frameLabels(photo()!, next)
+    uncertain.set(false)
     marks.set(next)
     lastRemovedMark.set(null)
   }
@@ -294,7 +296,7 @@ function finish(unknown: boolean) {
             <circle :if="detailCursorActive()" :cx="detailCursorX() * 96" :cy="detailCursorY() * 96" r="3" fill="none" stroke="#fcd34d" stroke-width="0.6" />
           </svg>
         </div>
-        <p :if="detailCursorActive()" aria-live="polite" class="font-mono text-neutral-300 text-xs">Detail cursor: {{ (crop()!.left + Math.min(95.5, Math.max(0.5, detailCursorX() * 96))).toFixed(1) }}, {{ (crop()!.top + Math.min(95.5, Math.max(0.5, detailCursorY() * 96))).toFixed(1) }} px</p>
+        <p :if="detailCursorActive()" aria-live="polite" class="font-mono text-neutral-300 text-xs">Detail cursor: {{ ((crop()?.left ?? 0) + Math.min(95.5, Math.max(0.5, detailCursorX() * 96))).toFixed(1) }}, {{ ((crop()?.top ?? 0) + Math.min(95.5, Math.max(0.5, detailCursorY() * 96))).toFixed(1) }} px</p>
         <p id="position" role="status">{{ centre() ? 'Centre · ' + centre()?.x + ', ' + centre()?.y : 'No centre selected' }}</p>
         <div :if="centre()" class="grid gap-1 grid-cols-4">
           <p class="col-span-4 text-neutral-300 text-sm">Move by half a pixel</p>

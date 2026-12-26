@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
-import { createHash } from 'node:crypto'
 import type { CompletedArtifactEntry } from '../../artifacts/completed-directory'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { sha256Hex } from '../shared/digest'
 import type { SurveyCapture } from './types'
 import type { SimulatedFlightObservation } from './simulated-visit'
 import { simulatedVisit, visitInventory } from './simulated-visit'
@@ -12,9 +12,7 @@ import { simulateSurvey } from './runtime'
 import { footprintCoverage, surveyDatasetLimits } from './quality'
 import { encodeSurveyDataset } from './export'
 
-function digest(text: string) {
-  return createHash('sha256').update(text).digest('hex')
-}
+const digest = sha256Hex
 
 /** Run complete raw-camera flights in order. Each flight has its own
  * monotonic clock. Never join traces or extrapolate across a pack change. */
@@ -67,6 +65,7 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
       mapAfterFlight: map.summary(),
     })
     if (run.status !== 'completed' || !run.boardNeutral) break
+    if (typeof Bun !== 'undefined' && typeof Bun.gc === 'function') Bun.gc(true)
   }
   const complete = flights.length === campaign.flights.length && flights.every(f => f.status === 'completed' && f.boardNeutral)
   const coverage = footprintCoverage(campaign.config, footprints)

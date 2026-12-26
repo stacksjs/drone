@@ -6,8 +6,8 @@ import { combinedCaptureLimit } from './capture-limits'
 
 type Campaign = ReturnType<typeof createSurveyCampaign>
 
-export function headingSummary(plan: Campaign, packs?: unknown) {
-  const budget = packs === undefined ? null : budgetSurveyPacks(plan, packs)
+export function headingSummary(plan: Campaign, packs?: unknown, precomputedBudget?: ReturnType<typeof budgetSurveyPacks>) {
+  const budget = precomputedBudget ?? (packs === undefined ? null : budgetSurveyPacks(plan, packs))
   const { areaSamples, coveredSamples, overlappingSamples, edge } = plan.coverage
   const missed = areaSamples - coveredSamples
   const singleView = coveredSamples - overlappingSamples

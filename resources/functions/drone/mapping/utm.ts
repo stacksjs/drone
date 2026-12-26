@@ -48,28 +48,50 @@ export function utmPoint(crs: string, east: number, north: number): [number, num
   return [Number((((longitude + 540) % 360) - 180).toFixed(9)), Number(latitude.toFixed(9))]
 }
 
+/** Reusable WGS84-to-UTM projector that validates the CRS once and writes scalar coordinates without allocations. */
+export function createUtmProjector(crs: string) {
+  if (!/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(crs)) throw new RangeError('Invalid WGS84 location')
+  const meridian = Number(crs.slice(-2)) * 6 - 183
+  const falseNorthing = crs.startsWith('EPSG:327') ? 10000000 : 0
+  const maxLambda = 6 / degrees
+  const scaleRadius = 0.9996 * radius
+  const f0 = forward[0]!, f1 = forward[1]!, f2 = forward[2]!, f3 = forward[3]!
+  return function projectInto(longitude: number, latitude: number, out: { eastM: number, northM: number }): void {
+    if (!Number.isFinite(longitude) || !Number.isFinite(latitude) || Math.abs(longitude) > 180 || latitude < -80 || latitude > 84) {
+      throw new RangeError('Invalid WGS84 location')
+    }
+    const lambda = ((longitude - meridian + 540) % 360 - 180) / degrees
+    if (Math.abs(lambda) > maxLambda) throw new RangeError('Location is outside the UTM zone')
+    const sine = Math.sin(latitude / degrees)
+    const t = Math.sinh(Math.atanh(sine) - eccentricity * Math.atanh(eccentricity * sine))
+    const cosLambda = Math.cos(lambda)
+    const xi = Math.atan2(t, cosLambda)
+    const eta = Math.asinh(Math.sin(lambda) / Math.hypot(t, cosLambda))
+    const x = xi
+      + f0 * Math.sin(2 * xi) * Math.cosh(2 * eta)
+      + f1 * Math.sin(4 * xi) * Math.cosh(4 * eta)
+      + f2 * Math.sin(6 * xi) * Math.cosh(6 * eta)
+      + f3 * Math.sin(8 * xi) * Math.cosh(8 * eta)
+    const y = eta
+      + f0 * Math.cos(2 * xi) * Math.sinh(2 * eta)
+      + f1 * Math.cos(4 * xi) * Math.sinh(4 * eta)
+      + f2 * Math.cos(6 * xi) * Math.sinh(6 * eta)
+      + f3 * Math.cos(8 * xi) * Math.sinh(8 * eta)
+    const easting = 500000 + scaleRadius * y
+    const northing = falseNorthing + scaleRadius * x
+    if (!Number.isFinite(easting) || !Number.isFinite(northing) || easting < 100000 || easting > 900000 || northing < 0 || northing > 10000000) {
+      throw new RangeError('Location is outside the UTM zone')
+    }
+    out.eastM = easting
+    out.northM = northing
+  }
+}
+
 /** WGS84 longitude and latitude in decimal degrees to UTM east and north metres in the named zone. */
 export function utmCoordinates(crs: string, longitude: number, latitude: number): [number, number] {
-  if (!/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(crs) || !Number.isFinite(longitude) || !Number.isFinite(latitude)
-    || Math.abs(longitude) > 180 || latitude < -80 || latitude > 84) throw new RangeError('Invalid WGS84 location')
-  const meridian = Number(crs.slice(-2)) * 6 - 183
-  const lambda = ((longitude - meridian + 540) % 360 - 180) / degrees, sine = Math.sin(latitude / degrees)
-  // Beyond this the location belongs to another zone and the series loses its stated accuracy.
-  if (Math.abs(lambda) > 6 / degrees) throw new RangeError('Location is outside the UTM zone')
-  const t = Math.sinh(Math.atanh(sine) - eccentricity * Math.atanh(eccentricity * sine))
-  const xi = Math.atan2(t, Math.cos(lambda)), eta = Math.asinh(Math.sin(lambda) / Math.hypot(t, Math.cos(lambda)))
-  let x = xi, y = eta
-  for (const [index, coefficient] of forward.entries()) {
-    const k = 2 * (index + 1)
-    x += coefficient * Math.sin(k * xi) * Math.cosh(k * eta)
-    y += coefficient * Math.cos(k * xi) * Math.sinh(k * eta)
-  }
-  const easting = 500000 + 0.9996 * radius * y
-  const northing = (crs.startsWith('EPSG:327') ? 10000000 : 0) + 0.9996 * radius * x
-  if (!Number.isFinite(easting) || !Number.isFinite(northing) || easting < 100000 || easting > 900000 || northing < 0 || northing > 10000000) {
-    throw new RangeError('Location is outside the UTM zone')
-  }
-  return [easting, northing]
+  const out = { eastM: 0, northM: 0 }
+  createUtmProjector(crs)(longitude, latitude, out)
+  return [out.eastM, out.northM]
 }
 
 export function utmRectangle(zone: { westMm: number, eastMm: number, southMm: number, northMm: number }, crs: string) {

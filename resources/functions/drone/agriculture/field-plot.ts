@@ -4,8 +4,11 @@ type Shape = { paths: Point[][], path: string, endpoints: string }
 // Local north-up overview only. Keep split lines separate across the date line.
 export function fieldPlot(sites: { paths: Point[][] }[]): Shape[] {
   if (!sites.length) return []
+  for (const site of sites) {
+    if (!site.paths.length || site.paths.some(path => !path.length)) throw new TypeError('Invalid empty plot path')
+  }
   const [origin, latitude] = sites[0]!.paths[0]![0]!
-  const aspect = Math.cos(latitude * Math.PI / 180)
+  const aspect = Math.max(1e-6, Math.abs(Math.cos(latitude * Math.PI / 180)))
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
   const shapes = sites.map(site => site.paths.map(path => path.map(([lon, lat]) => {
     const x = ((lon - origin + 540) % 360 - 180) * aspect

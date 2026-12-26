@@ -14,7 +14,8 @@ import type { SurfaceGeometry, SurfaceMetadata } from '../volumes/types'
 import type { SurveyLane, SurveyPlan } from './types'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { nedToGeodetic } from '../estimation/frames'
-import { utmCoordinates, utmPoint } from './utm'
+import { volumeLimits } from '../volumes/validation'
+import { createUtmProjector, utmPoint } from './utm'
 
 type Grid = Extract<SurfaceGeometry, { kind: 'cell-grid' }>
 /** One mission, or a campaign with the first and last lane of each flight. */
@@ -155,26 +156,48 @@ function flightLegs({ plan, flights: campaign }: TerrainSurvey): { id: string, f
 }
 
 function fitGradient(points: [number, number, number][]): TerrainCheck['suggestedGradient'] {
+  if (points.length < 3) return null
   // Bound regression sample set on ultra-fine DEMs to prevent multi-hundred-MiB allocations on Pi 5.
   const stride = points.length > 16384 ? Math.ceil(points.length / 16384) : 1
   const sample = stride === 1 ? points : points.filter((_, i) => i % stride === 0)
   let kept = sample, gradient: [number, number] = [0, 0]
   const residual = ([n, e, z]: [number, number, number]) => Math.abs(z - gradient[0] * n - gradient[1] * e)
-  // Refit without the points that stand well clear of the rest, such as trees and buildings.
-  for (let pass = 0; pass < 3; pass++) {
+  const solve = (subset: [number, number, number][]): [number, number] | null => {
+    if (subset.length < 3) return null
     let nn = 0, ne = 0, ee = 0, nz = 0, ez = 0
-    for (const [n, e, z] of kept) { nn += n * n; ne += n * e; ee += e * e; nz += n * z; ez += e * z }
+    for (const [n, e, z] of subset) { nn += n * n; ne += n * e; ee += e * e; nz += n * z; ez += e * z }
     const determinant = nn * ee - ne * ne
     if (determinant <= 1e-6) return null
-    gradient = [(nz * ee - ez * ne) / determinant, (ez * nn - nz * ne) / determinant]
+    return [(nz * ee - ez * ne) / determinant, (ez * nn - nz * ne) / determinant]
+  }
+  // Refit without the points that stand well clear of the rest, such as trees and buildings.
+  for (let pass = 0; pass < 3; pass++) {
+    const fitted = solve(kept)
+    if (!fitted) return null
+    gradient = fitted
     const typical = sample.map(residual).sort((a, b) => a - b)[Math.floor(sample.length / 2)]!
     kept = sample.filter(p => residual(p) <= Math.max(.05, 3 * typical))
   }
-  return { gradient, largestResidualM: kept.reduce((most, p) => Math.max(most, residual(p)), 0), share: kept.length / sample.length, usable: Math.hypot(...gradient) <= .1 }
+  const finalGradient = solve(kept)
+  if (!finalGradient) return null
+  gradient = finalGradient
+  const share = kept.length / sample.length
+  return { gradient, largestResidualM: kept.reduce((most, p) => Math.max(most, residual(p)), 0), share, usable: Math.hypot(...gradient) <= .1 && share >= 0.5 }
 }
 
 export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: SurfaceMetadata, geometry: Grid }, input: unknown): TerrainCheck {
   const request = validateTerrainRequest(input), { plan } = survey, { config } = plan, { geometry: grid, metadata } = surface, crs = metadata.reference.horizontalCrs
+  if (!Array.isArray(plan.lanes) || plan.lanes.length === 0) fail('survey plan needs at least one lane')
+  if (!grid || grid.kind !== 'cell-grid' || grid.rowOrder !== 'north-to-south' || grid.interpretation !== 'piecewise-constant-cell-elevation'
+    || !Number.isSafeInteger(grid.width) || !Number.isSafeInteger(grid.height) || grid.width < 1 || grid.height < 1
+    || grid.width * grid.height > volumeLimits.gridCells || !Number.isFinite(grid.cellSizeM) || grid.cellSizeM < 1e-5 || grid.cellSizeM > 1e6
+    || !Number.isFinite(grid.westM) || !Number.isFinite(grid.southM) || !Array.isArray(grid.rows) || grid.rows.length !== grid.height) {
+    fail('grid geometry')
+  }
+  for (const row of grid.rows) {
+    if (!Array.isArray(row) || row.length !== grid.width) fail('grid row dimensions')
+    for (const z of row) if (z !== null && (typeof z !== 'number' || !Number.isFinite(z))) fail('grid elevation value')
+  }
   if (crs.kind !== 'wgs84-utm') fail('the grid needs a WGS84 UTM reference')
   if (metadata.reference.horizontalUnit !== 'metre' || metadata.reference.verticalUnit !== 'metre' || metadata.reference.elevationPositive !== 'up') fail('grid units')
   const cell = grid.cellSizeM, homeDownM = config.terrain.downAtOriginM
@@ -187,10 +210,15 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
   // One more cell than the margin covers the distance between samples and the position within a cell.
   const overlapAt = (planned: number, heightM: number) => heightM <= lensM ? 0 : Math.max(0, 1 - (1 - planned) * plannedDepthM / (heightM - lensM))
   const cells = (radiusM: number) => Math.ceil(radiusM / cell) + 1
-  const place = (p: SensorVector) => {
-    const g = nedToGeodetic(p, config.origin), [eastM, northM] = utmCoordinates(crs.id, g.longitudeDeg, g.latitudeDeg)
+  const projectUtm = createUtmProjector(crs.id)
+  const utmScratch = { eastM: 0, northM: 0 }
+  const placeInto = (p: SensorVector, out: { eastM: number, northM: number, heightM: number }) => {
+    const g = nedToGeodetic(p, config.origin)
+    projectUtm(g.longitudeDeg, g.latitudeDeg, utmScratch)
+    out.eastM = utmScratch.eastM
+    out.northM = utmScratch.northM
     // Height above the launch surface, following the Earth rather than the local level plane.
-    return { eastM, northM, heightM: g.ellipsoidHeightM - config.origin.ellipsoidHeightM + homeDownM }
+    out.heightM = g.ellipsoidHeightM - config.origin.ellipsoidHeightM + homeDownM
   }
   const camera = createCalibratedCamera(config.calibration, config.heldOut), lensM = camera.originBodyM[2], plannedDepthM = config.altitudeAglM - lensM
   const exact = flattenGrid(grid)
@@ -200,22 +228,33 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
   const highest = windowed(exact, grid.width, grid.height, imaged, true, scratch)
   const lowest = windowed(exact, grid.width, grid.height, imaged, false, scratch)
 
-  const home = place([0, 0, homeDownM]), homeZ = look(exact, home.eastM, home.northM), besideHome = look(nearby, home.eastM, home.northM), reliefM = besideHome - homeZ
+  const home = { eastM: 0, northM: 0, heightM: 0 }
+  placeInto([0, 0, homeDownM], home)
+  const homeZ = look(exact, home.eastM, home.northM), besideHome = look(nearby, home.eastM, home.northM), reliefM = besideHome - homeZ
   const requiredClearanceM = request.clearanceM + request.verticalM, legs: TerrainLeg[] = []
   let lowGround = Infinity, highGround = -Infinity, imagingUnknown = false, samples = 0, laneSamples = 0, overlapping = 0
   const maxUnderSamples = 16384
   let underStride = 1
   const under: [number, number, number][] = []
+  const stepPos: SensorVector = [0, 0, 0]
+  const here = { eastM: 0, northM: 0, heightM: 0 }
   for (const leg of flightLegs(survey)) {
-    const lengthM = Math.hypot(...leg.toM.map((n, i) => n - leg.fromM[i]!)), steps = Math.max(1, Math.ceil(lengthM / (cell / 2)))
+    const d0 = leg.toM[0] - leg.fromM[0], d1 = leg.toM[1] - leg.fromM[1], d2 = leg.toM[2] - leg.fromM[2]
+    const lengthM = Math.hypot(d0, d1, d2), steps = Math.max(1, Math.ceil(lengthM / (cell / 2)))
     if ((samples += steps) > 2000000) fail('grid is too fine for this route')
-    const dropM = Math.abs(leg.toM[2] - leg.fromM[2]) / steps / 2
-    let worst = Infinity, at = home, lost: typeof home | null = null
+    const dropM = Math.abs(d2) / steps / 2
+    let worst = Infinity, atEastM = home.eastM, atNorthM = home.northM, hasLost = false, lostEastM = 0, lostNorthM = 0
     for (let i = 0; i <= steps; i++) {
-      const p = leg.fromM.map((n, axis) => n + (leg.toM[axis]! - n) * i / steps) as SensorVector, here = place(p)
+      const frac = i / steps
+      stepPos[0] = leg.fromM[0] + d0 * frac
+      stepPos[1] = leg.fromM[1] + d1 * frac
+      stepPos[2] = leg.fromM[2] + d2 * frac
+      placeInto(stepPos, here)
       const gapM = here.heightM - (look(nearby, here.eastM, here.northM) - homeZ) - dropM
-      if (Number.isNaN(gapM)) lost ??= here
-      else if (gapM < worst) { worst = gapM; at = here }
+      if (Number.isNaN(gapM)) {
+        if (!hasLost) { hasLost = true; lostEastM = here.eastM; lostNorthM = here.northM }
+      }
+      else if (gapM < worst) { worst = gapM; atEastM = here.eastM; atNorthM = here.northM }
       if (!leg.lane) continue
       const top = here.heightM - (look(highest, here.eastM, here.northM) - homeZ), bottom = here.heightM - (look(lowest, here.eastM, here.northM) - homeZ)
       if (Number.isNaN(top) || Number.isNaN(bottom)) { imagingUnknown = true; continue }
@@ -229,11 +268,12 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
           for (let k = 0; k < under.length; k += 2) under[write++] = under[k]!
           under.length = write
         }
-        under.push([p[0], p[1], homeZ - look(exact, here.eastM, here.northM)])
+        under.push([stepPos[0], stepPos[1], homeZ - look(exact, here.eastM, here.northM)])
       }
     }
-    const point = lost ?? at, [longitude, latitude] = utmPoint(crs.id, point.eastM, point.northM)
-    legs.push({ id: leg.id, clearanceM: lost ? null : worst, status: lost ? 'unknown' : worst < requiredClearanceM ? 'too-low' : 'clear', at: { eastM: point.eastM, northM: point.northM, longitude, latitude } })
+    const ptEastM = hasLost ? lostEastM : atEastM, ptNorthM = hasLost ? lostNorthM : atNorthM
+    const [longitude, latitude] = utmPoint(crs.id, ptEastM, ptNorthM)
+    legs.push({ id: leg.id, clearanceM: hasLost ? null : worst, status: hasLost ? 'unknown' : worst < requiredClearanceM ? 'too-low' : 'clear', at: { eastM: ptEastM, northM: ptNorthM, longitude, latitude } })
   }
 
   const known = legs.every(l => l.clearanceM !== null), minimumClearanceM = known ? Math.min(...legs.map(l => l.clearanceM!)) : null

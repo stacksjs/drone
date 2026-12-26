@@ -13,7 +13,10 @@ class Sum {
 }
 interface Primitive { id: string, polygon: VolumeXY[], top: (p: VolumeXY) => number }
 export function processStockpile(input: unknown): VolumeReport {
-  const request = validateVolumeRequest(input), { surface, base } = request, anchor = request.boundary.outer[0]!
+  return processValidatedStockpile(validateVolumeRequest(input))
+}
+export function processValidatedStockpile(request: ReturnType<typeof validateVolumeRequest>): VolumeReport {
+  const { surface, base } = request, anchor = request.boundary.outer[0]!
   const local = (p: VolumeXY): VolumeXY => [p[0] - anchor[0], p[1] - anchor[1]]
   const parts = [request.boundary.outer, ...request.boundary.holes].flatMap((ring, index) => volumeTriangulateRing(ring.map(local)).map((polygon, ear) => ({ polygon, bbox: volumeBounds(polygon), weight: (index === 0 ? 1 : -1) as 1 | -1, id: index === 0 ? `outer:${ear}` : `hole:${index - 1}:${ear}` })))
   const boundaryArea = new Sum()
@@ -35,14 +38,24 @@ export function processStockpile(input: unknown): VolumeReport {
     const s = g.cellSizeM
     for (let row = 0; row < g.height; row++) {
       const y = g.southM + (g.height - row - 1) * s - anchor[1]
-      const rowOverlaps = y + s >= outerBbox[1] && y <= outerBbox[3]
+      if (y + s < outerBbox[1] || y > outerBbox[3]) continue
       for (let column = 0; column < g.width; column++) {
-        const elevation = g.rows[row]![column]!
-        if (elevation === null) { excludedGridCells.push({ row, column }); continue }
-        if (!rowOverlaps) continue
         const x = g.westM + column * s - anchor[0]
         if (x + s < outerBbox[0] || x > outerBbox[2]) continue
-        primitives.push({ id: `cell:${row}:${column}`, polygon: [[x, y], [x + s, y], [x + s, y + s], [x, y + s]], top: () => elevation })
+        const elevation = g.rows[row]![column]!
+        const cellPoly: VolumeXY[] = [[x, y], [x + s, y], [x + s, y + s], [x, y + s]]
+        if (elevation === null) {
+          const cellBox: [number, number, number, number] = [x, y, x + s, y + s]
+          let domainArea = 0
+          for (const part of parts) {
+            if (!volumeBoundsOverlap(cellBox, part.bbox)) continue
+            const overlap = volumeIntersectConvex(cellPoly, part.polygon)
+            if (overlap.length >= 3) domainArea += part.weight * Math.abs(volumeSignedArea(overlap))
+          }
+          if (domainArea > 1e-12) excludedGridCells.push({ row, column })
+          continue
+        }
+        primitives.push({ id: `cell:${row}:${column}`, polygon: cellPoly, top: () => elevation })
       }
     }
   }

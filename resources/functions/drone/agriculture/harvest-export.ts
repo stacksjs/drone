@@ -1,7 +1,7 @@
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { utmPoint, utmRectangle } from '../mapping/utm'
 import { sha256Hex } from '../shared/digest'
-import { harvestMoisture, squareMm } from './harvest'
+import { harvestMoisture, reviewHarvest, squareMm } from './harvest'
 import type { compareHarvestVisits, harvestAssessment } from './harvest'
 import { scoutingWorksheet } from './scouting'
 
@@ -16,8 +16,10 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
   if (history) {
     const { previous, repeat } = history
     const digest = (text?: string) => text === undefined ? null : hash(text)
-    if (repeat.currentSurveySha256 !== surveySha256 || repeat.currentIndependentSha256 !== digest(independent)
-      || repeat.currentDispositionSha256 !== digest(outcomes) || repeat.previousIndependentSha256 !== digest(previous.independent)
+    const prior = await reviewHarvest(previous.plan, previous.samples, repeat.previousAsOfUtc, previous.review)
+    if (prior.surveySha256 !== repeat.previousSurveySha256 || repeat.currentSurveySha256 !== surveySha256
+      || repeat.currentIndependentSha256 !== digest(independent) || repeat.currentDispositionSha256 !== digest(outcomes)
+      || repeat.previousIndependentSha256 !== digest(previous.independent)
       || repeat.previousDispositionSha256 !== digest(previous.outcomes)) throw new TypeError('Mismatched harvest comparison files')
   }
   const layers = [], blind = [], sites = []
@@ -57,8 +59,10 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
     { path: 'blind/checks.csv', contents: scoutingWorksheet(survey).csv },
   ]
   if (history) {
-    for (const [name, contents] of Object.entries(history.previous))
-      entries.push({ path: 'previous/' + name + '.csv', contents })
+    for (const name of ['plan', 'samples', 'review', 'independent', 'outcomes'] as const) {
+      const contents = history.previous[name]
+      if (contents !== undefined) entries.push({ path: 'previous/' + name + '.csv', contents })
+    }
   }
   if (review !== undefined) entries.push({ path: 'review.csv', contents: review })
   if (independent !== undefined && validation) entries.push({ path: 'independent.csv', contents: independent }, { path: 'checks.csv', contents: validation.csv })

@@ -1,5 +1,5 @@
 import type { FenceGap } from './fence-gaps'
-import { readBoundedUtf8File } from '../shared/browser-files'
+import { readBoundedUtf8File, utf8ByteLengthWithin } from '../shared/browser-files'
 import { gapHeader, gapText, measuredGaps, walkChecks } from './fence-gaps'
 import { utmPoint } from '../mapping/utm'
 import type { CountUnit } from './scouting-input'
@@ -95,7 +95,7 @@ export function groundWalk(csv: string, locations: string) {
 }
 
 function groundMap(locations: string) {
-  if (typeof locations !== 'string' || new TextEncoder().encode(locations).length > 8 * 1024 * 1024) invalid()
+  if (typeof locations !== 'string' || !utf8ByteLengthWithin(locations, 8 * 1024 * 1024)) invalid()
   let parsed: unknown
   try { parsed = JSON.parse(locations) }
   catch { invalid() }
@@ -130,12 +130,23 @@ function applyWalk(csv: string, locations: ReturnType<typeof groundMap>) {
   if (!crop && (context || sites.length > 256)) invalid()
   const walk = { surveySha256, sites, detailed: !!context, countUnit }
   // Even a fully answered resumed worksheet must allow every answer to be withdrawn.
-  if (!context && serializeGround(walk, true).length > scoutingByteLimit) invalid()
-  if (crop && serializeGround({ ...walk, detailed: true }, true).length > pestChecksLimit) invalid()
+  const sampleNameSum = sites.reduce((sum, s) => sum + s.sample.length, 0)
+  if (!context) {
+    const basicHeader = ('checks-v1,' + surveySha256 + '\nsample,reference\n').length
+    const basicRowSuffix = ',unchecked\n'.length
+    if (basicHeader + sampleNameSum + sites.length * basicRowSuffix > scoutingByteLimit) invalid()
+  }
+  if (crop) {
+    const detailedHeader = countUnit
+      ? (countFormats[countUnit].version + ',' + surveySha256 + '\n' + countFormats[countUnit].columns + '\n').length
+      : ('pest-checks-v2,' + surveySha256 + '\n' + pestChecksColumns + '\n').length
+    const detailedRowSuffix = countUnit ? ',unchecked,unchecked,unchecked,,\n'.length : ',unchecked,unchecked,unchecked\n'.length
+    if (detailedHeader + sampleNameSum + sites.length * detailedRowSuffix > pestChecksLimit) invalid()
+  }
   const longest = ',present,unchecked,unchecked,99999,999999\n'.length
   const formats = countUnit ? [countFormats[countUnit]] : Object.values(countFormats)
   const headerSize = Math.max(...formats.map(f => [f.version + ',' + surveySha256, f.columns, ''].join('\n').length))
-  if (crop && headerSize + sites.reduce((sum, s) => sum + s.sample.length + longest, 0) > pestChecksLimit) invalid()
+  if (crop && headerSize + sampleNameSum + sites.length * longest > pestChecksLimit) invalid()
   return walk
 }
 

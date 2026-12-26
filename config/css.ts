@@ -1,4 +1,5 @@
 import type { CssOptions } from '@stacksjs/ts-css/engine'
+import { tailwindPreflight } from '@stacksjs/ts-css/engine'
 
 /**
  * ts-css (utility CSS) — content globs for STX views.
@@ -18,15 +19,13 @@ export default {
     './storage/framework/defaults/resources/components/**/*.{stx,html}',
     './storage/framework/core/error-handling/src/views/**/*.{stx,html}',
   ],
-  /*
-   * No `preflight` key. There was one - `preflight: true` - and the engine has
-   * never had such an option: the real one is `preflights`, and it takes an
-   * array of Preflight objects rather than a boolean. So it did nothing, in
-   * both spellings, for as long as it was here.
-   *
-   * Nothing is lost by dropping it. The base reset ships in the `cw-base`
-   * layer of the generated CSS either way, which is what the key was reaching
-   * for.
-   */
+  preflights: [
+    tailwindPreflight,
+    {
+      // Ensure every interactive control gets a visible solid focus ring without requiring
+      // manual `focus-visible:outline-solid` alongside every `focus-visible:outline-*` color/width.
+      getCSS: () => ':is(a, button, input, select, textarea, summary, [tabindex], [role="button"]):focus-visible { outline-style: solid; outline-width: 2px; outline-offset: 2px; }',
+    },
+  ],
   minify: process.env.NODE_ENV === 'production',
 } satisfies CssOptions

@@ -1,4 +1,4 @@
-import { isValidBearerToken } from '../shared/browser-files'
+import { isValidBearerToken, withTimeoutSignal } from '../shared/browser-files'
 import type { CameraSnapshot } from './types'
 
 export class CameraRequestError extends Error {
@@ -10,14 +10,18 @@ export class CameraRequestError extends Error {
 
 export async function cameraRequest(token: string, command?: Record<string, unknown>, signal?: AbortSignal): Promise<CameraSnapshot> {
   if (!isValidBearerToken(token)) throw new CameraRequestError('Enter a valid operator token.', 401)
-  const timeout = AbortSignal.timeout(10000)
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
-  const response = await fetch(command ? '/api/camera/command' : '/api/camera/state', {
-    method: command ? 'POST' : 'GET', credentials: 'omit', cache: 'no-store', signal: combined,
-    headers: { Authorization: `Bearer ${token}`, ...(command ? { 'Content-Type': 'application/json' } : {}) },
-    ...(command ? { body: JSON.stringify(command) } : {}),
-  })
-  const text = await response.text()
+  const { signal: combined, cleanup } = withTimeoutSignal(signal, 10000)
+  let response: Response
+  let text: string
+  try {
+    response = await fetch(command ? '/api/camera/command' : '/api/camera/state', {
+      method: command ? 'POST' : 'GET', credentials: 'omit', cache: 'no-store', signal: combined,
+      headers: { Authorization: `Bearer ${token}`, ...(command ? { 'Content-Type': 'application/json' } : {}) },
+      ...(command ? { body: JSON.stringify(command) } : {}),
+    })
+    text = await response.text()
+  }
+  finally { cleanup() }
   let payload: Record<string, unknown> | null = null
   try {
     const parsed = JSON.parse(text)

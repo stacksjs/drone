@@ -62,12 +62,17 @@ async function openReceiptFile(event: Event) {
   }
 }
 
+function invalidateReceipt() {
+  receiptReview.set(null)
+  receiptError.set('')
+}
 function clearReceipt() {
   receiptReadEpoch++
   receiptText.set('')
   receiptReview.set(null)
   receiptError.set('')
 }
+onDestroy(() => { receiptReadEpoch++ })
 </script>
 
 <template>
@@ -81,7 +86,7 @@ function clearReceipt() {
         <input id="serial-receipt-file" ref="receiptFile" type="file" accept=".json,.jsonl,.txt" @change="openReceiptFile($event)" class="block max-w-full text-neutral-300 text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">
       </div>
       <label for="serial-receipt-text" class="block text-neutral-400 text-xs">Or paste receipt JSON</label>
-      <textarea id="serial-receipt-text" x-model="receiptText" rows="4" placeholder='{"kind":"serial-receipt-v1","driver":"px4",...}' class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
+      <textarea id="serial-receipt-text" x-model="receiptText" @input="invalidateReceipt()" rows="4" placeholder='{"kind":"serial-receipt-v1","driver":"px4",...}' class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
       <div class="flex flex-wrap gap-3">
         <button type="button" @click="runReceiptCheck()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Analyze receipt</button>
         <button :if="receiptText() || receiptReview()" type="button" @click="clearReceipt()" class="px-4 py-2.5 min-h-11 text-neutral-400 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear</button>

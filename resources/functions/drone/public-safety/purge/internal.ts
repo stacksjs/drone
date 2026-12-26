@@ -59,7 +59,10 @@ export function tagPurgeReceipt(receipt: PurgeReceipt, tokenDeadline?: number): 
   associateIncidentDeadline(receipt.event, deadline)
   return associateIncidentDeadline(receipt, deadline)
 }
-export function purgeReceiptDeadline(row: PurgeRow): void { if ((row.state === 'complete' || row.completed_at_iso !== null) && (!row.receipt_retain_until_iso || Date.parse(row.receipt_retain_until_iso) <= Date.now())) purgeUnavailable() }
+export function purgeReceiptDeadline(row: PurgeRow): void {
+  const retainUntil = row.receipt_retain_until_iso ? Date.parse(row.receipt_retain_until_iso) : Number.NaN
+  if ((row.state === 'complete' || row.completed_at_iso !== null) && (!Number.isFinite(retainUntil) || retainUntil <= Date.now())) purgeUnavailable()
+}
 export function purgeStatus(row: PurgeRow, incident: IncidentRow, scope: PurgeScopeRow, tokenDeadline?: number): PurgeStatus {
   purgeReceiptDeadline(row)
   const completed = JSON.parse(row.progress_counts_json) as PurgeProgress

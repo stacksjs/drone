@@ -121,19 +121,24 @@ export function validatePlainData(input: unknown, limits: PlainDataLimits): void
     const isExactUint16 = v instanceof Uint16Array && Object.getPrototypeOf(v) === Uint16Array.prototype
     if ((allowTypedArrays === 'uint8' && isExactUint8)
       || (allowTypedArrays === 'uint8-uint16' && (isExactUint8 || isExactUint16))) {
-      for (const key of ['length', 'buffer', 'byteLength', 'byteOffset']) {
+      for (const key of ['length', 'buffer', 'byteLength', 'byteOffset', 'toJSON', 'valueOf', 'toString']) {
         if (Object.getOwnPropertyDescriptor(v, key)) onError('shadowed raster accessors')
       }
       if (Object.getOwnPropertySymbols(v).length) onError('symbolic raster fields')
-      const length = typedLength.call(v) as number
-      if (Object.getOwnPropertyNames(v).length !== length) onError('extra raster properties')
       if (typeof SharedArrayBuffer !== 'undefined' && typedBuffer.call(v) instanceof SharedArrayBuffer) onError('shared image memory')
+      const length = typedLength.call(v) as number
       if (maxTypedArrayLength && length > maxTypedArrayLength(v)) onError('raster resource bound')
       raw += typedByteLength.call(v) as number
       if (raw > maxRawBytes) onError('raw image resource bound')
+      // Avoid multi-megabyte string allocations from Object.getOwnPropertyNames on large rasters.
+      if (length <= 4096 && Object.getOwnPropertyNames(v).length !== length) onError('extra raster properties')
       if (countTypedArrayWireBytes) {
         add(2, true)
-        for (let i = 0; i < length; i++) add((i ? 1 : 0) + String(v[i]).length, true)
+        for (let i = 0; i < length; i++) {
+          const val = v[i]!
+          const digits = val < 10 ? 1 : val < 100 ? 2 : val < 1000 ? 3 : val < 10000 ? 4 : 5
+          add((i ? 1 : 0) + digits, true)
+        }
       }
       return
     }

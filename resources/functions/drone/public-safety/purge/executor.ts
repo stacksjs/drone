@@ -4,7 +4,7 @@ import type { PurgeRow, PurgeScopeRow, PurgeItemRow } from './internal'
 import type { PurgeProgress, PurgeOutcome } from './types'
 import { randomUUID } from 'node:crypto'
 import { lstatSync } from 'node:fs'
-import { asRow, asRows, lockRow, mutationCount, resolvedDatabaseDriver, writeTransaction } from '@stacksjs/database/runtime'
+import { asRow, asRows, lockRow, mutationCount, resolvedDatabaseDriver, sql, writeTransaction } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { PublicSafetyAccessError } from '../access/errors'
 import { maximumVersion } from '../access/mutations'
@@ -244,7 +244,8 @@ async function minimize(tx: TransactionHandle, context: Context, maxRows: number
 }
 async function retireMetadata(tx: TransactionHandle, context: Context, maxRows: number): Promise<boolean> {
   requirePurgeEnabled()
-  if (context.row.state !== 'complete' || !context.row.receipt_retain_until_iso || Date.parse(context.row.receipt_retain_until_iso) > Date.now()) purgeConflict()
+  const retainUntil = context.row.receipt_retain_until_iso ? Date.parse(context.row.receipt_retain_until_iso) : Number.NaN
+  if (context.row.state !== 'complete' || !Number.isFinite(retainUntil) || retainUntil > Date.now()) purgeConflict()
   for (const [table, column, id] of [[purgeTables.event, 'purge_id', context.row.id], ['public_safety_retention_events', 'scope_id', context.scope.id], ['public_safety_incident_members', 'incident_id', context.incident.id]] as const) {
     const rows = asRows<{ id: number }>(await tx.selectFrom(table).select('id').where(column, '=', id).orderBy('id', 'asc').limit(maxRows).execute())
     if (rows.length) { requirePurgeEnabled(); await tx.deleteFrom(table).where('id', 'in', rows.map(value => value.id)).execute(); return false }
@@ -262,8 +263,15 @@ export async function runPublicSafetyPurgeBatch(options: BatchOptions = {}): Pro
   if (options.maxPurges !== undefined && options.maxPurges !== 1 || !Number.isInteger(maxItems) || maxItems < 1 || maxItems > 16 || !Number.isInteger(maxRows) || maxRows < 1 || maxRows > 100 || maxBytes !== 33554432 || !Number.isInteger(budgetMs) || budgetMs < 1 || budgetMs > 5000) throw new PublicSafetyAccessError(422, 'Invalid internal purge batch bound')
   if (options.purgeKey !== undefined) purgeUuid(options.purgeKey)
   const { db } = await import('@stacksjs/database/runtime')
-  let query = db.primary.selectFrom(purgeTables.purge).selectAll().where('next_eligible_at_iso', '<=', new Date().toISOString()).orderBy('next_eligible_at_iso', 'asc').orderBy('id', 'asc')
-  if (options.purgeKey) query = query.where('purge_key', '=', options.purgeKey)
+  let query = db.primary.selectFrom(purgeTables.purge).selectAll().where('next_eligible_at_iso', '<=', new Date().toISOString())
+  if (options.purgeKey) {
+    query = query.where('purge_key', '=', options.purgeKey)
+  }
+  else {
+    // Exclude non-runnable blocked rows in SQL before LIMIT 32 so stalled purges cannot starve eligible ones.
+    query = query.whereRaw(sql`(state <> 'blocked' OR (sealed_totals_json = '{}' AND build_digest IS NOT NULL AND ((db_state <> 'complete' AND db_state <> 'blocked') OR (fs_state <> 'complete' AND fs_state <> 'blocked'))))`)
+  }
+  query = query.orderBy('next_eligible_at_iso', 'asc').orderBy('id', 'asc')
   const candidates = asRows<PurgeRow>(await query.limit(options.purgeKey ? 1 : 32).execute())
   const selected = candidates.find(hasRunnableArm)
   if (!selected) return { unitsCommitted: 0, enabled: true, selected: false }
@@ -277,7 +285,8 @@ export async function runPublicSafetyPurgeBatch(options: BatchOptions = {}): Pro
       if (context.row.build_digest === null && context.row.sealed_totals_json === '{}') await writeTransaction(async tx => { const value = await current(tx, selected.id); await buildPurgePage(tx, value.row, value.incident, value.scope) }, { retries: 0 })
       else if (context.row.state === 'complete') {
         phase = 'retire'
-        if (!context.row.receipt_retain_until_iso || Date.parse(context.row.receipt_retain_until_iso) > Date.now()) break
+        const retainUntil = context.row.receipt_retain_until_iso ? Date.parse(context.row.receipt_retain_until_iso) : Number.NaN
+        if (!Number.isFinite(retainUntil) || retainUntil > Date.now()) break
         const retiredAll = await writeTransaction(async tx => retireMetadata(tx, await current(tx, selected.id), maxRows), { retries: 0 })
         units++
         if (retiredAll) break

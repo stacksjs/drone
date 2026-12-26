@@ -9,6 +9,7 @@ import { captureSingleStill, savePayloadCapture } from '../../resources/function
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 import { captureStillSeries } from '../../resources/functions/drone/payloads/series'
 import { prepareStillCorrection } from '../../resources/functions/drone/payloads/rectify'
+import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'payloads:capture',
@@ -25,35 +26,41 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      if (!options.output || !['replay', 'imx500'].includes(options.driver)) throw new TypeError('Supply --output and a replay or imx500 driver')
-      if (options.fullStill && (options.driver !== 'imx500' || options.series !== undefined))
+      const output = requireStringOption(options.output, 'Supply --output and a replay or imx500 driver')
+      const driver = requireStringOption(options.driver ?? 'replay', 'Supply --output and a replay or imx500 driver')
+      const seriesPath = optionalStringOption(options.series, 'Supply a single --series file path')
+      const rectifyPath = optionalStringOption(options.rectify, 'Supply a single --rectify file path')
+      const framesRaw = optionalStringOption(options.frames, 'Supply a single --frames count')
+      const projectPath = optionalStringOption(options.project, 'Supply a single --project directory path')
+      if (!['replay', 'imx500'].includes(driver)) throw new TypeError('Supply --output and a replay or imx500 driver')
+      if (options.fullStill && (driver !== 'imx500' || seriesPath !== undefined))
         throw new TypeError('Full still requires one IMX500 exposure without a series')
-      if ((options.series === undefined) !== (options.frames === undefined)
-        || options.series !== undefined && (options.driver !== 'imx500' || !options.rectify || !/^[1-9][0-9]{0,2}$/.test(String(options.frames))))
+      if ((seriesPath === undefined) !== (framesRaw === undefined)
+        || seriesPath !== undefined && (driver !== 'imx500' || !rectifyPath || !/^[1-9][0-9]{0,2}$/.test(framesRaw!)))
         throw new TypeError('Series requires imx500, --rectify and an explicit --frames count')
-      if (options.piHealth && options.series === undefined) throw new TypeError('Pi health requires an IMX500 series')
-      if (options.driver === 'replay') {
-        if (options.rectify !== undefined) throw new TypeError('Lens correction requires imx500')
+      if (options.piHealth && seriesPath === undefined) throw new TypeError('Pi health requires an IMX500 series')
+      if (driver === 'replay') {
+        if (rectifyPath !== undefined) throw new TypeError('Lens correction requires imx500')
         const result = await runPayloadBench()
         if (!result.capture) throw new Error('Replay capture unavailable')
-        await printAsync(payloadJson(await savePayloadCapture(result.capture, options.output)))
+        await printAsync(payloadJson(await savePayloadCapture(result.capture, output)))
       }
       else {
-        const correction = options.rectify === undefined ? null
-          : prepareStillCorrection(await readMissionFile(options.rectify, { preserveBom: true, maxBytes: 512 * 1024 }), options.fullStill)
-        const series: unknown = options.series === undefined ? undefined : JSON.parse(await readMissionFile(options.series, { maxBytes: 4096 }))
+        const correction = rectifyPath === undefined ? null
+          : prepareStillCorrection(await readMissionFile(rectifyPath, { preserveBom: true, maxBytes: 512 * 1024 }), options.fullStill)
+        const series: unknown = seriesPath === undefined ? undefined : JSON.parse(await readMissionFile(seriesPath, { maxBytes: 4096 }))
         const monitor = options.piHealth ? startPiSeriesHealth() : undefined
-        const adapter = await openPiAiCameraPayload({ project: options.project, fullResolution: options.fullStill })
+        const adapter = await openPiAiCameraPayload({ project: projectPath, fullResolution: options.fullStill })
         // This standalone acquisition command has no live owned sensor connection. Never invent a vehicle pose.
         const session = createPayloadCaptureSession({ adapter, poses: createPayloadPoseTimeline() })
         try {
           if (series !== undefined && correction) {
-            const result = await captureStillSeries(session, correction, options.output, series, Number(options.frames), monitor)
+            const result = await captureStillSeries(session, correction, output, series, Number(framesRaw), monitor)
             await printAsync(payloadJson(result))
             if (result.piHealth?.reviewRequired) process.exitCode = 2
             return
           }
-          await printAsync(payloadJson((await captureSingleStill(session, options.output, correction)).files))
+          await printAsync(payloadJson((await captureSingleStill(session, output, correction)).files))
         }
         finally { session.close() }
       }

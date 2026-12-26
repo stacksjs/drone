@@ -48,9 +48,15 @@ function update(current: SoilWalk, rows: SoilSample[]) {
 function prepareDownload(event: Event) {
   const current = walk(), rows = samples()
   if (!current || !rows.length) { event.preventDefault(); return }
-  const url = download() || soilDownload(current, rows)
-  if (!download()) download.set(url)
-  ;(event.currentTarget as HTMLAnchorElement).href = url
+  try {
+    const url = download() || soilDownload(current, rows)
+    if (!download()) download.set(url)
+    ;(event.currentTarget as HTMLAnchorElement).href = url
+  }
+  catch (cause) {
+    event.preventDefault()
+    message.set(cause instanceof Error && cause.message ? cause.message : 'Unable to prepare soil download.')
+  }
 }
 async function loadWalk(event: Event) {
   const field = event.target as HTMLInputElement

@@ -59,12 +59,13 @@ export function fitQuadrilateral(source: VolumeXY[], target: VolumeXY[]) {
     if (!(Math.hypot(result[0] - target[i]![0], result[1] - target[i]![1]) < 1e-5)) invalid()
   }
   return Object.assign(project, {
-    projectXY(px: number, py: number, out: { u: number, v: number }) {
+    projectXY(px: number, py: number, out: { u: number, v: number }): boolean {
       const x = (px - a.x) * invScale, y = (py - a.y) * invScale
       const w = 1 + h6 * x + h7 * y
-      if (!(w > 1e-6)) invalid()
+      if (!(w > 1e-6)) return false
       out.u = b.x + b.scale * (h0 * x + h1 * y + h2) / w
       out.v = b.y + b.scale * (h3 * x + h4 * y + h5) / w
+      return Number.isFinite(out.u) && Number.isFinite(out.v)
     },
   })
 }
@@ -162,7 +163,7 @@ export function registerPlane(input: unknown, width: number, height: number, tol
     if (orient * (e1x * (southMm - g1y) - e1y * (eastMm - g1x)) < t1) return false
     if (orient * (e2x * (southMm - g2y) - e2y * (eastMm - g2x)) < t2) return false
     if (orient * (e3x * (southMm - g3y) - e3y * (eastMm - g3x)) < t3) return false
-    forward.projectXY(eastMm, southMm, out)
+    if (!forward.projectXY(eastMm, southMm, out)) return false
     const u = out.u, v = out.v
     if (u < 0 || u >= width || v < 0 || v >= height) return false
     out.x = Math.floor(u)

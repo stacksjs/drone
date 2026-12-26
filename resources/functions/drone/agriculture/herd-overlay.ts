@@ -8,18 +8,19 @@ type Overlay = NonNullable<Awaited<ReturnType<typeof prepareHerdView>>['overlay'
 type Comparison = ReturnType<typeof compareHerdReference>
 
 export function herdGridPaths(report: Report) {
-  const { width, height } = report
-  const paths = ['', '', '', '']
+  const { width, height, grid } = report
+  const buckets: [string[], string[], string[], string[]] = [[], [], [], []]
   for (let y = 0; y < height; y++) {
+    const base = y * width
     for (let x = 0; x < width;) {
-      const state = report.grid[y * width + x]!
+      const bucket = Math.min(3, grid[base + x]!)
       let end = x + 1
-      while (end < width && report.grid[y * width + end] === state) end++
-      paths[Math.min(3, state)] += `M${x} ${y}h${end - x}v1h-${end - x}z`
+      while (end < width && Math.min(3, grid[base + end]!) === bucket) end++
+      buckets[bucket]!.push(`M${x} ${y}h${end - x}v1h-${end - x}z`)
       x = end
     }
   }
-  return paths
+  return buckets.map(parts => parts.join(''))
 }
 
 /** Private, self-contained operator copy. Only the exact validated photo and bounded numeric geometry enter the image. */

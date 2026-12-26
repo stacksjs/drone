@@ -281,6 +281,10 @@ function scanComponents(data: CheckerImage['data'], width: number, height: numbe
     }
     readings.push(reading)
   }
-  const duplicates = [...new Set(readings.map(r => r.code))].filter(code => readings.filter(r => r.code === code).length > 1)
-  return { family, status: 'review' as const, readings, duplicates, registrationAllowed: false as const }
+  const seenCodes = new Set<number>(), duplicateCodes = new Set<number>()
+  for (const reading of readings) {
+    if (seenCodes.has(reading.code)) duplicateCodes.add(reading.code)
+    else seenCodes.add(reading.code)
+  }
+  return { family, status: 'review' as const, readings, duplicates: [...duplicateCodes], registrationAllowed: false as const }
 }

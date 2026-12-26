@@ -3,7 +3,7 @@ import { constants } from 'node:fs'
 import { open, mkdir, rename, rm, unlink } from 'node:fs/promises'
 import { resolve, join, dirname } from 'node:path'
 import { diagnosticLimits } from './types'
-import { hashDiagnostic, parseDiagnosticsJournal } from './journal'
+import { decodeDiagnosticsBytes, hashDiagnostic, parseDiagnosticsJournal } from './journal'
 
 export async function syncDirectory(dir: string) {
   const handle = await open(dir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0))
@@ -40,24 +40,7 @@ export async function readDiagnosticsFile(path: string): Promise<string> {
       length += bytesRead
       if (length > diagnosticLimits.fileBytes) throw new RangeError('Diagnostic file grew beyond 4 MiB')
     }
-    const slice = bytes.subarray(0, length)
-    let lastNewline = -1
-    for (let i = slice.length - 1; i >= 0; i--) {
-      if (slice[i] === 0x0A) { lastNewline = i; break }
-    }
-    const decoder = new TextDecoder('utf-8', { fatal: true })
-    if (lastNewline < 0) return decoder.decode(slice)
-    const completePrefix = decoder.decode(slice.subarray(0, lastNewline + 1))
-    const rawTail = slice.subarray(lastNewline + 1)
-    if (rawTail.length === 0) return completePrefix
-    try {
-      return completePrefix + decoder.decode(rawTail)
-    }
-    catch {
-      // Preserve exact discarded tail byte count using safe ASCII padding when the
-      // uncommitted crash tail was torn mid-UTF-8 sequence.
-      return completePrefix + ' '.repeat(rawTail.length)
-    }
+    return decodeDiagnosticsBytes(bytes.subarray(0, length))
   }
   finally { await file.close() }
 }

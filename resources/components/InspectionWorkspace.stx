@@ -49,7 +49,7 @@ const pending = useTimeout(() => {
 pending.stop()
 onDestroy(() => { pending.stop(); epoch.update(n => n + 1) })
 effect(() => { scenario(); clear() })
-effect(() => { const selected = frame(); if (selected) { pixelX.set(Math.floor(selected.image.width / 2)); pixelY.set(Math.floor(selected.image.height / 2)) } })
+effect(() => { const selected = frame(); formError.set(''); if (selected) { pixelX.set(Math.floor(selected.image.width / 2)); pixelY.set(Math.floor(selected.image.height / 2)) } })
 function pickPixel(event: MouseEvent) {
   const selected = frame()
   if (!selected || busy() || reviewBusy()) return
@@ -70,22 +70,33 @@ function pickPixelKey(event: KeyboardEvent) {
   else if (event.key === 'ArrowDown') { event.preventDefault(); pixelY.set(Math.min(selected.image.height - 1, Number(pixelY()) + step)) }
 }
 function execute() { clear(); repeating.set(false); busy.set(true); pending.start() }
-function repeatVisit() { if (!current() || baseline() || busy() || reviewBusy() || current()?.status !== 'completed') return; epoch.update(n => n + 1); runError.set(''); repeating.set(true); busy.set(true); pending.start() }
+function parsePixelCoord(value: unknown): number {
+  const raw = String(value ?? '').trim()
+  if (!raw) return Number.NaN
+  return Number(raw)
+}
+function repeatVisit() { if (!current() || baseline() || busy() || reviewBusy() || current()?.status !== 'completed') return; epoch.update(n => n + 1); runError.set(''); formError.set(''); repeating.set(true); busy.set(true); pending.start() }
 async function recordReview() {
   const run = current(), selected = frame(), context = epoch()
   if (!run || !selected || busy() || reviewBusy()) return
   if (reviews().length >= 64) { formError.set('This session has reached its 64 review limit'); return }
+  const submittedX = parsePixelCoord(pixelX()), submittedY = parsePixelCoord(pixelY())
+  if (!Number.isInteger(submittedX) || !Number.isInteger(submittedY)) { formError.set('Enter whole pixel coordinates.'); return }
+  const submittedNote = note(), submittedReviewer = reviewer(), submittedDecision = decision(), submittedModality = modality()
   reviewBusy.set(true); formError.set('')
   try {
-    const review = await createInspectionReview(run, { id: `review-${reviews().length + 1}`, captureId: selected.id, reviewerId: reviewer(), reviewedAt: new Date().toISOString(), decision: decision(), modality: modality(), pixel: [Number(pixelX()), Number(pixelY())], note: note() })
-    if (epoch() === context && captureId() === selected.id) { reviews.update(records => [...records, review]); note.set('') }
+    const review = await createInspectionReview(run, { id: `review-${reviews().length + 1}`, captureId: selected.id, reviewerId: submittedReviewer, reviewedAt: new Date().toISOString(), decision: submittedDecision, modality: submittedModality, pixel: [submittedX, submittedY], note: submittedNote })
+    if (epoch() === context) {
+      reviews.update(records => [...records, review])
+      if (note() === submittedNote && captureId() === selected.id) note.set('')
+    }
   }
   catch (failure) { if (epoch() === context) formError.set(failure instanceof Error ? failure.message : 'Review failed') }
   finally { if (epoch() === context) reviewBusy.set(false) }
 }
 function temperature(capture: InspectionCapture | null) {
-  if (!capture || !Number.isInteger(Number(pixelX())) || !Number.isInteger(Number(pixelY()))) return 'unavailable'
-  const x = Number(pixelX()), y = Number(pixelY())
+  const x = parsePixelCoord(pixelX()), y = parsePixelCoord(pixelY())
+  if (!capture || !Number.isInteger(x) || !Number.isInteger(y)) return 'unavailable'
   if (x < 0 || y < 0 || x >= capture.image.width || y >= capture.image.height) return 'unavailable'
   const value = capture.image.thermalCentiKelvin[y * capture.image.width + x]
   return value ? `${(value / 100 - 273.15).toFixed(2)} C (synthetic)` : 'background / nodata'

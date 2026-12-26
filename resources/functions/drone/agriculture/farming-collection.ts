@@ -12,7 +12,7 @@ import { compileSurveyMission } from '../mapping/runtime'
 import { surveyDatasetLimits } from '../mapping/quality'
 import { sha256Hex } from '../shared/digest'
 import { assertWellFormedUtf16, validatePlainData } from '../shared/plain-data'
-import { agricultureEvidenceLimits, agricultureRecordingJson, parseAgricultureRecording } from './evidence'
+import { agricultureEvidenceLimits, encodeValidatedAgricultureRun, parseAgricultureRecording, validateAgricultureRun } from './evidence'
 import { buildAgricultureDataset, writeAgricultureDataset } from './export'
 import { farmingProducerSourcePaths, observeFarmingProducer } from './farming-producer'
 import { processValidatedAgriculture } from './layer'
@@ -217,14 +217,15 @@ export async function collectFarmingObservation(requestJson: string, directory: 
     // This private intended document is published only after the matching second observation.
     const producerJson = json(producer, 131072)
     await mkdir(root, { mode: 0o700 })
-    // The serializer validates the generated run before encoding it.
-    const recording = agricultureRecordingJson(simulateAgriculture({ config: request.config, ...request.simulation }))
-    const run = parseAgricultureRecording(recording)
+    // Validate the simulated run once, reuse its calibrated buffers, and encode directly.
+    const run = validateAgricultureRun(simulateAgriculture({ config: request.config, ...request.simulation }))
+    const recording = encodeValidatedAgricultureRun(run)
+    if (Buffer.byteLength(recording, 'utf8') > agricultureEvidenceLimits.recordingBytes) throw new RangeError('farming-collection-limit')
     const layer = processValidatedAgriculture(run)
     const layerJson = json(layer, 16777216, true)
     const record = collectionRecord(request, bytes, run, layer, producerJson, recording)
-    const preflightResultJson = json(record, 16776192)
-    if (!preflightResultJson) return unavailable()
+    ordinary(record)
+    if (Buffer.byteLength(JSON.stringify(record)) + 1 > 16776192) throw new RangeError('farming-collection-limit')
     const dataset = await writeAgricultureDataset(join(root, 'dataset'), run, [], { recording, layer, layerJson })
     // Read back sequentially. These compare exact retained bytes, not only intended in-memory hashes.
     if (await readMissionFile(join(root, 'dataset/recording.json'), { maxBytes: 16777216, preserveBom: true }) !== recording) return unavailable()

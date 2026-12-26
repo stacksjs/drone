@@ -32,7 +32,7 @@ export function jpegFrame(bytes: Uint8Array) {
     if (offset + 2 > bytes.length || marker === 0 || (marker >= 208 && marker <= 217)) invalid()
     const size = view.getUint16(offset)
     if (size < 2 || offset + size > bytes.length) invalid()
-    if (marker >= 192 && marker <= 207 && marker !== 196) {
+    if (marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204) {
       if (frame || (marker !== 192 && marker !== 194) || size < 11 || bytes[offset + 2] !== 8 || size !== 8 + 3 * bytes[offset + 7]!) invalid()
       const height = view.getUint16(offset + 3), width = view.getUint16(offset + 5)
       if (width < 2 || height < 2 || width > 16384 || height > 16384 || width * height > 32000000) invalid()

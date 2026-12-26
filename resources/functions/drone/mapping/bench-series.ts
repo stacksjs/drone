@@ -108,6 +108,7 @@ export async function verifyBenchSeries(directory: string, digest: string, repro
     maxCycleMs = Math.max(maxCycleMs, row.cycleMs)
     lastCycleMs = row.cycleMs
     last = capture
+    if ((reproduceImages || sequence % 16 === 0) && typeof Bun !== 'undefined' && typeof Bun.gc === 'function') Bun.gc(true)
   }
   requireMatch(index.frameTotal === frameTotal && index.maxCycleMs === maxCycleMs && index.maxExposureGapMs === maxExposureGapMs)
   const health = index.piHealth

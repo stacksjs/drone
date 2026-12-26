@@ -39,12 +39,22 @@ export function demoLedger(jobs: number, price: number, shared: number, fee: num
     ? [row[0], row[1], price, shared, ...row.slice(4)] : row)
   const parcels = rows.slice(work + 1, attempts)
   const attemptRows = rows.slice(attempts + 1)
-  const repeat = (records: string[][], indexes: number[]) => Array.from({ length: jobs }, (_, i) =>
-    records.map(row => row.map((field, index) => {
-      if (indexes.includes(index)) return field + '-' + i
-      if (index === 6 && row[1] === 'service') return row[2] === 'west' ? Math.floor(fee / 2) : Math.ceil(fee / 2)
-      return field
-    }))).flat()
+  const serviceRows = attemptRows.filter(row => row[1] === 'service').length
+  const repeat = (records: string[][], indexes: number[]) => Array.from({ length: jobs }, (_, i) => {
+    let serviceSeen = 0
+    return records.map((row) => {
+      const serviceIdx = row[1] === 'service' ? serviceSeen++ : -1
+      return row.map((field, index) => {
+        if (indexes.includes(index)) return field + '-' + i
+        if (index === 6 && serviceIdx >= 0 && serviceRows > 0) {
+          const baseShare = Math.floor(fee / serviceRows)
+          const extra = serviceIdx >= serviceRows - (fee % serviceRows) ? 1 : 0
+          return String(baseShare + extra)
+        }
+        return field
+      })
+    })
+  }).flat()
   return [...options, ...repeat(parcels, [0]), rows[attempts]!, ...repeat(attemptRows, [0, 2])].map(row => row.join(',')).join('\n')
 }
 

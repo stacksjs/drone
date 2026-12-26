@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseStrictPositiveInt, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'public-safety:access <user-id>',
@@ -12,11 +13,14 @@ export default defineCommand({
   },
   async handle(options, userId) {
     try {
-      if (!/^\d+$/.test(userId) || !/^\d+$/.test(options.minutes) || !options.output) throw new TypeError('Provide a numeric user ID, whole token minutes and --output')
+      const parsedUserId = parseStrictPositiveInt(userId, 'Provide a numeric user ID, whole token minutes and --output')
+      const parsedMinutes = parseStrictPositiveInt(options.minutes ?? '30', 'Provide a numeric user ID, whole token minutes and --output')
+      const mode = requireStringOption(options.mode ?? 'read', 'Provide a numeric user ID, whole token minutes and --output')
+      const output = requireStringOption(options.output, 'Provide a numeric user ID, whole token minutes and --output')
       // Buddy has already selected this application and its database. Keep native ORM/auth
       // discovery out of the standalone simulator binary and browser entrypoints.
       const { provisionIncidentAccess } = await import('../../resources/functions/drone/public-safety/access/provision')
-      const report = await provisionIncidentAccess({ userId: Number(userId), mode: options.mode as 'read' | 'coordinate', createIncidents: options.createIncidents, minutes: Number(options.minutes), output: options.output })
+      const report = await provisionIncidentAccess({ userId: parsedUserId, mode: mode as 'read' | 'coordinate', createIncidents: options.createIncidents, minutes: parsedMinutes, output })
       await printAsync(JSON.stringify(report, null, 2))
     }
     catch (error) { await printErrorAsyncSafe(error instanceof TypeError ? error.message : 'Incident access provisioning failed'); process.exitCode = 1 }

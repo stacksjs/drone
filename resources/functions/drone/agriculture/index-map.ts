@@ -3,6 +3,7 @@ import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { indexGeoTiff } from '../mapping/geotiff'
 import { readBytes } from '../mapping/photo'
+import { parseJsonSafe } from '../shared/browser-files'
 import { indexBlocks } from './index-blocks'
 import { id, int, record } from './patrol-input'
 import { pestHash } from './pests'
@@ -16,8 +17,8 @@ function number(value: unknown) {
 
 async function readIndex(metadata: string) {
   const input = await readBytes(metadata, 8192, 1)
-  const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input))
-  const rectangular = raw?.profile === 'paired-index-f32le-v2'
+  const raw = parseJsonSafe(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(input), invalid)
+  const rectangular = !!raw && typeof raw === 'object' && (raw as { profile?: unknown }).profile === 'paired-index-f32le-v2'
   const data = record(raw, 'profile source visit grid bands width height crs westM northM pitchM noData redSha256 nirSha256'
     + (rectangular ? ' rowPitchM' : ''))
   const { source, crs } = data

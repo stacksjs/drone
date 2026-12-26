@@ -1,11 +1,12 @@
-import { createHash } from 'node:crypto'
+import { parseJsonSafe } from '../shared/browser-files'
+import { sha256Hex } from '../shared/digest'
 import { importGeoTiffSurface } from '../volumes/geotiff'
 import { importGridSurface } from '../volumes/import'
 import { validateSurfaceMetadata, validateSurfaceReference } from '../volumes/validation'
 
 export const checkpointLimits = Object.freeze({ points: 4096, bytes: 1048576, metadataBytes: 32768 })
 function invalid(): never { throw new TypeError('Invalid elevation checkpoint evidence') }
-function hash(text: string) { return createHash('sha256').update(text).digest('hex') }
+const hash = sha256Hex
 function fields(value: unknown, keys: string[]): asserts value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) invalid()
 }
@@ -32,14 +33,14 @@ function axis(position: number, start: number, step: number, count: number, radi
 export async function evaluateElevationGrid(source: string | Uint8Array, declaration: string, checkpoints: string) {
   if (typeof declaration !== 'string' || Buffer.byteLength(declaration) > checkpointLimits.metadataBytes
     || typeof checkpoints !== 'string' || Buffer.byteLength(checkpoints) > checkpointLimits.bytes) invalid()
-  const input: unknown = JSON.parse(checkpoints)
+  const input: unknown = parseJsonSafe(checkpoints, invalid)
   fields(input, ['version', 'independence', 'evidence', 'metadataSha256', 'reference', 'toleranceM', 'points'])
   if (input.version !== 1 || input.independence !== 'declared-held-out' || input.metadataSha256 !== hash(declaration)
     || !Array.isArray(input.points) || !input.points.length || input.points.length > checkpointLimits.points) invalid()
   const toleranceM = metres(input.toleranceM, 0, 100000)
   const reference = validateSurfaceReference(input.reference)
   const { metadata, geometry: grid } = typeof source === 'string'
-    ? await importGridSurface(source, validateSurfaceMetadata(JSON.parse(declaration)))
+    ? await importGridSurface(source, validateSurfaceMetadata(parseJsonSafe(declaration, invalid)))
     : await importGeoTiffSurface(source, declaration)
   const evidence = metadata.provenance.evidence === 'synthetic' ? 'synthetic' : 'operator-declared-survey'
   if (input.evidence !== evidence || grid.kind !== 'cell-grid' || JSON.stringify(reference) !== JSON.stringify(metadata.reference)

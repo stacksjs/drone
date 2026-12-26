@@ -1,6 +1,7 @@
 import type { DiagnosticEntry, DiagnosticEvent, DiagnosticExit, DiagnosticFooter, DiagnosticHeader, DiagnosticJournal, DiagnosticLimits, DiagnosticProvenance, RecordedRuntimeFrame } from './types'
 import type { RuntimeFrame } from '../runtime/protocol'
 import { encodeRuntimeFrame } from '../runtime/protocol'
+import { parseStrictJson } from '../shared/browser-files'
 import { diagnosticHealthCodes, diagnosticLimits } from './types'
 import { utf8ByteLength } from '../shared/utf8'
 
@@ -84,8 +85,28 @@ export function validateDiagnosticEvent(input: unknown): DiagnosticEvent {
   return { kind: 'runtime', direction: e.direction as 'rx' | 'tx', frame: recordRuntimeFrame(frame) }
 }
 export async function sealDiagnostic<T extends object>(body: T): Promise<T & { hash: string }> { return { ...body, hash: await hashDiagnostic(JSON.stringify(body)) } }
+
+/** Decode raw diagnostic journal bytes while preserving exact byte counts for torn UTF-8 crash tails. */
+export function decodeDiagnosticsBytes(slice: Uint8Array): string {
+  let lastNewline = -1
+  for (let i = slice.length - 1; i >= 0; i--) {
+    if (slice[i] === 0x0A) { lastNewline = i; break }
+  }
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  if (lastNewline < 0) return decoder.decode(slice)
+  const completePrefix = decoder.decode(slice.subarray(0, lastNewline + 1))
+  const rawTail = slice.subarray(lastNewline + 1)
+  if (rawTail.length === 0) return completePrefix
+  try {
+    return completePrefix + decoder.decode(rawTail)
+  }
+  catch {
+    return completePrefix + ' '.repeat(rawTail.length)
+  }
+}
+
 function parseDiagnosticJson(line: string): unknown {
-  try { return JSON.parse(line) }
+  try { return parseStrictJson(line) }
   catch { throw new TypeError('Malformed diagnostic JSON line') }
 }
 /** Hash-chain validation is accidental-corruption detection, not sender authentication. Only a partial final line is recoverable. */

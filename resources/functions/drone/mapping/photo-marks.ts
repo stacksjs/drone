@@ -16,11 +16,14 @@ function decimal(value: string) {
   return Number(value)
 }
 
-function lines(text: string, bytes: number) {
+function lines(text: string, bytes: number, preserveTrailingBlank = false) {
   requireValid(text.length <= bytes && !/[^\x20-\x7e\t\r\n]/.test(text))
-  const rows = text.replace(/\r?\n$/, '').split(/\r?\n/, 10001)
+  const normalized = preserveTrailingBlank ? text : text.replace(/\r?\n$/, '')
+  const rows = normalized.split(/\r?\n/, 10001)
   requireValid(rows.length < 10001)
-  return rows.filter(line => !line.startsWith('#'))
+  const filtered = rows.filter(line => !line.startsWith('#'))
+  if (preserveTrailingBlank && filtered.length % 2 === 1 && filtered.at(-1) === '') filtered.pop()
+  return filtered
 }
 
 // Read a single shared SIMPLE_RADIAL camera and the pose half of each
@@ -37,7 +40,7 @@ export function photoModel(cameraText: string, imageText: string) {
   requireValid(parameters[0] > 0 && parameters[1] >= 0 && parameters[1] < width && parameters[2] >= 0 && parameters[2] < height)
   const poses = new Map<string, PhotoPose>()
   const ids = new Set<string>()
-  const images = lines(imageText, photoLimits.images)
+  const images = lines(imageText, photoLimits.images, true)
   requireValid(images.length >= 6 && images.length <= 8192 && images.length % 2 === 0)
   for (let i = 0; i < images.length; i += 2) {
     const line = images[i]!

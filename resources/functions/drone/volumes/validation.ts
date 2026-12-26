@@ -1,5 +1,5 @@
 import type { KnownSurface, SurfaceMetadata, SurfaceReference, VolumeBase, VolumeBoundary, VolumeReference, VolumeRequest, VolumeXY } from './types'
-import { volumeBounds, volumeBoundsOverlap, volumeCross2D, volumeInsideRing, volumeIntersectConvex, volumeOnSegment, volumeSamePoint, volumeSegmentsTouch, volumeSignedArea } from './geometry'
+import { volumeBounds, volumeBoundsOverlap, volumeCross2D, volumeGeometryEpsilon, volumeInsideRing, volumeIntersectConvex, volumeOnSegment, volumeSamePoint, volumeSegmentsTouch, volumeSignedArea } from './geometry'
 
 export const volumeLimits = Object.freeze({ vertices: 32768, primitives: 16384, gridCells: 32768, boundaryVertices: 64, holes: 8, integrationPieces: 32768, candidatePairs: 500000, clippingCandidates: 1000000 })
 function fail(message: string): never { throw new Error(`Volume input: ${message}`) }
@@ -154,7 +154,8 @@ function boundary(input: unknown): VolumeBoundary {
     for (let i = 0; i < points.length; i++) {
       if (volumeSamePoint(points[i]!, points[(i + 1) % points.length]!)) fail('boundary ring has repeated adjacent vertex or explicit closing vertex')
       const prev = points[(i + points.length - 1) % points.length]!, next = points[(i + 1) % points.length]!
-      if (Math.abs(volumeCross2D(prev, points[i]!, next)) < 1e-9 && !volumeOnSegment(points[i]!, prev, next)) fail('boundary doubles back along an edge')
+      const edgeScale = Math.max(1, Math.hypot(points[i]![0] - prev[0], points[i]![1] - prev[1]), Math.hypot(next[0] - points[i]![0], next[1] - points[i]![1]))
+      if (Math.abs(volumeCross2D(prev, points[i]!, next)) < volumeGeometryEpsilon * edgeScale && !volumeOnSegment(points[i]!, prev, next)) fail('boundary doubles back along an edge')
       for (let j = i + 1; j < points.length; j++) {
         if (j === i + 1 || i === 0 && j === points.length - 1) continue
         if (volumeSegmentsTouch(points[i]!, points[(i + 1) % points.length]!, points[j]!, points[(j + 1) % points.length]!)) fail('boundary ring self-intersects or touches')
@@ -180,7 +181,17 @@ function base(input: unknown): VolumeBase {
   return { kind: 'plane', anchorM: point(b.anchorM, 'base anchor', 3) as [number, number, number], gradientEast: finite(b.gradientEast, 'base east gradient', -100, 100), gradientNorth: finite(b.gradientNorth, 'base north gradient', -100, 100), assumption: text(b.assumption, 'base assumption'), evidence: literal(b.evidence, 'base evidence', ['synthetic', 'operator-assumed', 'operator-declared-survey']), verticalBoundM: bound(b.verticalBoundM, 'base vertical bound') }
 }
 function canonicalBoundary(value: VolumeBoundary): string {
-  const canonical = (ring: VolumeXY[]) => {
+  const canonical = (inputRing: VolumeXY[]) => {
+    const ring = inputRing.map(p => [...p] as VolumeXY)
+    let changed = true
+    while (changed && ring.length > 3) {
+      changed = false
+      for (let i = 0; i < ring.length; i++) {
+        if (volumeOnSegment(ring[i]!, ring[(i + ring.length - 1) % ring.length]!, ring[(i + 1) % ring.length]!)) {
+          ring.splice(i, 1); changed = true; break
+        }
+      }
+    }
     const variants: string[] = []
     for (const order of [ring, [...ring].reverse()]) for (let i = 0; i < ring.length; i++) variants.push(JSON.stringify([...order.slice(i), ...order.slice(0, i)]))
     return variants.sort()[0]!

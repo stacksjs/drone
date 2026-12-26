@@ -30,47 +30,52 @@ export async function writeSurveyDataset(directory: string, input: SurveyRun) {
 
 export async function encodeSurveyDataset(input: SurveyRun) {
   validateSurveyDataset(input)
-  const run = structuredClone(input)
-  const quality = surveyQualityValidated(run)
+  // Detach metadata upfront without duplicating all RGBA frame buffers simultaneously in RAM.
+  const plan = structuredClone(input.plan)
+  const mission = structuredClone(input.mission)
+  const trace = structuredClone(input.trace)
+  const path = structuredClone(input.path)
+  const captureMeta = input.captures.map(capture => structuredClone(Object.fromEntries(Object.entries(capture).filter(([key]) => key !== 'rgba')) as Omit<SurveyRun['captures'][number], 'rgba'>))
+  const quality = surveyQualityValidated({ ...input, plan, mission, trace, path })
   const encoded: { filename: string, bytes: Uint8Array }[] = []
   const images: Record<string, unknown>[] = []
   let encodedBytes = 0
-  // Validate and encode everything before touching the destination. Detaching
-  // above keeps mutation during an asynchronous codec call out of the dataset.
-  for (const capture of run.captures) {
-    const image = createImageData(capture.width, capture.height, { hasAlpha: true, bitDepth: 8 })
+  // Validate and encode one frame at a time before touching the destination.
+  for (let i = 0; i < input.captures.length; i++) {
+    const capture = input.captures[i]!
+    const metadata = captureMeta[i]!
+    const image = createImageData(metadata.width, metadata.height, { hasAlpha: true, bitDepth: 8 })
     image.data.set(capture.rgba)
     const bytes = await encode(image, 'png')
     encodedBytes += bytes.length
     if (encodedBytes > surveyDatasetLimits.rawBytes) throw new SurveyCollectionLimit('png', encodedBytes, surveyDatasetLimits.rawBytes, 'Encoded survey dataset exceeds resource bound')
-    encoded.push({ filename: capture.filename, bytes })
-    const metadata = Object.fromEntries(Object.entries(capture).filter(([key]) => key !== 'rgba'))
+    encoded.push({ filename: metadata.filename, bytes })
     images.push({ ...metadata, mimeType: 'image/png', byteLength: bytes.length, sha256: sha256(bytes) })
   }
-  const planJson = JSON.stringify(run.plan), traceJson = JSON.stringify(run.trace)
+  const planJson = JSON.stringify(plan), traceJson = JSON.stringify(trace)
   const manifest = {
-    version: run.version, evidence: run.evidence, physicalFlightEnabled: false, collectionOnly: true, reconstructionPerformed: false,
+    version: input.version, evidence: input.evidence, physicalFlightEnabled: false, collectionOnly: true, reconstructionPerformed: false,
     physicalAccuracyVerified: false, contentAuthentication: 'unsigned-content-hashes',
     persistence: { protocol: 'exclusive-files-and-directory-fsync-before-manifest-link', hardwarePowerLossTested: false },
-    renderer: run.version === 2 ? exposureModel(run.plan, run.readoutUs) : { id: 'ned-checker-landmarks', version: 1, seed: null, exposureModel: 'instantaneous-midpoint', rollingShutterModeled: false },
+    renderer: input.version === 2 ? exposureModel(plan, input.readoutUs) : { id: 'ned-checker-landmarks', version: 1, seed: null, exposureModel: 'instantaneous-midpoint', rollingShutterModeled: false },
     absoluteHeadingObserved: false, uncertaintyEvidence: 'declared-fixture-bounds',
     horizontalCrs: 'EPSG:4326', axisOrder: 'longitude-latitude', angleUnit: 'degree', heightUnit: 'metre', heightDatum: 'WGS84_ELLIPSOID',
     localFrame: 'LOCAL_NED', quaternionConvention: 'WXYZ_BODY_FRD_TO_LOCAL_NED', opticalAxes: 'RIGHT_DOWN_FORWARD',
     clockDomain: 'fixture-monotonic-ms', utcAvailable: false, headingAlignment: 'initial-simulation-north',
-    status: run.status, reason: run.reason, boardNeutral: run.boardNeutral, imageCount: images.length,
-    origin: run.plan.config.origin, cameraCalibration: run.plan.config.calibration, calibrationValidationSamples: run.plan.config.heldOut,
+    status: input.status, reason: input.reason, boardNeutral: input.boardNeutral, imageCount: images.length,
+    origin: plan.config.origin, cameraCalibration: plan.config.calibration, calibrationValidationSamples: plan.config.heldOut,
     physicalCalibrationVerified: false, nativePhotogrammetryCameraOverride: false,
-    planSha256: sha256(planJson), traceSha256: sha256(traceJson), plan: run.plan, mission: run.mission, trace: run.trace, path: run.path,
+    planSha256: sha256(planJson), traceSha256: sha256(traceJson), plan, mission, trace, path,
     images,
   }
-  const geo = ['EPSG:4326', ...run.captures.map(c => `${c.filename} ${c.pose.geodetic.longitudeDeg} ${c.pose.geodetic.latitudeDeg} ${c.pose.geodetic.ellipsoidHeightM}`)].join('\n') + '\n'
+  const geo = ['EPSG:4326', ...captureMeta.map(c => `${c.filename} ${c.pose.geodetic.longitudeDeg} ${c.pose.geodetic.latitudeDeg} ${c.pose.geodetic.ellipsoidHeightM}`)].join('\n') + '\n'
   const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`, qualityJson = `${JSON.stringify(quality, null, 2)}\n`
   const manifestBytes = Buffer.byteLength(manifestJson, 'utf8')
   if (manifestBytes > surveyDatasetLimits.metadataBytes)
     throw new SurveyCollectionLimit('metadata', manifestBytes, surveyDatasetLimits.metadataBytes, 'Survey manifest exceeds resource bound')
   const readme = [
-    'Drone survey collection dataset, version ' + run.version,
-    ...(run.version === 2 ? ['Frame poses and footprints refer to the midpoint. See manifest.renderer for row timing and the synthetic motion model.'] : []),
+    'Drone survey collection dataset, version ' + input.version,
+    ...(input.version === 2 ? ['Frame poses and footprints refer to the midpoint. See manifest.renderer for row timing and the synthetic motion model.'] : []),
     '',
     'This is synthetic collection evidence from the owned runtime. No photogrammetric reconstruction has been performed.',
     'manifest.json is the completion marker. Its SHA-256 digests identify bytes but are unsigned and do not authenticate their producer.',

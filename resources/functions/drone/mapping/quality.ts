@@ -2,7 +2,7 @@ import { simulationLength } from '../estimation/simulation-math'
 import { surveyGrid, surveyGridSize } from './survey-grid'
 import { exposureModel } from './exposure'
 import { surveyDatasetImageLimit, surveyRawByteLimit } from './capture-limits'
-import type { SurveyCapture, SurveyPoint, SurveyRun } from './types'
+import type { SurveyCapture, SurveyRun } from './types'
 import type { SensorVector } from '../sensors/types'
 import { validatePlainData } from '../shared/plain-data'
 import { geodeticToNed } from '../estimation/frames'
@@ -11,6 +11,7 @@ import type { SurveyModel } from './planner'
 import { validatedSurveyMission } from './mission-budget'
 import { createSurveyPlan, createSurveySortie, routeDistance, routeModels } from './planner'
 import { missionLimits, replayMission } from '../missions/engine'
+import { volumeBounds, volumeInsideRing } from '../volumes/geometry'
 import { projectSurveyFootprint } from './geometry'
 
 /** Export and browser work share the same bounded, simulation-only contract. */
@@ -69,10 +70,15 @@ export function validateSurveyDataset(input: unknown, candidates?: readonly Surv
   if (!record(run.plan)) fail('invalid plan')
   const models = routeModels(run.plan).filter((model) => {
     if (candidates && !candidates.includes(model)) return false
-    if (run.plan.routeModel !== 'campaign') return same(createSurveyPlan(run.plan.config, model), run.plan)
-    if (!run.plan.sortie) return false
-    const plan = createSurveySortie(run.plan.config, run.plan.sortie.number)
-    return same(plan, run.plan) && same(validatedSurveyMission(plan, 'scaled'), run.mission)
+    try {
+      if (run.plan.routeModel !== 'campaign') return same(createSurveyPlan(run.plan.config, model), run.plan)
+      if (!run.plan.sortie) return false
+      const plan = createSurveySortie(run.plan.config, run.plan.sortie.number)
+      return same(plan, run.plan) && same(validatedSurveyMission(plan, 'scaled'), run.mission)
+    }
+    catch {
+      return false
+    }
   })
   if (!models.length) fail('plan differs from its validated configuration')
   if (run.version === 2) exposureModel(run.plan, run.readoutUs)
@@ -130,14 +136,6 @@ export function validateSurveyDataset(input: unknown, candidates?: readonly Surv
     if (!Array.isArray(capture.footprintM) || capture.footprintM.length !== projected.length || capture.footprintM.some((point, i) => !vector(point, 2) || !near(point, projected[i]!))) fail('footprint differs from calibrated pose and terrain')
     unavailable(capture.rtk); unavailable(capture.ppk); unavailable(capture.gcps)
   }
-}
-function insideFootprint(point: SurveyPoint, polygon: SurveyPoint[]) {
-  let result = false
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const a = polygon[i]!, b = polygon[j]!
-    if ((a[1] > point[1]) !== (b[1] > point[1]) && point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0]) result = !result
-  }
-  return result
 }
 /** Estimated footprint sampling on the declared plane, never reconstructed or measured coverage. */
 export function surveyQuality(input: SurveyRun) {
@@ -202,12 +200,21 @@ export { surveyGrid } from './survey-grid'
 
 export function footprintCoverage(config: SurveyRun['plan']['config'], captures: Pick<SurveyCapture, 'footprintM'>[]) {
   const { grid, stepN, stepE, centres } = surveyGrid(config)
+  const boundedCaptures = captures.map(c => ({ footprintM: c.footprintM, bbox: volumeBounds(c.footprintM) }))
   let areaSamples = 0, coveredSamples = 0, overlappingSamples = 0
   for (const { point, included } of centres) {
     if (!included) continue
     areaSamples++
     let count = 0
-    for (const capture of captures) { if (insideFootprint(point, capture.footprintM)) count++; if (count >= 2) break }
+    const px = point[0], py = point[1]
+    for (let i = 0; i < boundedCaptures.length; i++) {
+      const { footprintM, bbox } = boundedCaptures[i]!
+      if (px < bbox[0] - 1e-9 || px > bbox[2] + 1e-9 || py < bbox[1] - 1e-9 || py > bbox[3] + 1e-9) continue
+      if (volumeInsideRing(point, footprintM)) {
+        count++
+        if (count >= 2) break
+      }
+    }
     if (count > 0) coveredSamples++
     if (count > 1) overlappingSamples++
   }

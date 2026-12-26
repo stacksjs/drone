@@ -1,3 +1,4 @@
+import { parseJsonSafe } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
 import { id, int, isCanonicalBase64, record } from './patrol-input'
 
@@ -6,7 +7,7 @@ export const herdDigest = sha256Hex
 function invalid(): never { throw new TypeError('Invalid herd patrol') }
 function parse(text: string) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > herdByteLimit) invalid()
-  return JSON.parse(text) as unknown
+  return parseJsonSafe(text, invalid)
 }
 function time(value: unknown) { return int(value, 0, 8640000000000000) }
 

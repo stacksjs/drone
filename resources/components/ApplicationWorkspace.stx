@@ -32,15 +32,19 @@ const indexedRun = derived(() => {
   const probes = new Map(current.probes.map(row => [row.atMs, row]))
   return { inputs, decisions, probes }
 })
+function parseStrictNumeric(value: unknown): number {
+  const raw = String(value ?? '').trim()
+  return raw ? Number(raw) : Number.NaN
+}
 const validEpoch = derived(() => {
   const idx = indexedRun()
   if (!idx) return true
-  const t = Number(epoch())
+  const t = parseStrictNumeric(epoch())
   return Number.isSafeInteger(t) && (idx.inputs.has(t) || idx.probes.has(t))
 })
-const input = derived(() => validEpoch() ? indexedRun()?.inputs.get(Number(epoch())) ?? null : null)
-const decision = derived(() => validEpoch() ? indexedRun()?.decisions.get(Number(epoch())) ?? null : null)
-const probe = derived(() => validEpoch() ? indexedRun()?.probes.get(Number(epoch())) ?? null : null)
+const input = derived(() => validEpoch() ? indexedRun()?.inputs.get(parseStrictNumeric(epoch())) ?? null : null)
+const decision = derived(() => validEpoch() ? indexedRun()?.decisions.get(parseStrictNumeric(epoch())) ?? null : null)
+const probe = derived(() => validEpoch() ? indexedRun()?.probes.get(parseStrictNumeric(epoch())) ?? null : null)
 const selectedSpeed = derived(() => {
   const record = input()
   if (!record) return null
@@ -50,7 +54,10 @@ const aircraft = derived(() => {
   const result = run()
   return result ? applicationAircraftSummary(result) : null
 })
-const cell = derived(() => Number.isInteger(Number(cellIndex())) && Number(cellIndex()) >= 0 ? applicationReport()?.cells[Number(cellIndex())] ?? null : null)
+const cell = derived(() => {
+  const idx = parseStrictNumeric(cellIndex())
+  return Number.isInteger(idx) && idx >= 0 ? applicationReport()?.cells[idx] ?? null : null
+})
 const doseMaximum = derived(() => {
   let max = 1
   for (const zone of config().prescription) if (zone.ratePerHa > max) max = zone.ratePerHa

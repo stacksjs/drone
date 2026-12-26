@@ -82,12 +82,6 @@ function windOutcomeLabel(value: string | undefined) {
   return 'back hover heading limit'
 }
 function vectorLabel(value: number[] | null | undefined) { return value ? value.map(n => n.toFixed(2)).join(', ') : 'released' }
-// A survey can finish without one usable sounding.
-function surveySigma(value: number | null | undefined) { return typeof value === 'number' ? value.toFixed(3) + ' m' : 'Not measured' }
-function surveyDepths() {
-  const survey = recording()?.survey, least = survey?.minimumDepthM, most = survey?.maximumDepthM
-  return typeof least === 'number' && typeof most === 'number' ? least.toFixed(2) + ' to ' + most.toFixed(2) + ' m' : 'Not measured'
-}
 </script>
 <template>
   <section aria-labelledby="mission-title" :aria-busy="busy()">
@@ -203,7 +197,7 @@ function surveyDepths() {
         </div>
       </div>
     </div>
-    <section :if="recording()?.survey" class="mt-9 pt-5 border-neutral-700 border-t" aria-labelledby="survey-summary-title"><h2 id="survey-summary-title" class="font-semibold text-lg">Modeled single-beam survey</h2><dl class="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 mt-4 text-sm"><div><dt class="text-neutral-400">Distinct soundings</dt><dd class="mt-1 font-mono">{{ recording()?.survey?.count }}</dd></div><div><dt class="text-neutral-400">Depth below declared datum</dt><dd class="mt-1 font-mono">{{ surveyDepths() }}</dd></div><div><dt class="text-neutral-400">Maximum vertical sigma</dt><dd class="mt-1 font-mono">{{ surveySigma(recording()?.survey?.maximumVerticalSigmaM) }}</dd></div><div><dt class="text-neutral-400">Maximum horizontal sigma</dt><dd class="mt-1 font-mono">{{ surveySigma(recording()?.survey?.maximumHorizontalSigmaM) }}</dd></div></dl><p class="mt-3 break-words font-mono text-neutral-400 text-xs">{{ recording()?.survey?.datum }}</p><p class="mt-2 leading-relaxed text-neutral-400 text-xs">{{ recording()?.survey?.assumptions }}</p></section>
+    <section :if="recording()?.survey" class="mt-9 pt-5 border-neutral-700 border-t" aria-labelledby="survey-summary-title"><h2 id="survey-summary-title" class="font-semibold text-lg">Modeled single-beam survey</h2><dl class="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 mt-4 text-sm"><div><dt class="text-neutral-400">Distinct soundings</dt><dd class="mt-1 font-mono">{{ recording()?.survey?.count }}</dd></div><div><dt class="text-neutral-400">Depth below declared datum</dt><dd class="mt-1 font-mono">{{ recording()?.survey?.minimumDepthM?.toFixed(2) ?? 'n/a' }} to {{ recording()?.survey?.maximumDepthM?.toFixed(2) ?? 'n/a' }} m</dd></div><div><dt class="text-neutral-400">Maximum vertical sigma</dt><dd class="mt-1 font-mono">{{ recording()?.survey?.maximumVerticalSigmaM?.toFixed(3) ?? 'n/a' }} m</dd></div><div><dt class="text-neutral-400">Maximum horizontal sigma</dt><dd class="mt-1 font-mono">{{ recording()?.survey?.maximumHorizontalSigmaM?.toFixed(3) ?? 'n/a' }} m</dd></div></dl><p class="mt-3 break-words font-mono text-neutral-400 text-xs">{{ recording()?.survey?.datum }}</p><p class="mt-2 leading-relaxed text-neutral-400 text-xs">{{ recording()?.survey?.assumptions }}</p></section>
     <section :if="recording()?.inspection" class="mt-9 pt-5 border-neutral-700 border-t" aria-labelledby="inspection-summary-title">
       <h2 id="inspection-summary-title" class="font-semibold text-lg">Modeled camera and sonar inspection</h2>
       <p class="mt-3 leading-relaxed text-neutral-400 text-sm">Synthetic 4 by 4 luminance and single-beam ranges, joined to the owned pressure/DVL capture pose. These records do not establish physical image acquisition or inspection coverage.</p>

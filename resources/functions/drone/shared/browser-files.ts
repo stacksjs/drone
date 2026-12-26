@@ -54,3 +54,84 @@ export function parseStrictUtcIso(value: string): number | null {
   const canonical = value.includes('.') ? value : value.replace(/Z$/, '.000Z')
   return new Date(ms).toISOString() === canonical ? ms : null
 }
+
+/** Zero-allocation UTF-8 byte-length bound check with early exit. */
+export function utf8ByteLengthWithin(text: string, maxBytes: number): boolean {
+  if (typeof text !== 'string' || !Number.isFinite(maxBytes) || maxBytes < 0) return false
+  if (text.length > maxBytes) return false
+  if (text.length * 3 <= maxBytes) return true
+  let bytes = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code < 0x80) bytes += 1
+    else if (code < 0x800) bytes += 2
+    else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
+      const low = text.charCodeAt(i + 1)
+      if (low >= 0xDC00 && low <= 0xDFFF) { bytes += 4; i++ }
+      else bytes += 3
+    }
+    else bytes += 3
+    if (bytes > maxBytes) return false
+  }
+  return true
+}
+
+/** Browser-safe strict JSON parser that rejects duplicate object keys at every nesting depth. */
+export function parseStrictJson(text: string): unknown {
+  if (typeof text !== 'string') throw new TypeError('JSON text must be a string')
+  const result: unknown = JSON.parse(text)
+  const containers: (Set<string> | null)[] = []
+  for (let position = 0; position < text.length; position++) {
+    const ch = text[position]
+    if (ch === '{') containers.push(new Set())
+    else if (ch === '[') containers.push(null)
+    else if (ch === '}' || ch === ']') containers.pop()
+    else if (ch === '"') {
+      const start = position
+      while (++position < text.length) {
+        if (text[position] === '\\') position++
+        else if (text[position] === '"') break
+      }
+      let next = position + 1
+      while (next < text.length && /\s/.test(text[next]!)) next++
+      if (text[next] !== ':') continue
+      const keys = containers.at(-1)
+      if (!keys) throw new SyntaxError('Invalid JSON object key')
+      const key = JSON.parse(text.slice(start, position + 1)) as string
+      if (keys.has(key)) throw new SyntaxError('Duplicate JSON object key')
+      keys.add(key)
+    }
+  }
+  return result
+}
+
+export function parseJsonSafe(text: string, onError: () => never): unknown {
+  if (typeof text !== 'string') onError()
+  try { return JSON.parse(text) }
+  catch { onError() }
+}
+
+/** Combine an optional caller AbortSignal with a timeout, compatible with browsers lacking AbortSignal.any/timeout. */
+export function withTimeoutSignal(signal: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal, cleanup: () => void } {
+  const controller = new AbortController()
+  const onAbort = () => controller.abort(signal?.reason)
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort(signal.reason)
+      return { signal: controller.signal, cleanup: () => {} }
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  }
+  const timer = setTimeout(() => {
+    const err = new Error('Request timed out')
+    err.name = 'TimeoutError'
+    controller.abort(err)
+  }, timeoutMs)
+  return {
+    signal: controller.signal,
+    cleanup() {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+    },
+  }
+}

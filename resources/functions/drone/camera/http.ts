@@ -27,10 +27,10 @@ function hasExactKeys(body: Record<string, unknown>, keys: readonly string[]): b
 export function authorizeCamera(request: Pick<CameraRequest, 'headers'>, secret = process.env.DRONE_CAMERA_TOKEN): Response | undefined {
   if (!secret || !/^[\x21-\x7E]{32,}$/.test(secret)) return Response.json({ error: 'Configure DRONE_CAMERA_TOKEN with at least 32 non-whitespace ASCII characters on the server' }, { status: 503, headers })
   const supplied = request.headers.get('authorization') ?? ''
-  const expected = `Bearer ${secret}`
+  const match = /^Bearer\s+(.+)$/i.exec(supplied)
   const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest()
-  if (!timingSafeEqual(digest(supplied), digest(expected)))
-    return Response.json({ error: 'Camera operator authorization required' }, { status: 401, headers })
+  if (!match || !timingSafeEqual(digest(match[1]!), digest(secret)))
+    return Response.json({ error: 'Camera operator authorization required' }, { status: 401, headers: { ...headers, 'WWW-Authenticate': 'Bearer' } })
 }
 
 export function cameraState(request: Pick<CameraRequest, 'url' | 'headers'>): Response {

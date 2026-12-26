@@ -46,7 +46,7 @@ async function body(request: IncidentRequest): Promise<unknown> {
 }
 function json(value: unknown, deadline: number, status = 200, head = false): Response {
   assertIncidentDeadline(value)
-  const response = associateIncidentDeadline(head ? new Response(null, { status, headers: privateHeaders }) : Response.json(value, { status, headers: privateHeaders }), Math.min(deadline, incidentDeadline(value) ?? Number.POSITIVE_INFINITY))
+  const response = associateIncidentDeadline(head ? new Response(null, { status, headers: { ...privateHeaders, 'Content-Type': 'application/json; charset=utf-8' } }) : Response.json(value, { status, headers: privateHeaders }), Math.min(deadline, incidentDeadline(value) ?? Number.POSITIVE_INFINITY))
   assertIncidentDeadline(response)
   return response
 }

@@ -4,6 +4,7 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { AutopilotAdapter } from '../../resources/functions/drone/udp'
 import type { SerialTelemetryReader } from '../../resources/functions/drone/serial'
 import { openSerialTelemetry } from '../../resources/functions/drone/serial'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 import { createUdpAdapter } from '../../resources/functions/drone/udp'
 
 export default defineCommand({
@@ -21,15 +22,18 @@ export default defineCommand({
     const interrupt = () => { stop.abort() }
     try {
       if (driver !== 'px4' && driver !== 'ardupilot') throw new Error('Select px4 or ardupilot')
-      if (options.summary && options.serial === undefined) throw new Error('Select a serial device for the session summary')
-      if (options.serial !== undefined && options.port !== undefined || options.baud !== undefined && options.serial === undefined) throw new Error('Select either a serial device and optional baud rate or a loopback UDP port')
-      if (options.baud !== undefined && !/^\d{1,6}$/.test(options.baud)) throw new Error('Invalid serial baud rate')
-      const port = options.port ?? '14551'
+      const serial = optionalStringOption(options.serial, 'Select either a serial device and optional baud rate or a loopback UDP port')
+      const portOption = optionalStringOption(options.port, 'Invalid loopback UDP port')
+      const baudOption = optionalStringOption(options.baud, 'Invalid serial baud rate')
+      if (options.summary && serial === undefined) throw new Error('Select a serial device for the session summary')
+      if (serial !== undefined && portOption !== undefined || baudOption !== undefined && serial === undefined) throw new Error('Select either a serial device and optional baud rate or a loopback UDP port')
+      if (baudOption !== undefined && !/^\d{1,6}$/.test(baudOption)) throw new Error('Invalid serial baud rate')
+      const port = portOption ?? '14551'
       if (!/^\d{1,5}$/.test(port) || Number(port) > 65535) throw new Error('Invalid loopback UDP port')
       process.once('SIGINT', interrupt)
       process.once('SIGTERM', interrupt)
-      adapter = options.serial !== undefined
-        ? openSerialTelemetry({ device: options.serial, driver, ...(options.baud === undefined ? {} : { baud: Number(options.baud) }) })
+      adapter = serial !== undefined
+        ? openSerialTelemetry({ device: serial, driver, ...(baudOption === undefined ? {} : { baud: Number(baudOption) }) })
         : await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: Number(port) })
       if (stop.signal.aborted) return
       const source = 'device' in adapter ? adapter.device : `127.0.0.1:${adapter.localPort}`

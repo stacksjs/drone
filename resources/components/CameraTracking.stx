@@ -1,6 +1,7 @@
 <script client>
 import type { CameraSnapshot } from '../functions/drone/camera/types'
 import { cameraRequest, CameraRequestError } from '../functions/drone/camera/client'
+import { withTimeoutSignal } from '../functions/drone/shared/browser-files'
 
 const token = state('')
 const current = state<CameraSnapshot | null>(null)
@@ -18,17 +19,19 @@ async function checkReadinessHint() {
   hintAbort?.abort()
   const controller = new AbortController()
   hintAbort = controller
+  const { signal, cleanup } = withTimeoutSignal(controller.signal, 6000)
   try {
-    const response = await fetch('/api/x500/readiness', { cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]) })
-    if (!response.ok) return
+    const response = await fetch('/api/x500/readiness', { cache: 'no-store', signal })
+    if (!response.ok || controller.signal.aborted) return
     const data = await response.json() as { host?: { isPi5?: boolean }, checks?: { id: string, status: string, summary: string }[] }
+    if (controller.signal.aborted) return
     const envCheck = data.checks?.find(c => c.id === 'env-file')
     if (envCheck && envCheck.status === 'fail') {
       readinessHint.set({ kind: 'warn', text: 'DRONE_CAMERA_TOKEN is not configured in .env yet. Run ./buddy x500:setup, restart ./buddy dev, then paste your token below.' })
       return
     }
-    const camCheck = data.checks?.find(c => c.id === 'camera-sensor-detect' || c.id === 'camera-python-packages')
-    if (data.host?.isPi5 && camCheck && camCheck.status !== 'pass') {
+    const camCheck = data.checks?.find(c => (c.id === 'camera-sensor-detect' || c.id === 'camera-python-packages') && c.status !== 'pass')
+    if (data.host?.isPi5 && camCheck) {
       readinessHint.set({ kind: 'warn', text: `Pi AI Camera precheck: ${camCheck.summary} Run ./buddy x500:camera-test or open /setup.` })
       return
     }
@@ -40,7 +43,10 @@ async function checkReadinessHint() {
     })
   }
   catch { /* optional precheck */ }
-  finally { if (hintAbort === controller) hintAbort = null }
+  finally {
+    cleanup()
+    if (hintAbort === controller) hintAbort = null
+  }
 }
 function abortActive() {
   activeRequest?.abort()
@@ -108,9 +114,14 @@ function select(candidateId: string) {
   if (frame) void command({ command: 'select', candidateId, sequence: frame.tracking.sequence, sessionId: frame.sessionId })
 }
 function disconnect() { revision++; abortActive(); refreshing.set(false); busy.set(false); connected.set(false); current.set(null); token.set(''); error.set('') }
+const pollTimer = useInterval(() => { if (connected() && !busy() && !refreshing()) void refresh() }, 750, { whileVisible: true, immediate: false })
+pollTimer.pause()
+effect(() => {
+  if (connected()) pollTimer.resume()
+  else pollTimer.pause()
+})
 onMount(() => { void checkReadinessHint() })
-onDestroy(() => { revision++; abortActive(); hintAbort?.abort(); hintAbort = null; token.set('') })
-useInterval(() => { if (connected() && !busy() && !refreshing()) void refresh() }, 750, { whileVisible: true })
+onDestroy(() => { pollTimer.pause(); revision++; abortActive(); hintAbort?.abort(); hintAbort = null; token.set('') })
 </script>
 
 <template>

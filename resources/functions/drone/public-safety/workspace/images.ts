@@ -20,7 +20,7 @@ function plane(value: unknown, length: number, maximum: number): number[] {
 /** Actual admitted source pixels only. Never infers searched area from imagery or counts. */
 export function workspaceCaptures(source: SourceRead): WorkspaceCapture[] {
   const run = record(source.recording), survey = record(run.survey)
-  if (run.evidence !== 'owned-public-safety-physics-simulation' || run.physicalFlightEnabled !== false || run.physicalThermalVerified !== false || run.identityAuthenticated !== false || !Array.isArray(survey.captures) || !Array.isArray(run.captures) || survey.captures.length > 512) throw new Error('Unsupported source evidence')
+  if (run.evidence !== 'owned-public-safety-physics-simulation' || run.physicalFlightEnabled !== false || run.physicalThermalVerified !== false || run.identityAuthenticated !== false || !Array.isArray(survey.captures) || !Array.isArray(run.captures) || survey.captures.length !== run.captures.length || survey.captures.length > 512) throw new Error('Unsupported source evidence')
   return survey.captures.map((input, index) => {
     const visible = record(input), thermal = record((run.captures as unknown[])[index])
     const width = Number(visible.width), height = Number(visible.height), count = width * height

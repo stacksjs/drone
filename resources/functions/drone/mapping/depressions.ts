@@ -1,4 +1,5 @@
 import type { SurfaceGeometry } from '../volumes/types'
+import { escapeXml } from '../shared/browser-files'
 import { volumeLimits } from '../volumes/validation'
 
 type Grid = Extract<SurfaceGeometry, { kind: 'cell-grid' }>
@@ -104,7 +105,7 @@ export function depressionMap(terrain: ReturnType<typeof terrainDepressions>, sy
     ['#c4c9ce', 'Missing elevation'],
   ] as const
   const label = (x: number, y: number, text: string, size = 15, center = false, color = '#173937') =>
-    `<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${center ? 'middle' : 'start'}">${text}</text>`
+    `<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${center ? 'middle' : 'start'}">${escapeXml(text)}</text>`
   const cells: string[] = []
   const strokeWidth = Math.min(1, scale / 25)
   for (const [y, row] of depthRowsM.entries()) {

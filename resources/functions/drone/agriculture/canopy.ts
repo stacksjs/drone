@@ -1,3 +1,4 @@
+import { parseJsonSafe } from '../shared/browser-files'
 import { validateSurfaceReference } from '../volumes/validation'
 
 import { canopyByteLimit, id, invalid, numeric, record, time } from './canopy-input'
@@ -12,7 +13,7 @@ function probe(input: unknown) {
 
 function parseVisit(text: string) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > canopyByteLimit) invalid()
-  const v = record(JSON.parse(text), 'version profile evidence visitId captureId capturedAtMs clockBoundMs maxSkewMs grid registration calibration weather wet dry review rawDn rawSha256 canopyMask maskSha256')
+  const v = record(parseJsonSafe(text, invalid), 'version profile evidence visitId captureId capturedAtMs clockBoundMs maxSkewMs grid registration calibration weather wet dry review rawDn rawSha256 canopyMask maskSha256')
   if (v.version !== 1 || v.profile !== 'planck-f1-no-window-v1' || (v.evidence !== 'synthetic' && v.evidence !== 'operator-imported')) invalid()
   const capturedAtMs = time(v.capturedAtMs), clockBoundMs = numeric(v.clockBoundMs, 0, 60000, true)
   const maxSkewMs = numeric(v.maxSkewMs, 0, 60000, true)
@@ -196,7 +197,7 @@ function identity(visit: Visit) {
 
 function maintenanceReview(text: string, previous: Visit, current: Visit, before: CompactIndices, cells: Cells, delta: ({ cwsi: number, lower: number, upper: number } | null)[]) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > canopyByteLimit) invalid()
-  const input = record(JSON.parse(text), 'version evidence previousSha256 checks')
+  const input = record(parseJsonSafe(text, invalid), 'version evidence previousSha256 checks')
   if (input.version !== 1 || input.evidence !== previous.evidence || input.previousSha256 !== previous.sourceSha256 || !Array.isArray(input.checks)) invalid()
   const points = patchesFromCompact(previous.grid, before)
   if (!points.length || input.checks.length > points.length) invalid()

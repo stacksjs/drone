@@ -13,7 +13,7 @@ export async function reviewFenceWalk(survey: string, checks: string, manifestSh
     await file('manifest.json', join(root, 'manifest.json'), 1024 * 1024),
     await file('survey.csv', survey, scoutingByteLimit),
     await file('locations.geojson', join(root, 'blind/locations.geojson'), 8 * 1024 * 1024),
-    await file('report.json', join(root, 'report.json'), 32 * 1024 * 1024),
+    await file('report.json', join(root, 'report.json'), 8 * 1024 * 1024),
     await file('ground-checks.csv', checks, pestChecksLimit),
   ], manifestSha256)
   const { coverage, source, checksSha256, surveySha256, totals } = result

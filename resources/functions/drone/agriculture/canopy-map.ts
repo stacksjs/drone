@@ -1,4 +1,5 @@
 import type { analyzeCanopy } from './canopy'
+import { escapeXml } from '../shared/browser-files'
 
 /** Render one registered tile without embedding site names, coordinates or source paths. */
 export function canopyMap(report: ReturnType<typeof analyzeCanopy>) {
@@ -17,7 +18,7 @@ export function canopyMap(report: ReturnType<typeof analyzeCanopy>) {
   const annotations: string[] = []
   const peaks = new Set(report.inspectionPoints.map(point => point.peakIndex))
   const text = (x: number, y: number, value: string, size = 16, color = '#193b39', middle = false) =>
-    `<text x="${x}" y="${y}" font-size="${size}" text-anchor="${middle ? 'middle' : 'start'}" fill="${color}">${value}</text>`
+    `<text x="${x}" y="${y}" font-size="${size}" text-anchor="${middle ? 'middle' : 'start'}" fill="${color}">${escapeXml(value)}</text>`
   const categoryOf = (cell: typeof report.cells[number] | undefined) => !cell ? 4 : cell.label === 'warm' ? 0 : cell.label === 'cool' ? 1 : cell.label === 'between' ? 2 : 3
   for (let y = 0; y < height; y++) {
     if (scale < 18) {

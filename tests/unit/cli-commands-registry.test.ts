@@ -52,4 +52,20 @@ test('lazy bin/drone.ts resolves commands, aliases, version, and help cleanly', 
   const alias = run('antenna:simulate', '--help')
   expect(alias.status).toBe(0)
   expect(alias.stdout).toContain('antenna:bench')
+
+  const empty = run()
+  expect(empty.status).toBe(0)
+  expect(empty.stdout).toContain('x500:check')
+
+  const unknownFlag = run('--not-a-real-flag')
+  expect(unknownFlag.status).toBe(1)
+  expect(unknownFlag.stderr).toContain('Unknown option')
+
+  const buddyOnly = run('public-safety:access')
+  expect(buddyOnly.status).toBe(1)
+  expect(buddyOnly.stderr).toContain('./buddy public-safety:access')
+
+  const badWatch = run('x500:watch', '--port', '14551', '--baud', '115200')
+  expect(badWatch.status).toBe(1)
+  expect(badWatch.stderr).toContain('--baud')
 })

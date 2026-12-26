@@ -1,5 +1,6 @@
-import { createHash } from 'node:crypto'
 import { readMissionFile } from '../missions/files'
+import { parseJsonSafe } from '../shared/browser-files'
+import { sha256Hex } from '../shared/digest'
 import { validateSurfaceReference } from '../volumes/validation'
 import { checkHeldOutTargets } from './field-checks'
 import type { SurveyTarget } from './field-checks'
@@ -16,12 +17,12 @@ function number(value: unknown, limit: number) {
   if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > limit) invalid()
   return value
 }
-const hash = (text: string) => createHash('sha256').update(text).digest('hex')
+const hash = sha256Hex
 
 /** Compare all declared checks against a single alignment fitted on controls only. */
 export function photoChecks(cameras: string, images: string, survey: string) {
   if (Buffer.byteLength(survey) > photoLimits.survey) invalid()
-  const input = record(JSON.parse(survey), 'version evidence independence camerasSha256 imagesSha256 reference limits targets')
+  const input = record(parseJsonSafe(survey, invalid), 'version evidence independence camerasSha256 imagesSha256 reference limits targets')
   if (input.version !== 1 || input.independence !== 'declared-held-out'
     || typeof input.evidence !== 'string' || !['synthetic', 'benchmark', 'operator-imported'].includes(input.evidence)
     || input.camerasSha256 !== hash(cameras) || input.imagesSha256 !== hash(images)

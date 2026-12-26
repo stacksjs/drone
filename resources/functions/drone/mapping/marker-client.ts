@@ -1,4 +1,4 @@
-import { createObjectUrl, readBoundedBytes, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
+import { createObjectUrl, parseJsonSafe, readBoundedBytes, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
 import { capturePixel } from '../agriculture/photo-pixel'
 import { fullStill } from '../payloads/types'
@@ -21,7 +21,9 @@ export async function openLabelPhoto(files: File[]) {
   const photo = files.find(f => f.name === 'image.png'), manifest = files.find(f => f.name === 'manifest.json')
   check(files.length === 2 && photo && manifest && photo.size <= 32 * 1024 * 1024 && manifest.size <= 65536)
   const bytes = await readBoundedBytes(manifest, 65536, fail)
-  const saved = JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(bytes))
+  const rawSaved = parseJsonSafe(new TextDecoder('utf8', { fatal: true, ignoreBOM: true }).decode(bytes), fail)
+  check(rawSaved && typeof rawSaved === 'object' && !Array.isArray(rawSaved))
+  const saved = rawSaved as Record<string, unknown>
   check(saved.profile === 'brown5-nearest-v1' && saved.width === fullStill.width && saved.height === fullStill.height)
   const png = await readBoundedBytes(photo, 32 * 1024 * 1024, fail)
   check(png.byteLength >= 24)
@@ -99,7 +101,9 @@ export async function labelQueue(files: File[], completed: LabelFrame[]) {
     const png = pair.find(f => f.name === 'image.png'), json = pair.find(f => f.name === 'manifest.json')
     check(pair.length === 2 && png && png.size && png.size <= 32 * 1024 * 1024 && json && json.size <= 65536)
     const bytes = await readBoundedBytes(json, 65536, fail), digest = await sha256HexWeb(bytes)
-    const { imageSha256 } = JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(bytes))
+    const rawMeta = parseJsonSafe(new TextDecoder('utf8', { fatal: true, ignoreBOM: true }).decode(bytes), fail)
+    check(rawMeta && typeof rawMeta === 'object' && !Array.isArray(rawMeta))
+    const { imageSha256 } = rawMeta as Record<string, unknown>
     check(typeof imageSha256 === 'string' && /^[a-f0-9]{64}$/.test(imageSha256) && !images.has(imageSha256) && !sources.has(digest))
     images.add(imageSha256)
     sources.add(digest)

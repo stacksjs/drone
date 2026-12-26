@@ -1,12 +1,13 @@
-import { readBoundedBytes } from '../shared/browser-files'
+import { parseJsonSafe, readBoundedBytes } from '../shared/browser-files'
 import { digestPhoto, openHerdJpeg, releaseHerdFile } from './herd-client'
 import { checkHerdJpegSize } from './herd-jpeg'
 import { comparePhotoCounts } from './herd-photo-comparison'
 
 async function readCount(file: File) {
-  if (!/\.json$/i.test(file.name)) throw new TypeError('Invalid count file')
-  const bytes = await readBoundedBytes(file, 131072, () => { throw new TypeError('Invalid count file') })
-  const count: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  const fail = (): never => { throw new TypeError('Invalid count file') }
+  if (!/\.json$/i.test(file.name)) fail()
+  const bytes = await readBoundedBytes(file, 131072, fail)
+  const count = parseJsonSafe(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), fail)
   return { count, digest: await digestPhoto(bytes) }
 }
 

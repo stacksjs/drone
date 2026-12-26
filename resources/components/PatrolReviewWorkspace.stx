@@ -15,9 +15,6 @@ const second = state(true)
 const nowMs = state(Date.now())
 const record = derived(() => review().record)
 const hasActiveApproval = derived(() => (record()?.occurrences ?? []).some(entry => entry.state === 'approved' && entry.expiresAt !== null))
-function isApprovalExpired(occurrence: PatrolReviewOccurrence): boolean {
-  return occurrence.expiresAt !== null && Date.parse(occurrence.expiresAt) <= nowMs()
-}
 const approvalTimer = useInterval(() => {
   const now = Date.now()
   nowMs.set(now)
@@ -125,7 +122,7 @@ function utc(value: string | number | null) { return value === null ? '' : `${ne
               <button type="button" @click="decide(occurrence, 'approve')" :disabled="!ready()" :aria-label="'Approve ' + flightName(occurrence.dueUtcMs)" class="px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Approve</button>
               <button type="button" @click="decide(occurrence, 'deny')" :disabled="!ready()" :aria-label="'Deny ' + flightName(occurrence.dueUtcMs)" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Deny</button>
             </div>
-            <button :if="occurrence.state === 'approved'" type="button" @click="decide(occurrence, 'consume')" :disabled="!ready() || isApprovalExpired(occurrence)" :aria-label="'Record approval used for ' + flightName(occurrence.dueUtcMs)" class="mt-5 px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Record approval used</button>
+            <button :if="occurrence.state === 'approved'" type="button" @click="decide(occurrence, 'consume')" :disabled="!ready()" :aria-label="'Record approval used for ' + flightName(occurrence.dueUtcMs)" class="mt-5 px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Record approval used</button>
           </li>
         </ul>
       </section>

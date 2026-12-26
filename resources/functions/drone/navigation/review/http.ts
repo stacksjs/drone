@@ -5,7 +5,20 @@ import { createPatrolReviewSchedule, readPatrolReviewSchedule, decidePatrolRevie
 
 const headers = { 'Cache-Control': 'private, no-store', 'Cross-Origin-Resource-Policy': 'same-origin', Vary: 'Authorization, Cookie', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'application/json; charset=utf-8' }
 const messages: Record<number, string> = { 401: 'A valid patrol access token is required', 403: 'This patrol action is not permitted', 404: 'Patrol review is unavailable', 405: 'Patrol method is not allowed', 409: 'Patrol review conflicts with this request', 413: 'Request body is too large', 415: 'Content-Type must be application/json', 400: 'Invalid patrol JSON', 422: 'Invalid patrol request', 429: 'Too many patrol requests', 503: 'Patrol review is temporarily unavailable', 500: 'Patrol request failed' }
-const failure = (status: number, extraHeaders?: Record<string, string>) => new Response(`${JSON.stringify({ error: messages[status] ?? messages[500] })}\n`, { status: messages[status] ? status : 500, headers: extraHeaders ? { ...headers, ...extraHeaders } : headers })
+const failure = (status: number, extraHeaders?: Headers | Record<string, string>) => {
+  const out = new Headers(headers)
+  if (extraHeaders instanceof Headers) {
+    extraHeaders.forEach((value, key) => {
+      if (key.toLowerCase() === 'set-cookie') out.append(key, value)
+      else out.set(key, value)
+    })
+  }
+  else if (extraHeaders) {
+    for (const [key, value] of Object.entries(extraHeaders)) out.set(key, value)
+  }
+  if (status === 401 && !out.has('WWW-Authenticate')) out.set('WWW-Authenticate', 'Bearer')
+  return new Response(`${JSON.stringify({ error: messages[status] ?? messages[500] })}\n`, { status: messages[status] ? status : 500, headers: out })
+}
 type WireRequest = { url: string, method: string, headers: Headers, body?: ReadableStream<Uint8Array> | null, getParam: (name: string) => string | undefined }
 export async function patrolHttpBoundary(request: Request, next: () => Response | null | Promise<Response | null>) {
   const normalized = normalizeRequestPath(new URL(request.url).pathname)
@@ -17,14 +30,22 @@ export async function patrolHttpBoundary(request: Request, next: () => Response 
   if (!result) return result
   if (result.status >= 400) {
     void result.body?.cancel().catch(() => {})
-    const extra: Record<string, string> = {}
+    const extra = new Headers()
     const allow = result.headers.get('allow')
     const retryAfter = result.headers.get('retry-after')
-    if (allow) extra.Allow = allow
-    if (retryAfter) extra['Retry-After'] = retryAfter
+    const wwwAuth = result.headers.get('www-authenticate')
+    if (allow) extra.set('Allow', allow)
+    if (retryAfter) extra.set('Retry-After', retryAfter)
+    if (result.status === 401) {
+      if (wwwAuth) extra.set('WWW-Authenticate', wwwAuth)
+      const cookies = typeof result.headers.getSetCookie === 'function' ? result.headers.getSetCookie() : []
+      for (const cookie of cookies) {
+        if (/Max-Age=0|Expires=Thu,\s*01 Jan 1970/i.test(cookie)) extra.append('Set-Cookie', cookie)
+      }
+    }
     return failure(result.status, extra)
   }
-  if (result.status >= 300) { void result.body?.cancel().catch(() => {}); return failure(401) }
+  if ([301, 302, 303, 307, 308].includes(result.status)) { void result.body?.cancel().catch(() => {}); return failure(401) }
   const outputHeaders = new Headers(result.headers)
   for (const [key, value] of Object.entries(headers)) outputHeaders.set(key, value)
   return new Response(result.body, { status: result.status, headers: outputHeaders })

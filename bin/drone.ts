@@ -166,27 +166,43 @@ const commandAliases: Record<string, string> = {
   'antenna:simulate': 'antenna:bench',
 }
 
+const buddyOnlyCommands = new Set([
+  'farming:visit-kit',
+  'public-safety:access',
+])
+
 const app = cli('drone')
 app.help()
 app.version(pkg.version)
 
 const args = process.argv.slice(2)
-const requested = args.find(arg => !arg.startsWith('-'))
-const canonical = requested ? (commandAliases[requested] ?? requested) : undefined
-const wantsVersion = args.some(arg => arg === '-v' || arg === '--version')
-const wantsHelp = args.length === 0 || (!requested && args.some(arg => arg === '-h' || arg === '--help'))
+const first = args[0]
 
-if (canonical && Object.hasOwn(commandLoaders, canonical)) {
-  const mod = await commandLoaders[canonical]!()
-  mod.default(app)
-}
-else if (requested && !wantsVersion) {
-  await printErrorAsyncSafe(`Unknown command: ${requested}. Run \`drone --help\` to list available commands.`)
-  process.exit(1)
-}
-else if (wantsHelp && !wantsVersion) {
+if (!first || first === '-h' || first === '--help') {
   const modules = await Promise.all(Object.values(commandLoaders).map(load => load()))
   for (const mod of modules) mod.default(app)
+  app.outputHelp()
+  process.exit(0)
+}
+
+if (first.startsWith('-')) {
+  if (first !== '-v' && first !== '--version') {
+    await printErrorAsyncSafe(`Unknown option: ${first}. Run \`drone --help\` to list available commands.`)
+    process.exit(1)
+  }
+}
+else {
+  const canonical = commandAliases[first] ?? first
+  if (buddyOnlyCommands.has(canonical)) {
+    await printErrorAsyncSafe(`Command \`${first}\` requires the full Stacks runtime. Run \`./buddy ${first}\` instead.`)
+    process.exit(1)
+  }
+  if (!Object.hasOwn(commandLoaders, canonical)) {
+    await printErrorAsyncSafe(`Unknown command: ${first}. Run \`drone --help\` to list available commands.`)
+    process.exit(1)
+  }
+  const mod = await commandLoaders[canonical]!()
+  mod.default(app)
 }
 
 try {
