@@ -334,8 +334,10 @@ export async function reconcilePublicSafetyManagedArtifact(key: string, artifact
     const previous = asRows<EventRow>(await tx.selectFrom(eventTable).selectAll().where('artifact_id', '=', row.id).where('request_id', '=', body.requestId).orderBy('sequence', 'asc').execute())
     if (previous.length) {
       if (previous.some(item => item.request_digest !== fingerprint || item.actor_user_id !== access.principal.userId || item.step !== 'claim' && item.step !== 'result')) conflict()
-      // If a prior reconcile crashed after claim while stuck in 'inspecting', resume finalizing instead of replaying 200 'inspecting'.
+      // Only resume finalizing when this requestId is still the latest active claim (never hijack another operator's active claim).
       if (row.state === 'inspecting' && !previous.some(item => item.step === 'result')) {
+        const lastEvent = await latest(tx, row)
+        if (lastEvent.step !== 'claim' || lastEvent.request_id !== body.requestId) conflict()
         return { row, files: await filesFor(tx, row), fingerprint }
       }
       return { existing: associateIncidentDeadline({ artifact: artifactProjection(row, access), event: eventProjection(previous.at(-1)!), replayed: true }, managedReleaseDeadline(access)) }

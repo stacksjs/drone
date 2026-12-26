@@ -180,17 +180,43 @@ export async function terminalFor(tx: HandoverReader, incidentId: number, key: s
     if (orphan) handoverConflict()
     return undefined
   }
-  const trailing = asRows<Partial<HandoverAuditRow>>(await tx.selectFrom(handoverTable).select(['handover_key', 'handover_step', 'handover_assignment_version', 'request_id', 'request_digest', 'details_json']).where('incident_id', '=', incidentId).where('sequence', '>', offer.sequence).where('action', 'in', ['handover-accepted', 'handover-declined', 'handover-canceled']).execute())
-  for (const item of trailing) {
-    if (!item.handover_key || item.handover_step !== 'terminal' || item.handover_assignment_version == null || !item.request_id || !item.request_digest || typeof item.details_json !== 'string') handoverConflict()
-    const matchedOffer = asRow<{ details_json: string }>(await tx.selectFrom(handoverTable).select('details_json').where('incident_id', '=', incidentId).where('handover_key', '=', item.handover_key).where('handover_step', '=', 'offer').where('action', '=', 'handover-offered').where('handover_assignment_version', '=', item.handover_assignment_version).limit(1).executeTakeFirst())
-    if (!matchedOffer) handoverConflict()
-    try {
-      const offerDetails = JSON.parse(matchedOffer.details_json) as { offerDigest?: unknown }
-      const termDetails = JSON.parse(item.details_json) as { offerDigest?: unknown }
-      if (typeof offerDetails?.offerDigest !== 'string' || offerDetails.offerDigest !== termDetails?.offerDigest) handoverConflict()
+  // Paginated batch anti-join for non-SQLite drivers without unbounded reads or N+1 queries.
+  let afterSequence = offer.sequence
+  for (;;) {
+    const trailing = asRows<Partial<HandoverAuditRow> & { sequence: number }>(await tx.selectFrom(handoverTable)
+      .select(['sequence', 'handover_key', 'handover_step', 'handover_assignment_version', 'request_id', 'request_digest', 'details_json'])
+      .where('incident_id', '=', incidentId)
+      .where('sequence', '>', afterSequence)
+      .where('action', 'in', ['handover-accepted', 'handover-declined', 'handover-canceled'])
+      .orderBy('sequence', 'asc')
+      .limit(100)
+      .execute())
+    if (!trailing.length) break
+    const keys = new Set<string>()
+    for (const item of trailing) {
+      if (!item.handover_key || item.handover_step !== 'terminal' || item.handover_assignment_version == null || !item.request_id || !item.request_digest || typeof item.details_json !== 'string') handoverConflict()
+      keys.add(item.handover_key)
     }
-    catch { handoverConflict() }
+    const offers = asRows<{ handover_key: string, handover_assignment_version: number, details_json: string }>(await tx.selectFrom(handoverTable)
+      .select(['handover_key', 'handover_assignment_version', 'details_json'])
+      .where('incident_id', '=', incidentId)
+      .where('handover_step', '=', 'offer')
+      .where('action', '=', 'handover-offered')
+      .where('handover_key', 'in', [...keys])
+      .execute())
+    const offerByKeyVersion = new Map(offers.map(o => [`${o.handover_key}:${o.handover_assignment_version}`, o.details_json]))
+    for (const item of trailing) {
+      const matchedDetails = offerByKeyVersion.get(`${item.handover_key}:${item.handover_assignment_version}`)
+      if (!matchedDetails) handoverConflict()
+      try {
+        const offerDetails = JSON.parse(matchedDetails) as { offerDigest?: unknown }
+        const termDetails = JSON.parse(item.details_json!) as { offerDigest?: unknown }
+        if (typeof offerDetails?.offerDigest !== 'string' || offerDetails.offerDigest !== termDetails?.offerDigest) handoverConflict()
+      }
+      catch { handoverConflict() }
+    }
+    if (trailing.length < 100) break
+    afterSequence = trailing.at(-1)!.sequence
   }
   return undefined
 }

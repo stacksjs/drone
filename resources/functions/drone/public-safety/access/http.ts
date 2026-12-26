@@ -28,8 +28,19 @@ function privateResponse(response: Response): Response {
   }
   return deadline === undefined ? result : associateManagedDownload(result, deadline)
 }
+function isDatabaseBusy(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const code = 'code' in error ? String((error as { code?: unknown }).code ?? '') : ''
+  const message = error instanceof Error ? error.message : ''
+  return /SQLITE_BUSY|SQLITE_LOCKED|database is locked/i.test(`${code} ${message}`)
+}
+
 export function failure(error: unknown): Response {
-  if (error instanceof PublicSafetyAccessError || error instanceof RequestBodyError) return Response.json({ error: error.message }, { status: error.status, headers: privateHeaders })
+  if (error instanceof PublicSafetyAccessError || error instanceof RequestBodyError) {
+    const responseHeaders = error.status === 401 ? { ...privateHeaders, 'WWW-Authenticate': 'Bearer' } : privateHeaders
+    return Response.json({ error: error.message }, { status: error.status, headers: responseHeaders })
+  }
+  if (isDatabaseBusy(error)) return Response.json({ error: 'Incident service is temporarily unavailable' }, { status: 503, headers: privateHeaders })
   return Response.json({ error: 'Incident request failed' }, { status: 500, headers: privateHeaders })
 }
 /** Wrap native auth and CSRF as well as Actions, without exposing framework diagnostics. */
@@ -43,16 +54,24 @@ export async function incidentHttpBoundary(request: Request, next: () => Promise
   if (!result) return result
   if (result.status >= 400) {
     void result.body?.cancel().catch(() => {})
-    const errorHeaders: Record<string, string> = { ...privateHeaders }
+    const errorHeaders = new Headers(privateHeaders)
     const allow = result.headers.get('allow')
     const retryAfter = result.headers.get('retry-after')
-    if (allow) errorHeaders.Allow = allow
-    if (retryAfter) errorHeaders['Retry-After'] = retryAfter
+    const wwwAuth = result.headers.get('www-authenticate')
+    if (allow) errorHeaders.set('Allow', allow)
+    if (retryAfter) errorHeaders.set('Retry-After', retryAfter)
+    if (result.status === 401) {
+      errorHeaders.set('WWW-Authenticate', wwwAuth ?? 'Bearer')
+      const cookies = typeof result.headers.getSetCookie === 'function' ? result.headers.getSetCookie() : []
+      for (const cookie of cookies) {
+        if (/Max-Age=0|Expires=Thu,\s*01 Jan 1970/i.test(cookie)) errorHeaders.append('Set-Cookie', cookie)
+      }
+    }
     return Response.json({ error: result.status === 401 ? 'A valid incident access token is required' : result.status === 403 ? 'This incident action is not permitted' : result.status === 404 ? 'Incident is unavailable' : result.status === 405 ? 'Incident method is not allowed' : result.status === 409 ? 'Incident state conflicts with this request' : result.status === 413 ? 'Request body is too large' : result.status === 415 ? 'Content-Type must be application/json' : result.status === 422 ? 'Invalid incident request' : result.status === 429 ? 'Too many incident requests' : result.status === 503 ? 'Incident service is temporarily unavailable' : result.status === 400 ? 'Invalid incident JSON' : 'Incident request failed' }, { status: result.status, headers: errorHeaders })
   }
-  if (result.status >= 300) {
+  if ([301, 302, 303, 307, 308].includes(result.status)) {
     void result.body?.cancel().catch(() => {})
-    return Response.json({ error: 'A valid incident access token is required' }, { status: 401, headers: privateHeaders })
+    return Response.json({ error: 'A valid incident access token is required' }, { status: 401, headers: { ...privateHeaders, 'WWW-Authenticate': 'Bearer' } })
   }
   return privateResponse(result)
 }

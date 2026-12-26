@@ -54,8 +54,14 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   const executionClient = openIncidentExecution({ endpoint: () => `${base()}/workspace/execution`, request, stream: settings.stream, refreshWorkspace: refresh,
     async sourceExists(digest) {
       const generation = identity, binding = scope
-      const checked = await json<WorkspaceSnapshot>(`${base()}/workspace?sourceDigest=${digest}&limit=1`)
-      return generation === identity && binding === scope && checked.scope === binding && checked.viewer.accountId === accountId && checked.profile === 'incident-workspace-v1' && checked.selected?.source.digest === digest
+      try {
+        const checked = await json<WorkspaceSnapshot>(`${base()}/workspace?sourceDigest=${digest}&limit=1`, undefined, true)
+        return generation === identity && binding === scope && checked.scope === binding && checked.viewer.accountId === accountId && checked.profile === 'incident-workspace-v1' && checked.selected?.source.digest === digest
+      }
+      catch (error) {
+        if (error instanceof WireFailure && error.status === 404) return false
+        throw error
+      }
     },
   })
   const publish = (patch: Partial<WorkspaceClientView>) => {
@@ -85,24 +91,25 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   function refused(status: number) {
     disconnect(status === 401 ? 'Your credential is unavailable. Connect again with a current personal credential.' : 'Incident access is unavailable. Private content has been cleared.', true)
   }
-  async function request(path: string, init: RequestInit = {}): Promise<Response> {
+  async function request(path: string, init: RequestInit = {}, allowNotFound = false): Promise<Response> {
     const token = credential, generation = identity
     if (!token || !(path === base() || path.startsWith(`${base()}/`))) throw new Error('No current incident connection')
     const headers = new Headers(init.headers)
     headers.set('Authorization', `Bearer ${token}`)
     if (init.body !== undefined) headers.set('Content-Type', 'application/json')
     const response = await transport(path, { ...init, headers, cache: 'no-store', credentials: 'omit', redirect: 'error', mode: 'same-origin' })
-    if (generation === identity && [401, 403, 404].includes(response.status)) refused(response.status)
+    const disconnectStatuses = allowNotFound ? [401, 403] : [401, 403, 404]
+    if (generation === identity && disconnectStatuses.includes(response.status)) refused(response.status)
     return response
   }
-  async function json<T>(path: string, init?: RequestInit): Promise<T> {
+  async function json<T>(path: string, init?: RequestInit, allowNotFound = false): Promise<T> {
     const controller = new AbortController()
     pending.add(controller)
     const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
       ? AbortSignal.any([controller.signal, AbortSignal.timeout(requestTimeoutMs)])
       : controller.signal
     try {
-      const response = await request(path, { ...init, signal })
+      const response = await request(path, { ...init, signal }, allowNotFound)
       if (!response.ok) throw new WireFailure(response.status)
       return await response.json() as T
     }
@@ -217,7 +224,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     const digest = view.snapshot?.selected?.source.digest, generation = identity, version = activity
     if (!digest || view.status !== 'current') return
     try {
-      const source = await json<SourceRead>(`${base()}/sources/${digest}`)
+      const source = await json<SourceRead>(`${base()}/sources/${digest}`, undefined, true)
       if (generation === identity && version === activity && view.snapshot?.selected?.source.digest === digest) publish({ source })
     }
     catch { if (generation === identity && version === activity) publish({ error: 'Source content is unavailable. No previous image is used.', source: null }) }
@@ -228,8 +235,8 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     publish({ reviewTarget: observationId, reviewObservation: view.reviewTarget === observationId ? view.reviewObservation : null, reviews: null })
     try {
       const [observation, reviews] = await Promise.all([
-        json<ObservationProjection>(`${base()}/observations/${observationId}`),
-        json<RecordPage<ReviewProjection>>(`${base()}/observations/${observationId}/reviews?after=${after}&limit=100`),
+        json<ObservationProjection>(`${base()}/observations/${observationId}`, undefined, true),
+        json<RecordPage<ReviewProjection>>(`${base()}/observations/${observationId}/reviews?after=${after}&limit=100`, undefined, true),
       ])
       if (generation !== identity || version !== activity || selection !== reviewSelection) return
       if (observation.sourceDigest !== digest) throw new Error('Observation source differs')

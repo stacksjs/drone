@@ -7,7 +7,7 @@ import { normalizeRequestPath } from '@stacksjs/router'
 export async function incidentDataExposureBoundary(request: Request, next: () => Promise<Response | null> | Response | null) {
   const normalized = normalizeRequestPath(new URL(request.url).pathname)
   const path = normalized ? normalized.toLowerCase() : null
-  const reserved = ['/api/dashboard', '/api/models', '/api/buddy', '/models', '/dashboard']
+  const reserved = ['/api/dashboard', '/api/models', '/api/buddy', '/buddy', '/models', '/dashboard']
   if (path === null || reserved.some(prefix => path === prefix || path.startsWith(`${prefix}/`))) return Response.json({ error: 'Not Found' }, { status: 404, headers: { 'Cache-Control': 'private, no-store', 'Cross-Origin-Resource-Policy': 'same-origin', 'Vary': 'Authorization, Cookie', 'X-Content-Type-Options': 'nosniff' } })
   return next()
 }

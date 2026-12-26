@@ -37,12 +37,15 @@ export function captureWorkspaceCheck(key: string) {
     streamCounters.pendingChecks++
     const pending = current().finally(() => { streamCounters.pendingChecks-- })
     void pending.catch(() => {})
+    const began = performance.now()
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      return await Promise.race([pending, new Promise<never>((resolve, reject) => {
+      const checked = await Promise.race([pending, new Promise<never>((resolve, reject) => {
         void resolve
         timer = setTimeout(() => reject(new PublicSafetyAccessError(404, 'Incident is unavailable')), limits.checkTimeoutMs)
       })])
+      if (performance.now() - began >= limits.checkTimeoutMs) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
+      return checked
     }
     finally { clearTimeout(timer) }
   }
@@ -55,23 +58,31 @@ export async function openIncidentWorkspaceStream(check: ReturnType<typeof captu
   if (streamCounters.connections >= limits.globalConnections || accountCount >= limits.accountConnections || incidentCount >= limits.incidentConnections) return Response.json({ error: 'Workspace connections are busy' }, { status: 429, headers: privateHeaders })
   streamCounters.connections++; streamCounters.accounts.set(initial.accountId, accountCount + 1); streamCounters.incidents.set(initial.incidentId, incidentCount + 1)
   const abort = new AbortController(), deadline = Math.min(initial.deadline, Date.now() + limits.lifetimeMs)
-  let ended = false, reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  let ended = false, released = false, reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
-  const finish = () => {
-    if (ended) return
-    ended = true; clearTimeout(timer); signal.removeEventListener('abort', finish); abort.abort()
+  const releaseSlot = () => {
+    if (released) return
+    released = true
     streamCounters.connections--
     for (const [map, id] of [[streamCounters.accounts, initial.accountId], [streamCounters.incidents, initial.incidentId]] as const) {
       const count = (map.get(id) ?? 1) - 1
       if (count) map.set(id, count)
       else map.delete(id)
     }
+  }
+  const finish = () => {
+    if (ended) return
+    ended = true; clearTimeout(timer); signal.removeEventListener('abort', finish); abort.abort()
+    releaseSlot()
     void reader?.cancel().catch(() => {})
   }
   signal.addEventListener('abort', finish, { once: true })
   timer = setTimeout(finish, Math.max(1, deadline - Date.now()))
   timer.unref()
-  if (signal.aborted) finish()
+  if (signal.aborted) {
+    finish()
+    return new Response(null, { status: 404, headers: privateHeaders })
+  }
   try {
     createBroadcastHub()
     // The framework rechecks access on a heartbeat only once a minute by default. Here every frame needs current access.
@@ -79,7 +90,7 @@ export async function openIncidentWorkspaceStream(check: ReturnType<typeof captu
       if (ended) return false
       try { const current = await check(); return !ended && Date.now() < Math.min(deadline, current.deadline) }
       catch { finish(); return false }
-    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, reauthorizeIntervalMs: 0, maxPending: limits.nativePending, onClose: finish })
+    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, reauthorizeIntervalMs: 0, maxPending: limits.nativePending, onClose: releaseSlot })
     if (!native.ok || !native.body || ended) {
       void native.body?.cancel().catch(() => {})
       finish()
