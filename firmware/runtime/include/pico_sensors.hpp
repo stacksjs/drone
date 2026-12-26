@@ -97,6 +97,7 @@ struct PicoSensors {
     bool available[3]{};
     bool imu_bus_fault = false;
     bool imu_fault_deferred = false;
+    bool baro_trigger_due = false;
     bool gnss_deferred_fault = false;
     bool gnss_deferred_overrun = false;
     uint8_t imu_missed = 0;
@@ -108,9 +109,15 @@ struct PicoSensors {
         gpio_set_function(2, GPIO_FUNC_SPI); gpio_set_function(3, GPIO_FUNC_SPI); gpio_set_function(4, GPIO_FUNC_SPI);
         gpio_init(5); gpio_put(5, true); gpio_set_dir(5, GPIO_OUT);
         i2c.recover_now();
+        imu.begin(spi); baro.begin(i2c);
+        // Initialize GNSS UART1 after >51 ms SPI/I2C startup waits and drain its RX FIFO so boot never starts overrun.
         uart_init(uart1, 115200); gpio_set_function(21, GPIO_FUNC_UART);
         uart_set_hw_flow(uart1, false, false); uart_set_format(uart1, 8, 1, UART_PARITY_NONE); uart_set_fifo_enabled(uart1, true);
-        imu.begin(spi); baro.begin(i2c);
+        {
+            auto* hw = uart_get_hw(uart1);
+            while (uart_is_readable(uart1)) (void)hw->dr;
+            hw->rsr = 0;
+        }
         i2c.runtime_mode = true;
     }
     void publish(unsigned index, SensorFrame& frame, uint64_t now, bool error = false, bool overrun = false) {
@@ -147,16 +154,20 @@ struct PicoSensors {
             imu_bus_fault = false;
             imu_fault_deferred = true;
         }
-        if (imu_fault_deferred && !imu_published_this_tick) {
+        if (imu_fault_deferred && !imu_published_this_tick && !available[0]) {
             imu_fault_deferred = false;
             SensorFrame fault{};
             fault.length = 16;
             publish(0, fault, now, true);
         }
+        if (cycles % 100 == 0) baro_trigger_due = true;
         if (i2c.needs_recovery) {
             i2c.recover_now();
         } else {
-            if (cycles % 100 == 0 && !baro.trigger(i2c, now)) { frame = SensorFrame{}; frame.length = 30; publish(1, frame, now, true); }
+            if (baro_trigger_due) {
+                baro_trigger_due = false;
+                if (!baro.trigger(i2c, now)) { frame = SensorFrame{}; frame.length = 30; publish(1, frame, now, true); }
+            }
             frame = SensorFrame{};
             const int pressure = baro.sample(i2c, now, frame);
             if (pressure > 0) publish(1, frame, now);
@@ -181,11 +192,11 @@ struct PicoSensors {
                 gnss_uart_overrun = false;
             }
         }
-        if (gnss_uart_error && gnss_published_this_tick) {
-            if (gnss_uart_overrun) pending[2].flags |= sensor_overrun;
+        if (gnss_uart_error && (gnss_published_this_tick || available[2])) {
+            if (gnss_uart_overrun && gnss_published_this_tick) pending[2].flags |= sensor_overrun;
             gnss_deferred_fault = true;
             gnss_deferred_overrun = gnss_deferred_overrun || gnss_uart_overrun;
-        } else if ((gnss_uart_error || gnss_deferred_fault) && !gnss_published_this_tick) {
+        } else if ((gnss_uart_error || gnss_deferred_fault) && !gnss_published_this_tick && !available[2]) {
             frame = SensorFrame{}; frame.length = 80;
             publish(2, frame, now, true, gnss_uart_overrun || gnss_deferred_overrun);
             gnss_deferred_fault = false;

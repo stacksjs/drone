@@ -148,7 +148,7 @@ int main() {
         wire.poll(runtime, start, io);
         if (io.take_fault()) wire.on_rx_fault(runtime);
 #if DRONE_SENSOR_BENCH
-        sensors.poll(start);
+        if (!runtime.faulted()) sensors.poll(start);
 #endif
         const auto pre_report = time_us_64();
         bool completed = runtime.finish_tick(start, pre_report);
@@ -158,7 +158,7 @@ int main() {
         }
         wire.report(runtime, pre_report, ++iterations % 100 == 0);
 #if DRONE_SENSOR_BENCH
-        sensors.report(wire);
+        if (!runtime.faulted()) sensors.report(wire);
 #endif
         wire.flush_tx(io);
         // Include CRC32 framing and UART TX inside the hard 500 us deadline check and max_execution_us.
@@ -172,7 +172,10 @@ int main() {
 #if DRONE_WATCHDOG_TEST
         if (iterations == 2000) while (true) tight_loop_contents();
 #endif
-        // A late tick remains a latched fault; the hardware watchdog resets it.
+        // A late tick remains a latched fault; once faulted, preserve 1 kHz pacing instead of busy-spinning.
         next += drone::period_us;
+        if (runtime.faulted() && next <= start) {
+            next = start + drone::period_us;
+        }
     }
 }

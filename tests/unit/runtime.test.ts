@@ -41,6 +41,9 @@ describe('owned runtime wire boundary', () => {
     capture.set(frame, 3); capture.set(frame.with(2, 2), 67); capture.set(frame, 131)
     const report = inspectRuntimeCapture(capture)
     expect(report).toMatchObject({ frames: 2, corruptCandidates: 1, discardedBytes: 75, observedBootSegments: 1, physicalFlightEnabled: false })
+    expect(() => inspectRuntimeCapture(encodeRuntimeFrame(statusFrame({ bootId: 0n })))).toThrow('No compatible')
+    expect(() => inspectRuntimeCapture(encodeRuntimeFrame(statusFrame({ sequence: 0 })))).toThrow('No compatible')
+    expect(() => inspectRuntimeCapture(encodeRuntimeFrame(statusFrame({ stateBytes: 0 })))).toThrow('No compatible')
     expect(() => inspectRuntimeCapture(new Uint8Array(1048577))).toThrow('1 MiB')
     expect(() => inspectRuntimeCapture(new Uint8Array(64))).toThrow('No compatible')
   })
@@ -56,7 +59,11 @@ describe('Pi bench session authority', () => {
     link.accept(encodeRuntimeFrame(statusFrame({ sequence: 2 })), 50)
     expect(() => link.lease(52)).toThrow('stale') // Repeated sample with a new packet sequence does not refresh it.
   })
-  test('rejects changed boot/session, replay, faults and unsupported capabilities', () => {
+  test('rejects active lease in handshake response and changed boot/session, replay, faults and unsupported capabilities', () => {
+    const handshakeLink = createRuntimeSession({ nonce: () => 77n })
+    handshakeLink.hello(0)
+    expect(() => handshakeLink.accept(encodeRuntimeFrame(statusFrame({ leaseUs: 1000, flags: 71 })), 1)).toThrow('active lease')
+    expect(handshakeLink.snapshot().phase).toBe('lost')
     for (const invalid of [{ bootId: 13n }, { sessionId: 78n }, { sequence: 1 }, { flags: 75 }, { flags: 83 }, { flags: 195 }, { flags: 66 }, { stateBytes: 129 }, { ticks: 0 }, { sampleTimeUs: 999n }, { sampleTimeUs: 2000n }, { ticks: 2 }]) {
       const link = createRuntimeSession({ nonce: () => 77n })
       link.hello(0); link.accept(encodeRuntimeFrame(statusFrame()), 1)

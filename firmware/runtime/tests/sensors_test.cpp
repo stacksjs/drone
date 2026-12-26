@@ -56,18 +56,21 @@ int main(int argc, char** argv) {
     CHECK(baro.sample(pressure, 10000, frame) == 0);
     pressure.registers[0xf3] = 8; CHECK(baro.sample(pressure, 11000, frame) == 0);
     // Split status poll and 6-byte readout across two ticks (at most 1 bus read per tick).
+    pressure.registers[0xf3] = 0x04; // Reserved bit 2 set must fail immediately.
+    CHECK(baro.sample(pressure, 11500, frame) == -1);
+    CHECK(baro.trigger(pressure, 11600));
     pressure.registers[0xf3] = 0;
     pressure.reads = 0;
-    CHECK(baro.sample(pressure, 12000, frame) == 0 && pressure.reads == 1);
+    CHECK(baro.sample(pressure, 22000, frame) == 0 && pressure.reads == 1);
     pressure.reads = 0;
-    CHECK(baro.sample(pressure, 13000, frame) == 1 && pressure.reads == 1);
-    CHECK(frame.length == 30 && frame.captured_us == 1000 && frame.uncertainty_us == 12000);
-    CHECK(baro.sample(pressure, 14000, frame) == 0); // No duplicate conversion.
-    CHECK(baro.trigger(pressure, 20000)); pressure.registers[0xf3] = 8;
-    CHECK(baro.sample(pressure, 41000, frame) == -1);
-    pressure.registers[0xf3] = 0; CHECK(baro.trigger(pressure, 50000));
-    CHECK(baro.sample(pressure, 60000, frame) == 0);
-    CHECK(baro.sample(pressure, 61000, frame) == 1); // Conversion timeout is recoverable.
+    CHECK(baro.sample(pressure, 23000, frame) == 1 && pressure.reads == 1);
+    CHECK(frame.length == 30 && frame.captured_us == 11600 && frame.uncertainty_us == 11400);
+    CHECK(baro.sample(pressure, 24000, frame) == 0); // No duplicate conversion.
+    CHECK(baro.trigger(pressure, 30000)); pressure.registers[0xf3] = 8;
+    CHECK(baro.sample(pressure, 51000, frame) == -1);
+    pressure.registers[0xf3] = 0; CHECK(baro.trigger(pressure, 60000));
+    CHECK(baro.sample(pressure, 70000, frame) == 0);
+    CHECK(baro.sample(pressure, 71000, frame) == 1); // Conversion timeout is recoverable.
     pressure.fails = true; CHECK(!baro.begin(pressure) && !baro.initialized);
     uint8_t ubx[100]{}; ubx[0] = 0xb5; ubx[1] = 0x62; ubx[2] = 1; ubx[3] = 7; ubx[4] = 92;
     ubx[6] = 0xe8; ubx[7] = 3; ubx[26] = 3; ubx[27] = 1;
@@ -135,6 +138,29 @@ int main(int argc, char** argv) {
         bool emitted = false;
         for (unsigned i = 50; i < 100; ++i) emitted = resync_check.feed(ubx[i], 2100 + i, frame);
         CHECK(emitted && (frame.flags & drone::sensor_timing_unvalidated));
+    }
+    {
+        // Cold boot: pre-lock receiver uptime iTOW (valid=0) transitioning to locked GPS week time
+        // in the second half of the week must succeed once, and later reversals must still be flagged.
+        drone::UbxNavPvt cold_boot;
+        ubx[17] = 0x00; // Neither validDate nor validTime set.
+        set_tow(1000u);
+        for (unsigned i = 0; i < 100; ++i) CHECK(cold_boot.feed(ubx[i], 1000 + i, frame) == (i == 99));
+        CHECK(!(frame.flags & drone::sensor_source_time_error));
+        ubx[17] = 0x03; // validDate | validTime locked in second half of GPS week.
+        set_tow(450000000u);
+        for (unsigned i = 0; i < 100; ++i) CHECK(cold_boot.feed(ubx[i], 2000 + i, frame) == (i == 99));
+        CHECK(!(frame.flags & drone::sensor_source_time_error));
+        // Subsequent backward jump after GPS time lock must still set sensor_source_time_error.
+        set_tow(449999000u);
+        for (unsigned i = 0; i < 100; ++i) CHECK(cold_boot.feed(ubx[i], 3000 + i, frame) == (i == 99));
+        CHECK(frame.flags & drone::sensor_source_time_error);
+        // Dropping valid bits cannot re-trigger a free jump once validated.
+        ubx[17] = 0x00;
+        set_tow(449998000u);
+        for (unsigned i = 0; i < 100; ++i) CHECK(cold_boot.feed(ubx[i], 4000 + i, frame) == (i == 99));
+        CHECK(frame.flags & drone::sensor_source_time_error);
+        ubx[17] = 0x00;
     }
     std::puts("Sensor register drivers, bounds, conversion lifecycle and UBX parsing passed");
     return 0;
