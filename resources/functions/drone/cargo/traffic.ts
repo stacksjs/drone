@@ -92,17 +92,17 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     return true
   }
 
-  function assess(own: OwnCarrierState, held = false) {
+  function assess(own: OwnCarrierState) {
     if (!report) return { state: 'unknown' as const, distanceM: null, requiredM: null }
     const ageS = Math.max(0, (own.nowMs - report.capturedAtMs) / 1000), a = flat(own.positionM), b = flat(own.targetM), c = flat(report.positionM), d = report.finished ? c : flat(report.targetM)
     const speed = Math.hypot(own.velocityMps[0], own.velocityMps[1]), stoppingM = speed * speed / (2 * o.brakingMps2)
     // How far the other carrier may be from its reported place by now, unless it is parked.
-    const movedM = report.finished ? 0 : Math.hypot(report.velocityMps[0], report.velocityMps[1]) * Math.min(ageS, o.maximumAgeMs / 1000)
+    const movedM = report.finished ? 0 : Math.hypot(report.velocityMps[0], report.velocityMps[1]) * ageS
     const requiredM = o.protectedM + 3 * Math.hypot(own.positionSigmaM, report.positionSigmaM) + movedM
     const inside = !own.grounded && pointToSegment(a, c, d) - stoppingM < requiredM
     const distanceM = legDistanceM(a, b, c, d)
     if (!report.finished && own.nowMs - report.capturedAtMs > o.maximumAgeMs) {
-      return { state: inside && !held && speed > 0.1 ? 'leaving' as const : 'unknown' as const, distanceM, requiredM }
+      return { state: 'unknown' as const, distanceM, requiredM }
     }
     if (distanceM >= requiredM) return { state: 'clear' as const, distanceM, requiredM }
     return { state: inside ? 'leaving' as const : 'conflict' as const, distanceM, requiredM }
@@ -117,7 +117,7 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     const pendingPause = pauseRequestedAtMs !== null && own.nowMs - pauseRequestedAtMs <= 100
     const held = holdSinceMs !== null && own.missionState === 'paused'
     if (!held && !pendingPause) { holdSinceMs = null; pauseRequestedAtMs = null }
-    const found = assess(own, held || pendingPause)
+    const found = assess(own)
     let action: 'pause' | 'resume' | 'abort' | undefined
     if (found.state !== 'clear') clearSinceMs = null
     else clearSinceMs ??= own.nowMs

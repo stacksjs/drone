@@ -113,9 +113,8 @@ export function createGnssQualityQualifier(policy: GnssQualityPolicy = gnssQuali
       if (kind === 'none') { fixedSinceMs = null; return refuse('gnss-no-fix') }
       if (report.satellites < cfg.minimumSatellites) { fixedSinceMs = null; return refuse('gnss-too-few-satellites') }
       if (report.pdop > cfg.maximumPdop) { fixedSinceMs = null; return refuse('gnss-pdop') }
-      const rtk = kind === 'rtk-float' || kind === 'rtk-fixed'
-      if (rtk && report.satellites < cfg.minimumRtkSatellites) { kind = 'dgnss'; reasons.push('rtk-too-few-satellites') }
-      if (rtk && (report.correctionAgeS === null || report.correctionAgeS > cfg.maximumRtkCorrectionAgeS)) { kind = 'single'; reasons.push('rtk-corrections-stale') }
+      if ((kind === 'rtk-float' || kind === 'rtk-fixed') && report.satellites < cfg.minimumRtkSatellites) { kind = 'dgnss'; reasons.push('rtk-too-few-satellites') }
+      if ((kind === 'rtk-float' || kind === 'rtk-fixed') && (report.correctionAgeS === null || report.correctionAgeS > cfg.maximumRtkCorrectionAgeS)) { kind = 'single'; reasons.push('rtk-corrections-stale') }
       if (kind === 'dgnss' && (report.correctionAgeS === null || report.correctionAgeS > cfg.maximumDgnssCorrectionAgeS)) { kind = 'single'; reasons.push('dgnss-corrections-stale') }
       if (kind === 'rtk-fixed' && (report.baselineM === null || report.baselineM > cfg.maximumRtkBaselineM)) { kind = 'rtk-float'; reasons.push('rtk-baseline') }
       if (kind === 'rtk-fixed') {

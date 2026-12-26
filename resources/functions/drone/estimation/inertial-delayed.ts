@@ -92,7 +92,7 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
     // Rewind, fuse everything at this epoch in capture order, then stage replay of newer samples atomically.
     ekf.restore(entry.predicted)
     const stagedMeasurements = [...entry.measurements, measurement].sort((a, b) => a.capturedAtUs - b.capturedAtUs || a.sequence - b.sequence)
-    let own: InertialUpdateResult | null = null, replayRejected = 0
+    let own: InertialUpdateResult | null = null, replayRejected = 0, acceptedHeadingInReplay = false
     for (const earlier of stagedMeasurements) {
       const result = apply(earlier, earlier !== measurement)
       if (!ekf.snapshot().valid) {
@@ -102,8 +102,10 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
       if (earlier === measurement) {
         own = result
         if (!result.accepted) break
+        if (earlier.kind === 'heading') acceptedHeadingInReplay = true
       }
       else if (!result.accepted) replayRejected++
+      else if (earlier.kind === 'heading') acceptedHeadingInReplay = true
     }
     if (!own!.accepted) {
       const restored = measurement.kind === 'heading' && own!.reason === 'innovation-gate'
@@ -128,6 +130,15 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
           return reject('filter-invalid', delayUs)
         }
         if (!applied.accepted) replayRejected++
+        else if (replay.kind === 'heading') acceptedHeadingInReplay = true
+      }
+    }
+    // Preserve consecutive heading rejections accumulated since the last accepted heading when a delayed
+    // non-heading measurement (GNSS / visual velocity) rewinds and replays across those epochs.
+    if (!acceptedHeadingInReplay && beforeState.consecutiveHeadingRejections > 0) {
+      const current = ekf.state()
+      if (current.consecutiveHeadingRejections < beforeState.consecutiveHeadingRejections) {
+        ekf.restore({ ...current, consecutiveHeadingRejections: beforeState.consecutiveHeadingRejections })
       }
     }
     entry.measurements = stagedMeasurements

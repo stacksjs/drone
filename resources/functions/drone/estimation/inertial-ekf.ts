@@ -676,7 +676,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const residual = wrapAngleRad(sample.yawRad - yaw)
     const result = correct(h, [residual], [sample.variance], inertialEkfModel.headingGate, true, count)
     if (result.accepted) { if (count) updates.heading++; headingAtUs = atUs; headingRejections = 0 }
-    else if (result.reason === 'innovation-gate') headingRejections++
+    else if (count && result.reason === 'innovation-gate') headingRejections++
     return result
   }
 
@@ -782,9 +782,20 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
    */
   function resetBarometerOffset(sample: InertialBarometerSample) {
     if (!baro || fault || !sample || !finite(sample.heightM, 100000) || !finite(sample.variance, 1e4) || sample.variance <= 0) return { accepted: false as const }
+    const nextCov = Float64Array.from(cov)
+    // Re-anchoring offset = heightM - datumHeight() makes delta_bo = v_baro + delta_pz,
+    // so Cov(delta_bo, delta_x) = P[pz, :] and Var(delta_bo) = R_baro + P[pz, pz].
+    for (let i = 0; i < n; i++) {
+      if (i === BO) continue
+      const c = cov[(P + 2) * n + i]!
+      nextCov[BO * n + i] = c
+      nextCov[i * n + BO] = c
+    }
+    nextCov[BO * n + BO] = sample.variance + cov[(P + 2) * n + P + 2]!
+    symmetrize(nextCov, n)
+    if (!cholesky(nextCov, n)) { fail('covariance-not-positive-definite'); return { accepted: false as const } }
     offset = sample.heightM - datumHeight()
-    for (let i = 0; i < n; i++) { cov[BO * n + i] = 0; cov[i * n + BO] = 0 }
-    cov[BO * n + BO] = sample.variance + cov[(P + 2) * n + P + 2]!
+    cov.set(nextCov)
     barometer.resets++
     barometer.consecutiveRejections = 0
     return { accepted: true as const, offsetM: offset }

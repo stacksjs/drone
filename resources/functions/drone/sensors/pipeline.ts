@@ -65,6 +65,7 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
   }
   return {
     reanchor(input: SensorClockAnchor, nowMs: number) {
+      if (invalidAnchor === 'clock-discontinuity') throw new RangeError('Sensor pipeline clock discontinuity is terminal; create a new pipeline')
       const next = validateSensorAnchor(input)
       clock(nowMs)
       if (next.source !== anchor.source || next.localMs <= anchor.localMs || next.localMs > nowMs || nowMs - next.localMs > 20) throw new RangeError('Clock refresh must be fresh, ordered and retain its evidence source')
