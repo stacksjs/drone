@@ -8,9 +8,7 @@ import type { GitConfig } from '@stacksjs/types'
  * have any questions, feel free to reach out via Discord or GitHub Discussions.
  */
 export default {
-  hooks: {
-    'pre-commit': 'lint-staged',
-  },
+  hooks: {},
 
   scopes: [
     '',
@@ -32,7 +30,6 @@ export default {
     'config',
     'database',
     'datetime',
-    'docs',
     'errors',
     'git',
     'lint',

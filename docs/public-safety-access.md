@@ -31,11 +31,12 @@ not create membership in an existing incident or transfer vehicle authority. Acc
 password handling and token hashing remain native Stacks behavior.
 
 The command runs through `./buddy` in a configured application checkout. The portable standalone
-`drone` binary (`bin/drone.ts`) omits database- and account-administration commands (`migrate`,
-`user:add`, `user:list`, `public-safety:access`, `public-safety:purge-retry`, and `patrol:access`)
-and exposes only offline planning, simulation, replay and local file verification commands
-(`public-safety:plan`, `public-safety:simulate`, `public-safety:replay`, and `patrol:simulate` /
-`patrol:replay`). A failed native token insert rolls back its permission grants and removes its
+`drone` binary (`bin/drone.ts`) omits database- and account-administration CLI commands (`migrate`,
+`user:add`, `user:list`, and `public-safety:access`) and exposes only offline planning, simulation,
+replay and local file verification commands (`public-safety:plan`, `public-safety:simulate`,
+`public-safety:replay`, and `patrol:simulate` / `patrol:replay`). Web HTTP gates such as
+`public-safety:purge-retry` and RBAC permissions such as `patrol:access` apply only on the
+authenticated application server, not in the standalone CLI. A failed native token insert rolls back its permission grants and removes its
 unfinished credential output. File and database commits
 are separate resources: a process crash can leave an inactive file before database commit,
 or a valid private file before a success message. Exclusive retry refusal preserves the

@@ -18,7 +18,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - id: setup
         uses: ./.github/actions/setup-drone
@@ -136,7 +135,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-drone
       - run: bun run runtime:cli
@@ -153,7 +151,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-drone
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -202,7 +199,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-drone
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -213,7 +209,7 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: storage/runtime-build/host
-          key: host-runtime-${{ runner.os }}-${{ hashFiles('firmware/runtime/**') }}
+          key: host-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('firmware/runtime/**') }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone runtime:bench --project "$GITHUB_WORKSPACE" --ticks 100 --fault deadline
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone sensors:replay "$GITHUB_WORKSPACE/tests/fixtures/sensors/bench-v1.json" --at-ms 500
@@ -358,7 +354,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-drone
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -477,7 +472,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-drone
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -707,7 +701,7 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = aarch64
           test "$(id -u)" != 0
-          bun scripts/ci/verify-cli-outputs.ts arm64-runtime 1.4.4
+          bun scripts/ci/verify-cli-outputs.ts arm64-runtime
       - run: bun run simulate
       - run: bun run runtime:cli --farm-ui
       - name: Cross-check synthetic field collections and scouting results
@@ -761,11 +755,27 @@ jobs:
           path: ${{ runner.temp }}/farm-frontend.log
           retention-days: 7
 
+  farm-ui-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-drone
+      - run: bun run runtime:cli --farm-ui
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: drone-farm-ui-linux-x64
+          retention-days: 1
+          path: storage/runtime-build/cli/drone
+
   farm-workspace-browser:
+    needs: [farm-ui-build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Each binary takes about five minutes to exercise, so they run side by side. The participant binary is
-    # checked against an observer that runs in the workspace binary, so that one is always built.
+    # checked against an observer that runs in the shared workspace binary downloaded from farm-ui-build.
     strategy:
       fail-fast: false
       matrix:
@@ -780,6 +790,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-drone
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: drone-farm-ui-linux-x64
+          path: storage/runtime-build/cli
+      - run: chmod +x storage/runtime-build/cli/drone
       - name: Read the browser from disk before its startup deadline
         run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Exercise the standalone ${{ matrix.binary }} binary without a source server
@@ -788,9 +803,15 @@ jobs:
           set -euo pipefail
           export CHROME_PATH="$(command -v google-chrome)"
           test -x "$CHROME_PATH"
-          bun run runtime:cli --farm-ui
           ${{ matrix.build }}
-          bun scripts/qualify-farm-workspace.ts ${{ matrix.qualify }}
+          bun scripts/qualify-farm-workspace.ts ${{ matrix.qualify }} 2>&1 | tee "$RUNNER_TEMP/farm-workspace-${{ matrix.binary }}.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: farm-workspace-browser-${{ matrix.binary }}-log
+          if-no-files-found: ignore
+          retention-days: 7
+          path: ${{ runner.temp }}/farm-workspace-${{ matrix.binary }}.log
   farm-offline-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -853,7 +874,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-drone
       - name: Qualify actual zero-byte and partial ENOSPC writes with fresh runtime recovery
@@ -891,7 +911,7 @@ jobs:
           path: |
             ${{ runner.temp }}/arm-gnu-toolchain-14.3.rel1-x86_64-arm-none-eabi
             ${{ runner.temp }}/pico-sdk
-          key: pico-sdk-2.3.1-arm-14.3.rel1
+          key: pico-sdk-2.3.1-arm-14.3.rel1-${{ runner.os }}-${{ runner.arch }}
       - name: Fetch the recorded compiler and SDK
         if: steps.pico-toolchain.outputs.cache-hit != 'true'
         shell: bash
@@ -906,9 +926,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.ccache
-          key: firmware-ccache-${{ runner.os }}-${{ hashFiles('firmware/runtime/**') }}
+          key: firmware-ccache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('firmware/runtime/**') }}
           restore-keys: |
-            firmware-ccache-${{ runner.os }}-
+            firmware-ccache-${{ runner.os }}-${{ runner.arch }}-
       - name: Ensure ccache is available
         shell: bash
         run: |

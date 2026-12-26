@@ -5,7 +5,7 @@
   },
   "include": [
     "./setup.ts",
-    "./unit/*.test.ts",
+    "./unit/**/*.ts",
     "./integration/**/*.ts",
     "./helpers/**/*.ts",
     "./fixtures/**/*.ts",

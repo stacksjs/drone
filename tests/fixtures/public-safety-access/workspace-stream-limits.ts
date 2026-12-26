@@ -66,7 +66,7 @@ try {
   await heartbeat.cancel()
 
   let stalled = false
-  Gate.after(async (user, ability) => {
+  Gate.after(async (_user, ability) => {
     if (stalled && ability === 'public-safety:view' && getCurrentRequest()?.headers.has('x-fixture-stall')) await Bun.sleep(2200)
   })
   const stalledReader = await connected(await send(f.senderToken, undefined, 'GET', { 'x-fixture-stall': '1' }))

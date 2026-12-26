@@ -31,13 +31,15 @@ jobs:
         with:
           bootstrap-env: 'false'
       - name: Generate 560 distinct camera fixtures
+        shell: bash
         run: |
-          set -eu
+          set -euo pipefail
           test "$(uname -m)" = aarch64
           /usr/bin/time -v bun --smol scripts/qualify-distinct-visit.ts "$RUNNER_TEMP/visit" > "$RUNNER_TEMP/receipt.json"
           cat "$RUNNER_TEMP/receipt.json"
       - name: Register all exposures, check the entire map and replay
+        shell: bash
         run: |
-          set -eu
+          set -euo pipefail
           digest=$(jq -er '.sha256' "$RUNNER_TEMP/receipt.json")
           /usr/bin/time -v bun --smol scripts/qualify-archive-map.ts --distinct "$RUNNER_TEMP/visit/plan.json" "$digest"

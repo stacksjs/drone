@@ -41,7 +41,7 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: simulator
-          key: arducopter-sitl-${{ env.ARDUPILOT }}-static-1
+          key: arducopter-sitl-${{ runner.os }}-${{ runner.arch }}-${{ env.ARDUPILOT }}-static-1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.simulator.outputs.cache-hit != 'true'
         with:
@@ -52,11 +52,12 @@ jobs:
           path: ardupilot
       - name: Build the simulator from the pinned commit
         if: steps.simulator.outputs.cache-hit != 'true'
+        shell: bash
         run: |
-          set -eu
+          set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/python"
           . "$RUNNER_TEMP/python/bin/activate"
-          pip install --quiet empy==3.3.4 pexpect==4.9.0 setuptools==75.8.0
+          pip install --quiet --no-cache-dir empy==3.3.4 pexpect==4.9.0 setuptools==75.8.0
           cd ardupilot
           test "$(git rev-parse HEAD)" = "$ARDUPILOT"
           ./waf configure --board sitl --static

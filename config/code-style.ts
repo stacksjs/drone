@@ -67,7 +67,16 @@ const config: PickierOptions = {
   },
 
   ignores: [
-    '**/fixtures/**',
+    '**/fixtures/**/*.json',
+    '**/fixtures/**/*.md',
+    '**/fixtures/**/*.yaml',
+    '**/fixtures/**/*.yml',
+    '**/fixtures/**/*.csv',
+    '**/fixtures/**/*.txt',
+    '**/fixtures/**/*.toml',
+    '**/fixtures/**/*.c',
+    '**/fixtures/**/*.cpp',
+    '**/fixtures/**/*.py',
     '**/coverage/**',
     '**/temp/**',
     // Build caches and vendored deps — never user-editable source

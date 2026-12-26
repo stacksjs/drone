@@ -28,7 +28,7 @@ route.use(async (request: Request, next: () => Promise<Response | null> | Respon
   try { return await subscriberContext.run(request.headers.get('x-fixture-subscriber') ?? 'publisher', next) }
   finally { const marker = request.headers.get('x-fixture-unread'); if (marker) observedBodies.set(marker, request.bodyUsed) }
 })
-Gate.after((user, ability) => {
+Gate.after((_user, ability) => {
   const label = getCurrentRequest()?.headers.get('x-fixture-subscriber')
   if (label && ability === 'public-safety:view') assert.equal(subscriberContext.getStore(), label, 'Fresh native authority retains every subscriber async store')
 })

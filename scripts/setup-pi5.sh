@@ -9,7 +9,33 @@ SKIP_APT=0
 INSTALL_UDEV=1
 INSTALL_SERVICE=0
 DISABLE_MM=0
-BUN_VERSION="${BUN_VERSION:-1.4.4}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+read_package_bun_version() {
+  local pkg="$1"
+  [ -f "$pkg" ] || return 1
+  awk '
+    /"engines"[[:space:]]*:/ { in_engines = 1; next }
+    in_engines && /\}/ { in_engines = 0 }
+    in_engines && /"bun"[[:space:]]*:/ {
+      val = $0
+      sub(/.*"bun"[[:space:]]*:[[:space:]]*"/, "", val)
+      sub(/".*/, "", val)
+      sub(/^(>=|<=|[~^=])[[:space:]]*/, "", val)
+      print val
+      exit
+    }
+  ' "$pkg"
+}
+
+DEFAULT_BUN_VERSION="$(read_package_bun_version "$REPO_ROOT/package.json" || true)"
+DEFAULT_BUN_VERSION="${DEFAULT_BUN_VERSION:-1.4.4}"
+BUN_VERSION="${BUN_VERSION:-$DEFAULT_BUN_VERSION}"
+
+# Embedded SHA-256 digests for the pinned Bun 1.4.4 Linux release archives.
+PINNED_BUN_1_4_4_AARCH64_SHA256="baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e"
+PINNED_BUN_1_4_4_X64_SHA256="bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c"
 
 usage() {
   cat <<'EOF'
@@ -96,8 +122,6 @@ semver_lt() {
 
 ARCH="$(uname -m)"
 MODEL="$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || echo 'Unknown Linux host')"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 printf '=== Stacks Drone: X500 + Raspberry Pi 5 Setup ===\n'
 printf 'Host: %s (%s)\n' "$MODEL" "$ARCH"
@@ -141,7 +165,7 @@ for grp in dialout video; do
   fi
 done
 
-# 3. Bun runtime (pinned to BUN_VERSION=1.4.4, verified with SHASUMS256.txt) + repo dependencies
+# 3. Bun runtime (pinned from package.json engines.bun, verified with embedded SHA-256 digests) + repo dependencies
 printf '[3/5] Checking Bun runtime and installing dependencies...\n'
 export PATH="$HOME/.bun/bin:$PATH"
 INSTALL_BUN=0
@@ -160,17 +184,34 @@ if [ "$INSTALL_BUN" -eq 1 ]; then
     x86_64|amd64) BUN_ASSET="bun-linux-x64.zip"; BUN_DIR="bun-linux-x64" ;;
     *) fail "Unsupported Linux architecture for pinned Bun archive install: $ARCH" ;;
   esac
+  PINNED_SHA=""
+  if [ "$BUN_VERSION" = "1.4.4" ]; then
+    case "$BUN_ASSET" in
+      bun-linux-aarch64.zip) PINNED_SHA="$PINNED_BUN_1_4_4_AARCH64_SHA256" ;;
+      bun-linux-x64.zip) PINNED_SHA="$PINNED_BUN_1_4_4_X64_SHA256" ;;
+    esac
+  fi
   BUN_BASE_URL="https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}"
   printf '  Installing verified Bun v%s (%s)...\n' "$BUN_VERSION" "$BUN_ASSET"
   if [ "$DRY_RUN" -eq 1 ]; then
-    printf '[dry-run] download %s/%s and verify against %s/SHASUMS256.txt\n' "$BUN_BASE_URL" "$BUN_ASSET" "$BUN_BASE_URL"
+    if [ -n "$PINNED_SHA" ]; then
+      printf '[dry-run] download %s/%s and verify against embedded SHA-256 %s\n' "$BUN_BASE_URL" "$BUN_ASSET" "$PINNED_SHA"
+    else
+      printf '[dry-run] download %s/%s and verify against %s/SHASUMS256.txt\n' "$BUN_BASE_URL" "$BUN_ASSET" "$BUN_BASE_URL"
+    fi
   else
     BUN_TMP="$(mktemp -d)"
     CLEANUP_PATHS+=("$BUN_TMP")
-    curl -fsSL "${BUN_BASE_URL}/SHASUMS256.txt" -o "${BUN_TMP}/SHASUMS256.txt"
     curl -fsSL "${BUN_BASE_URL}/${BUN_ASSET}" -o "${BUN_TMP}/${BUN_ASSET}"
-    EXPECTED_SHA="$(awk -v asset="$BUN_ASSET" '{ gsub(/\r$/, ""); f=$2; sub(/^\*/, "", f); if (f == asset) { print $1; exit } }' "${BUN_TMP}/SHASUMS256.txt")"
-    [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{64}$ ]] || fail "Valid SHA-256 checksum entry for ${BUN_ASSET} not found in SHASUMS256.txt"
+    if [ -n "$PINNED_SHA" ]; then
+      EXPECTED_SHA="$PINNED_SHA"
+    elif [ -n "${BUN_SHA256:-}" ]; then
+      EXPECTED_SHA="$BUN_SHA256"
+    else
+      curl -fsSL "${BUN_BASE_URL}/SHASUMS256.txt" -o "${BUN_TMP}/SHASUMS256.txt"
+      EXPECTED_SHA="$(awk -v asset="$BUN_ASSET" '{ gsub(/\r$/, ""); f=$2; sub(/^\*/, "", f); if (f == asset) { print $1; exit } }' "${BUN_TMP}/SHASUMS256.txt")"
+    fi
+    [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{64}$ ]] || fail "Valid SHA-256 checksum for ${BUN_ASSET} was not found"
     (cd "$BUN_TMP" && printf '%s  %s\n' "$EXPECTED_SHA" "$BUN_ASSET" | sha256sum -c -)
     unzip -q -o "${BUN_TMP}/${BUN_ASSET}" -d "$BUN_TMP"
     mkdir -p "$HOME/.bun/bin"

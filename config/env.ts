@@ -24,6 +24,11 @@ const envSchema = defineEnv({
     default: 'Drone',
   },
 
+  APP_URL: {
+    validation: schema.string(),
+    default: 'drone.localhost',
+  },
+
   APP_ENV: {
     validation: schema.enum(['local', 'development', 'dev', 'staging', 'stage', 'production', 'prod', 'test', 'testing']),
     default: 'local',

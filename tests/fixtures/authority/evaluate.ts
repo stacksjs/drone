@@ -11,4 +11,4 @@ const report = {
   }),
 }
 const destination = process.argv[2] ?? new URL('../../../docs/authority-evidence.json', import.meta.url).pathname
-await Bun.write(destination, `${JSON.stringify(report, (key, value) => typeof value === 'bigint' ? String(value) : value, 2)}\n`)
+await Bun.write(destination, `${JSON.stringify(report, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2)}\n`)

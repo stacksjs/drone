@@ -287,8 +287,8 @@ backup continuation, both-link braking, the host/grant gap and uncertain loaded 
 foreign/stale/replayed decisions, close reentry, retained output observations and the
 grant/execution gap. `tests/unit/cargo-fleet-control-cli.test.ts` exercises native command
 exits and bounded reports. `tests/unit/cargo-fleet-checkpoint.test.ts` stops and restores runs at five phases and
-with operator decisions. `scripts/qualify-cargo-fleet-cli.ts` exercises all twelve
-fault cases, the three cases with a slow or blocking source, four operator cases, four inspections and two stopped runs through a copied standalone binary outside the
+with operator decisions. `scripts/qualify-cargo-fleet-cli.ts` exercises all sixteen scenarios (one nominal, eleven fault or
+degraded cases, and four cases with a slow or blocking source), four operator cases, four inspections and two stopped runs through a copied standalone binary outside the
 checkout and retains output hashes and factual outcomes.
 
 These cases do not cover a complete fleet fault envelope. Receiver/source kill or manual

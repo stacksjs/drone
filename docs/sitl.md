@@ -2,7 +2,12 @@
 
 The browser and terminal simulator need no other software. The optional MAVLink adapter
 completed a [single Guided survey lane](driver-protocols.md#isolated-guided-survey-pass)
-in ArduCopter 4.7.3 over isolated TCP. The [crosshatch campaign](driver-protocols.md#guided-crosshatch-campaign) covers all 24 lanes over twelve independent simulator starts. Uploaded mission execution and hardware flight remain open.
+in ArduCopter 4.7.3 over isolated TCP, and the [crosshatch campaign](driver-protocols.md#guided-crosshatch-campaign)
+covers all 24 lanes over twelve independent simulator starts. Isolated CI campaigns also fly
+[uploaded missions](driver-protocols.md#both-firmwares-fly-an-uploaded-plan) and
+[fence and rally checks](driver-protocols.md#a-fence-and-a-rally-point-in-flight)
+against pinned ArduCopter 4.7.3 SITL and PX4 1.18.0 SIH simulators, while physical hardware flight
+remains open.
 The [disarmed ArduCopter 4.7.3 TCP test](driver-protocols.md#disarmed-arducopter-firmware-qualification)
 covers named parameter changes, mission transfer and a refused resume.
 

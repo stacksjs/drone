@@ -169,7 +169,9 @@ and power declarations, captured release/custody, redundant links and post-relea
 Exit 2 retains a configured mission that did not complete a matched delivery and carrier landing.
 The [two-carrier model](docs/cargo-fleet.md) and `./buddy cargo:fleet` now execute actual
 finite station handover and the receiver's second delivery under separate sensor/authority
-scopes. Fourteen bounded cases include radio/host loss, a source that is slow or stops reporting, uncertain receipt, phase-bound kill,
+scopes. Sixteen bounded cases (one nominal, eleven fault or degraded cases, and four slow or
+blocking-source cases) include radio/host loss, a source that is slow or stops reporting, uncertain
+receipt, phase-bound kill,
 GNSS loss, pad-motion interlocks and modeled fence-breach supervision. Native
 `./buddy cargo:fleet-control --case cancel-resume` exercises a stopped-rail hold and
 explicit recovery on the same live receiving session and physical parcel; refused
