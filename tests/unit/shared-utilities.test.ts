@@ -41,11 +41,26 @@ describe('Chunk 8 shared math, plain-data, digest, and browser-file utilities', 
     expect(quotedJsonBytes('a"b')).toBe(6)
   })
 
-  test('sha256Hex and sha256HexWeb match identically on text and bytes', async () => {
+  test('sha256Hex and sha256HexWeb match identically on text, bytes, and pure-TS fallback', async () => {
     const expected = '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'
+    const emptyExpected = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+    const longInput = 'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq'
+    const longExpected = '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1'
     expect(sha256Hex('hello')).toBe(expected)
     expect(await sha256HexWeb('hello')).toBe(expected)
     expect(await sha256HexWeb(new TextEncoder().encode('hello'))).toBe(expected)
+
+    const originalSubtle = Object.getOwnPropertyDescriptor(globalThis.crypto, 'subtle')
+    try {
+      Object.defineProperty(globalThis.crypto, 'subtle', { value: undefined, configurable: true })
+      expect(await sha256HexWeb('')).toBe(emptyExpected)
+      expect(await sha256HexWeb('hello')).toBe(expected)
+      expect(await sha256HexWeb(longInput)).toBe(longExpected)
+      expect(await sha256HexWeb(new TextEncoder().encode(longInput))).toBe(longExpected)
+    }
+    finally {
+      if (originalSubtle) Object.defineProperty(globalThis.crypto, 'subtle', originalSubtle)
+    }
   })
 
   test('readBoundedUtf8File and parseStrictUtcIso validate bounds and canonical timestamps', async () => {

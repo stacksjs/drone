@@ -1,4 +1,4 @@
-import { parseJsonSafe, readBoundedUtf8File } from '../shared/browser-files'
+import { createObjectUrl, parseJsonSafe, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
 import { groupLimit, reportBytes, summarizeTrials } from './trial-summary'
 import type { TrialHeader, TrialStep } from './grower-trial'
@@ -67,21 +67,21 @@ export function saveStep(form: HTMLFormElement, index: number, durationMs: numbe
 export function exportTrial(header: TrialHeader, steps: TrialStep[], form: HTMLFormElement) {
   const record = { ...header, steps, disposition: new FormData(form).get('disposition') }
   const summary = reviewTrial(record)
-  const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2) + '\n'], { type: 'application/json' }))
+  const url = createObjectUrl(new Blob([JSON.stringify(record, null, 2) + '\n'], { type: 'application/json' }))
   return { url, summary }
 }
 
 export function checkpointUrl(text: string) {
-  return URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+  return createObjectUrl(new Blob([text], { type: 'application/json' }))
 }
 
 export function releaseTrial(url: string) {
-  if (url) URL.revokeObjectURL(url)
+  releaseObjectUrl(url)
 }
 
-export async function readTrialGroup(input: HTMLInputElement) {
-  const files = Array.from(input.files ?? [])
-  input.value = ''
+export async function readTrialGroup(source: HTMLInputElement | readonly File[]) {
+  const files = Array.isArray(source) ? [...source] : Array.from((source as HTMLInputElement).files ?? [])
+  if (!Array.isArray(source)) (source as HTMLInputElement).value = ''
   if (files.length < 2 || files.length > groupLimit || files.some(file => !file.name.endsWith('.json')))
     throw new Error('Invalid selection')
   const texts = await Promise.all(files.map(file => readBoundedUtf8File(file, reportBytes, () => { throw new Error('Invalid selection') })))

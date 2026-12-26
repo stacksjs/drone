@@ -30,7 +30,7 @@ function clearWalk() {
 }
 onDestroy(() => { generation++; releaseFile() })
 
-async function update(next: Promise<MoistureWalk>, error: string, form?: HTMLFormElement) {
+async function update(next: Promise<MoistureWalk>, error: string, form?: HTMLFormElement, onSuccess?: () => void) {
   const token = ++generation
   busy.set(true)
   message.set('')
@@ -41,6 +41,7 @@ async function update(next: Promise<MoistureWalk>, error: string, form?: HTMLFor
     releaseFile()
     walk.set(result)
     download.set(url)
+    onSuccess?.()
     form?.reset()
     if (form) zone.set('')
   }
@@ -64,21 +65,18 @@ function loadWalk(event: Event) {
 function record(event: Event) {
   const current = walk(), form = event.target as HTMLFormElement
   if (!current || busy()) return
-  lastRemoved.set(null)
-  update(addMoisture(current, new FormData(form)), 'Sample not saved. Check the ID, zone, site separation, errors, time and precision.', form)
+  update(addMoisture(current, new FormData(form)), 'Sample not saved. Check the ID, zone, site separation, errors, time and precision.', form, () => lastRemoved.set(null))
 }
 function remove(sample: string) {
   const current = walk()
   if (!current || busy()) return
   const csvRow = current.csv.split('\n').slice(2).find(row => row.startsWith(sample + ',')) ?? null
-  lastRemoved.set(csvRow ? { sample, csvRow } : null)
-  update(removeMoisture(current, sample), 'Could not remove that sample.')
+  update(removeMoisture(current, sample), 'Could not remove that sample.', undefined, () => lastRemoved.set(csvRow ? { sample, csvRow } : null))
 }
 function undoRemove() {
   const current = walk(), removed = lastRemoved()
   if (!current || !removed || busy()) return
-  lastRemoved.set(null)
-  update(restoreMoistureRow(current, removed.csvRow), 'Could not restore the removed sample.')
+  update(restoreMoistureRow(current, removed.csvRow), 'Could not restore the removed sample.', undefined, () => lastRemoved.set(null))
 }
 </script>
 

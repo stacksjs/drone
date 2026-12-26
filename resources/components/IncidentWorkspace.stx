@@ -119,7 +119,7 @@ function connect() { const credential = token(); token.set(''); model.connect(in
 function disconnect() { token.set(''); model.disconnect() }
 function startExecution() { void model.execution.start(executionScenario(), Number(executionSeconds())) }
 function openSource() { model.selectSource(sourceChoice()) }
-function openOffer() { model.selectOffer(offerChoice()) }
+function openOffer() { model.selectOffer(offerChoice().trim()) }
 async function recordObservation() {
   if (!supportedPixel()) return
   const submitted = { captureId: captureId(), modality: modality(), x: Number(pixelX()), y: Number(pixelY()), note: observationNote(), uncertaintyNote: uncertaintyNote() }

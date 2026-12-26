@@ -2,7 +2,7 @@
 import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, mapReplay, perimeterReplay, pestVisits, seasons, shortWalk, spreadingLoss, startDemo } from '../functions/drone/agriculture/demo'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
 import type { FarmDemoPanel } from '../functions/drone/agriculture/demo-panel-bus'
-import { closeFarmDemoPanel, getFarmDemoBus, openFarmDemoPanel, setFarmDemoCostScene, subscribeFarmDemoBus, triggerFarmDemoReset } from '../functions/drone/agriculture/demo-panel-bus'
+import { closeFarmDemoPanel, getFarmDemoBus, openFarmDemoPanel, resetFarmDemoBus, setFarmDemoCostScene, subscribeFarmDemoBus, triggerFarmDemoReset } from '../functions/drone/agriculture/demo-panel-bus'
 import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
 import seed from '../functions/drone/agriculture/demo-seed.json'
 
@@ -256,7 +256,7 @@ effect(() => {
   else tourTimer.pause()
 })
 
-onDestroy(() => { tourTimer.pause(); unsubscribe() })
+onDestroy(() => { tourTimer.pause(); unsubscribe(); resetFarmDemoBus() })
 </script>
 
 <template>
@@ -266,7 +266,7 @@ onDestroy(() => { tourTimer.pause(); unsubscribe() })
   </header>
   <div :hidden="!inTour()">
     <nav aria-label="Choose a scenario" class="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 my-5">
-      <button :for="item in chapters" :key="item.index" type="button" :aria-pressed="player().index === item.index" @click="selectScene(item.index)" class="px-2 py-3 min-h-11 font-medium text-sm aria-pressed:text-white hover:text-emerald-950 bg-white aria-pressed:bg-emerald-900 hover:bg-stone-200 rounded-lg">{{ item.tab }}</button>
+      <button :for="item in chapters" :key="item.index" type="button" :aria-pressed="player().index === item.index" @click="selectScene(item.index)" :class="player().index === item.index ? 'px-2 py-3 min-h-11 font-medium text-sm text-white bg-emerald-900 rounded-lg' : 'px-2 py-3 min-h-11 font-medium text-sm text-emerald-950 bg-white hover:bg-stone-200 rounded-lg'">{{ item.tab }}</button>
     </nav>
     <aside :if="topic()" class="mb-4 p-4 bg-white rounded-xl" aria-label="Replay discussion">
       <h2 id="revisit-topic" aria-live="polite" class="font-bold text-emerald-900">Revisit {{ topicIndex() + 1 }} of {{ report()?.revisit.length }} · {{ topic()?.scene }}</h2>

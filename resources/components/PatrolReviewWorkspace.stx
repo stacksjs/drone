@@ -42,7 +42,7 @@ function expiresCountdown(expiresAt: string | null) {
 const connected = derived(() => review().status !== 'disconnected' && review().status !== 'refused')
 const ready = derived(() => review().status === 'current' && !review().busy && !review().unresolved)
 const statusText = derived(() => ({ disconnected: 'Not connected', connecting: 'Connecting', current: 'Up to date', stale: 'Decisions paused', refused: 'Not connected' })[review().status])
-onDestroy(() => { unsubscribe(); token.set(''); model.close() })
+onDestroy(() => { approvalTimer.pause(); unsubscribe(); token.set(''); model.close() })
 function submit() {
   const key = scheduleKey().trim()
   if (mode() === 'create' && !first() && !second()) {

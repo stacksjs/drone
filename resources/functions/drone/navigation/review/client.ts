@@ -1,5 +1,5 @@
 import type { readPatrolReviewSchedule } from './service'
-import { isValidBearerToken } from '../../shared/browser-files'
+import { isValidBearerToken, withTimeoutSignal } from '../../shared/browser-files'
 
 /** The owner's stored schedule exactly as the read endpoint returns it. */
 export type PatrolReviewRecord = Awaited<ReturnType<typeof readPatrolReviewSchedule>>
@@ -78,9 +78,7 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
     if (!credential) throw new Error('No current patrol connection')
     const controller = new AbortController()
     pending.add(controller)
-    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.any([controller.signal, AbortSignal.timeout(requestTimeoutMs)])
-      : controller.signal
+    const { signal, cleanup } = withTimeoutSignal(controller.signal, requestTimeoutMs)
     try {
       const headers: Record<string, string> = { Accept: 'application/json', Authorization: `Bearer ${credential}` }
       if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -88,7 +86,7 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
       if (!response.ok) throw new PatrolWireFailure(response.status)
       return await response.json()
     }
-    finally { pending.delete(controller) }
+    finally { cleanup(); pending.delete(controller) }
   }
   function checked(value: unknown): PatrolReviewRecord {
     const record = value as PatrolReviewRecord

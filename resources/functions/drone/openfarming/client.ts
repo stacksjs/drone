@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto'
 import { closeSync, constants, fstatSync, openSync, readSync, writeFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import type { FlightRecording } from './recorder'
+import { withTimeoutSignal } from '../shared/browser-files'
 import { recordingLimits } from './recorder'
 
 /** What the vehicle carries, in the words Open Farming uses. */
@@ -34,14 +35,19 @@ export function createOpenFarmingClient(options: { url: string, key: string, fet
   const send = options.fetch ?? fetch
 
   async function post(path: string, body: unknown): Promise<Answer> {
-    const response = await send(new URL(path, base), {
-      method: 'POST',
-      headers: { 'Accept': 'application/json', 'Authorization': `Bearer ${options.key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      // The key belongs to this address and to no other it might point at.
-      redirect: 'error',
-      signal: AbortSignal.timeout(requestTimeoutMs),
-    })
+    const { signal, cleanup } = withTimeoutSignal(undefined, requestTimeoutMs)
+    let response: Response
+    try {
+      response = await send(new URL(path, base), {
+        method: 'POST',
+        headers: { 'Accept': 'application/json', 'Authorization': `Bearer ${options.key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        // The key belongs to this address and to no other it might point at.
+        redirect: 'error',
+        signal,
+      })
+    }
+    finally { cleanup() }
     const answer = await response.json().catch(() => null) as Record<string, unknown> | null
     const message = [answer?.message, answer?.error].find(value => typeof value === 'string') as string | undefined
     const rawRetry = response.headers.get('retry-after')

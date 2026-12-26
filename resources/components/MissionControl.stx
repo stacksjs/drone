@@ -29,6 +29,7 @@ effect(() => {
   if (snapshot().running) simulationTimer.resume()
   else simulationTimer.pause()
 })
+onDestroy(() => simulationTimer.pause())
 </script>
 
 <template>

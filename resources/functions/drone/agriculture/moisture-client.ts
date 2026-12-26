@@ -1,4 +1,4 @@
-import { readBoundedUtf8File } from '../shared/browser-files'
+import { createObjectUrl, readBoundedUtf8File, releaseObjectUrl, utf8ByteLengthWithin } from '../shared/browser-files'
 import { harvestByteLimit, harvestReadings, olderThanHarvestWindow } from './harvest'
 import { teamWalkFiles } from './team-walk'
 
@@ -7,7 +7,7 @@ function invalid(): never { throw new TypeError('Invalid independent moisture wa
 async function load(plan: string, cutoff: string, measurements?: string, teams: { file: string, count: number }[] = []) {
   const { field, standard, zones, samples, planSha256 } = await harvestReadings(plan, cutoff, measurements)
   const csv = samples.join('\n') + '\n'
-  if (csv.length > harvestByteLimit) invalid()
+  if (!utf8ByteLengthWithin(csv, harvestByteLimit)) invalid()
   const olderSamples = new Set<string>()
   const plots = Array.from(zones.values(), z => {
     let older = 0
@@ -93,9 +93,9 @@ export async function restoreMoistureRow(walk: MoistureWalk, csvRow: string) {
 }
 
 export function moistureDownload(walk: MoistureWalk) {
-  return URL.createObjectURL(new Blob([walk.csv], { type: 'text/csv' }))
+  return createObjectUrl(new Blob([walk.csv], { type: 'text/csv' }))
 }
 
 export function releaseMoistureDownload(url: string) {
-  URL.revokeObjectURL(url)
+  releaseObjectUrl(url)
 }

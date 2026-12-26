@@ -83,3 +83,15 @@ export function triggerFarmDemoReset(): void {
 export function requestFarmDemoPause(): void {
   publish({ pauseCounter: getStore().state.pauseCounter + 1 })
 }
+
+export function resetFarmDemoBus(): void {
+  const store = getStore()
+  store.state = {
+    panel: 'tour',
+    lastTrigger: 'tour',
+    costScene: false,
+    detailMm: 25,
+    resetCounter: 0,
+    pauseCounter: 0,
+  }
+}

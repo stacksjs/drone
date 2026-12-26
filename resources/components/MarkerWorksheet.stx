@@ -1,5 +1,6 @@
 <script client>
 import type { MarkerPoint } from '../functions/drone/mapping/marker-labels'
+import { dispatchNormalizedImageClick, scrollNormalizedCursorIntoView, stepNormalizedCursorKey } from '../functions/drone/agriculture/photo-pixel'
 import { frameLabels, labelDownload, labelPosition, labelQueue, markerDetail, openLabelPhoto, releaseMarkerUrl, resumeLabels, type LabelFrame, type LabelPhoto } from '../functions/drone/mapping/marker-client'
 
 const frames = state<LabelFrame[]>([])
@@ -14,9 +15,11 @@ const message = state('')
 const download = state('')
 const enlarged = state(false)
 const uncertain = state(false)
+const fullViewport = useRef<HTMLDivElement>('fullViewport')
 const fullImage = useRef<HTMLImageElement>('fullImage')
 const detailImage = useRef<HTMLImageElement>('detailImage')
 const folderInput = useRef<HTMLInputElement>('folderInput')
+const nextPhotoBtn = useRef<HTMLButtonElement>('nextPhotoBtn')
 const lastRemovedMark = state<MarkerPoint | null>(null)
 // The selected centre in detail pixels, or null while either half is missing.
 const dot = derived(() => {
@@ -141,27 +144,19 @@ function locate(event: MouseEvent) {
   catch { message.set('Tap inside the detail after it loads.') }
 }
 
-function clampPointerOffset(size: number, ratio: number): number {
-  return Math.min(Math.max(0, size * ratio), Math.max(0, size - 0.5))
-}
 function imageCenterKey(event: KeyboardEvent, targetKind: 'full' | 'detail', handler: (mouse: MouseEvent) => void) {
   const xSig = targetKind === 'full' ? fullCursorX : detailCursorX
   const ySig = targetKind === 'full' ? fullCursorY : detailCursorY
   const activeSig = targetKind === 'full' ? fullCursorActive : detailCursorActive
-  const step = event.shiftKey ? 0.05 : 0.01
-  if (event.key === 'ArrowLeft') { event.preventDefault(); activeSig.set(true); xSig.set(Math.max(0, Number((xSig() - step).toFixed(4)))); return }
-  if (event.key === 'ArrowRight') { event.preventDefault(); activeSig.set(true); xSig.set(Math.min(1, Number((xSig() + step).toFixed(4)))); return }
-  if (event.key === 'ArrowUp') { event.preventDefault(); activeSig.set(true); ySig.set(Math.max(0, Number((ySig() - step).toFixed(4)))); return }
-  if (event.key === 'ArrowDown') { event.preventDefault(); activeSig.set(true); ySig.set(Math.min(1, Number((ySig() + step).toFixed(4)))); return }
-  if (event.key !== 'Enter' && event.key !== ' ') return
-  event.preventDefault()
-  const target = event.currentTarget as HTMLImageElement
-  const rect = target.getBoundingClientRect()
-  handler({
-    target,
-    clientX: rect.left + clampPointerOffset(rect.width, xSig()),
-    clientY: rect.top + clampPointerOffset(rect.height, ySig()),
-  } as unknown as MouseEvent)
+  const moved = stepNormalizedCursorKey(event, { x: xSig(), y: ySig() })
+  if (moved) {
+    activeSig.set(true)
+    xSig.set(moved.x)
+    ySig.set(moved.y)
+    if (targetKind === 'full') scrollNormalizedCursorIntoView(fullViewport.current, moved)
+    return
+  }
+  dispatchNormalizedImageClick(event, { x: xSig(), y: ySig() }, handler)
 }
 
 function shift(dx: number, dy: number) {
@@ -234,7 +229,7 @@ function leave() {
   photo.set(null)
   marks.set([])
   resetDetail()
-  void nextTick(() => folderInput.current?.focus())
+  void nextTick(() => (remaining() > 0 ? nextPhotoBtn.current : folderInput.current)?.focus())
 }
 function requestDiscard() {
   if (!marks().length) { leave(); return }
@@ -247,8 +242,8 @@ function finish(unknown: boolean) {
   try {
     const frame = frameLabels(photo()!, unknown ? null : marks())
     publish([...frames().filter(f => f.manifestSha256 !== frame.manifestSha256), frame])
-    leave()
     if (pending.length) { pending.shift(); remaining.set(pending.length) }
+    leave()
   }
   catch { message.set('The visit exceeds the file limit. Download your earlier progress before continuing.') }
 }
@@ -263,7 +258,7 @@ function finish(unknown: boolean) {
   <div :if="!photo()" class="grid gap-6 mt-6 max-w-2xl">
     <p>Work from the corrected photo and your independent field notes. Keep the scan and planned IDs closed. Record every photo, including empty or uncertain ones.</p>
     <div :if="remaining()" class="grid gap-3">
-      <button id="next" type="button" :disabled="busy()" @click="nextPhoto()" class="p-3 text-neutral-950 bg-emerald-200 rounded">Open next photo · {{ remaining() }} remaining</button>
+      <button ref="nextPhotoBtn" id="next" type="button" :disabled="busy()" @click="nextPhoto()" class="p-3 text-neutral-950 bg-emerald-200 rounded">Open next photo · {{ remaining() }} remaining</button>
       <button type="button" :disabled="busy()" class="py-2.5 min-h-11 underline" @click="unload()">Close folder and keep recorded labels</button>
     </div>
     <label :if="!remaining()" class="grid gap-2">Open a review folder with one subfolder per photo, each containing only image.png and manifest.json
@@ -283,7 +278,7 @@ function finish(unknown: boolean) {
     <div class="min-w-0">
       <p class="mb-3">Tap a marker to inspect it. Use the detail view to set its centre.</p>
       <button type="button" :aria-pressed="enlarged()" @click="enlarged.set(!enlarged())" class="py-2.5 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ enlarged() ? 'Fit photo' : 'Enlarge and pan' }}</button>
-      <div class="overflow-auto max-h-[60vh]">
+      <div ref="fullViewport" tabindex="0" role="region" aria-label="Scrollable corrected survey photograph viewport" class="overflow-auto max-h-[60vh]">
       <div :class="enlarged() ? 'relative min-w-[2028px]' : 'relative w-full'">
         <img id="full" ref="fullImage" @load="loaded($event)" @error="loadFailed()" :src="photo()?.url" @click="zoom($event)" @keydown="imageCenterKey($event, 'full', zoom)" tabindex="0" role="button" aria-label="Corrected survey photograph, click or use arrow keys and Enter to open detail view" alt="Corrected survey photograph" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
         <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 4056 3040">

@@ -109,23 +109,12 @@ function clear() {
   busy.set(false)
 }
 function show(current: GroundWalk) {
+  const nextUrl = groundDownload(current)
   release()
+  fileUrl.set(nextUrl)
   walk.set(current)
   confirmClear.set(false)
   message.set('')
-}
-function prepareDownload(event: Event) {
-  const current = walk()
-  if (!current) { event.preventDefault(); return }
-  try {
-    const url = fileUrl() || groundDownload(current)
-    if (!fileUrl()) fileUrl.set(url)
-    ;(event.currentTarget as HTMLAnchorElement).href = url
-  }
-  catch (cause) {
-    event.preventDefault()
-    message.set(cause instanceof Error && cause.message ? cause.message : 'Unable to prepare checks download.')
-  }
 }
 function mark(finding: Finding, key: 'finding' | 'weeds' | 'damage' = 'finding') {
   const current = walk()
@@ -135,8 +124,8 @@ function mark(finding: Finding, key: 'finding' | 'weeds' | 'damage' = 'finding')
     message.set('Discard any draft and remove the measured gaps before changing the finding.')
     return
   }
-  if (key === 'finding' && site()?.count && finding !== site()?.finding) {
-    message.set('Remove the count before changing the pest finding.')
+  if (key === 'finding' && finding !== site()?.finding && (site()?.count || checked() || pests())) {
+    message.set('Discard any count draft and remove the saved count before changing the pest finding.')
     return
   }
   show({ ...current, detailed: current.detailed || key !== 'finding', sites: current.sites.map((s, i) => i === index() ? { ...s, [key]: finding } : s) })
@@ -338,7 +327,7 @@ onDestroy(() => { generation++; release() })
     <div :if="walk()" class="mt-5">
       <p class="text-neutral-300 text-sm">Download after each stop. Closing this tab loses unsaved changes.</p>
       <p :if="draft()" class="mt-2 text-amber-200">Record or discard the entry to download.</p>
-      <a :if="!draft()" :href="fileUrl() || '#'" @click="prepareDownload($event)" download="ground-checks.csv" data-ground-save class="inline-block mt-3 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Download checks</a>
+      <a :if="!draft() && fileUrl()" :href="fileUrl()" download="ground-checks.csv" data-ground-save class="inline-block mt-3 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Download checks</a>
       <button :if="!confirmClear()" type="button" @click="confirmClear.set(true)" class="ml-3 py-3 text-sm underline">Clear walk</button>
       <div :if="confirmClear()" class="mt-3">
         <button type="button" @click="clear()" class="py-3 text-amber-200 underline">Discard this walk</button>

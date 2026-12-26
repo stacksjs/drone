@@ -22,9 +22,14 @@ export default {
   preflights: [
     tailwindPreflight,
     {
-      // Ensure every interactive control gets a visible solid focus ring without requiring
-      // manual `focus-visible:outline-solid` alongside every `focus-visible:outline-*` color/width.
-      getCSS: () => ':is(a, button, input, select, textarea, summary, [tabindex], [role="button"]):focus-visible { outline-style: solid; outline-width: 2px; outline-offset: 2px; }',
+      // Ensure every interactive control gets a high-contrast visible solid focus ring on
+      // both dark and light surfaces without inheriting invisible currentColor on bright CTAs.
+      getCSS: () => [
+        ':root { --focus-ring: #a7f3d0; }',
+        '[data-theme="light"] { --focus-ring: #065f46; }',
+        '.bg-emerald-950 { --focus-ring: #d9f99d; }',
+        ':is(a, button, input, select, textarea, summary, [tabindex], [role="button"]):focus-visible { outline-style: solid; outline-width: 2px; outline-offset: 2px; outline-color: var(--focus-ring, #a7f3d0); }',
+      ].join('\n'),
     },
   ],
   minify: process.env.NODE_ENV === 'production',

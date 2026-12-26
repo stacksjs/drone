@@ -2,6 +2,7 @@
 import { HerdJpegSizeError } from '../functions/drone/agriculture/herd-jpeg'
 import type { HerdMark, HerdPhoto, HerdSheet } from '../functions/drone/agriculture/herd-marks'
 import { herdDownload, markHerdPoint, nearbyHerdMarks, openHerdJpeg, openHerdView, releaseHerdFile } from '../functions/drone/agriculture/herd-client'
+import { dispatchNormalizedImageClick, scrollNormalizedCursorIntoView, stepNormalizedCursorKey } from '../functions/drone/agriculture/photo-pixel'
 
 const sheet = state<HerdSheet | HerdPhoto | null>(null)
 const registered = derived(() => {
@@ -113,22 +114,20 @@ function mark(event: MouseEvent) {
   }
   catch { error.set(moving() ? 'Choose an unmarked pixel inside the photo.' : 'Mark a different pixel inside the image. The limit is 2000 marks.') }
 }
+const herdViewport = useRef<HTMLDivElement>('herdViewport')
 const cursorX = state(0.5)
 const cursorY = state(0.5)
 const cursorActive = state(false)
 function markKey(event: KeyboardEvent) {
-  const step = event.shiftKey ? 0.05 : 0.01
-  if (event.key === 'ArrowLeft') { event.preventDefault(); cursorActive.set(true); cursorX.set(Math.max(0, Number((cursorX() - step).toFixed(4)))); return }
-  if (event.key === 'ArrowRight') { event.preventDefault(); cursorActive.set(true); cursorX.set(Math.min(1, Number((cursorX() + step).toFixed(4)))); return }
-  if (event.key === 'ArrowUp') { event.preventDefault(); cursorActive.set(true); cursorY.set(Math.max(0, Number((cursorY() - step).toFixed(4)))); return }
-  if (event.key === 'ArrowDown') { event.preventDefault(); cursorActive.set(true); cursorY.set(Math.min(1, Number((cursorY() + step).toFixed(4)))); return }
-  if (event.key !== 'Enter' && event.key !== ' ') return
-  event.preventDefault()
-  const target = event.currentTarget as HTMLImageElement
-  const rect = target.getBoundingClientRect()
-  const offsetX = Math.min(Math.max(0, rect.width * cursorX()), Math.max(0, rect.width - 0.5))
-  const offsetY = Math.min(Math.max(0, rect.height * cursorY()), Math.max(0, rect.height - 0.5))
-  mark({ target, clientX: rect.left + offsetX, clientY: rect.top + offsetY } as unknown as MouseEvent)
+  const moved = stepNormalizedCursorKey(event, { x: cursorX(), y: cursorY() })
+  if (moved) {
+    cursorActive.set(true)
+    cursorX.set(moved.x)
+    cursorY.set(moved.y)
+    scrollNormalizedCursorIntoView(herdViewport.current, moved)
+    return
+  }
+  dispatchNormalizedImageClick(event, { x: cursorX(), y: cursorY() }, mark)
 }
 function undo() {
   if (editing()) return
@@ -177,7 +176,7 @@ function prepare(event: Event) {
           <button type="button" @click="removeSelected()" class="py-3 text-red-200 underline">Remove mark</button>
         </div>
       </div>
-      <div class="overflow-auto max-h-[65vh] w-full">
+      <div ref="herdViewport" tabindex="0" role="region" aria-label="Scrollable pasture photograph viewport" class="overflow-auto max-h-[65vh] w-full">
         <div :class="enlarged() ? 'relative w-[200%]' : 'relative w-full'" :style="enlarged() && !registered() ? 'min-width:' + sheet()?.width + 'px' : ''">
           <img id="herd-photo" ref="herdPhoto" :src="image()" @click="mark($event)" @keydown="markKey($event)" tabindex="0" role="button" aria-label="Pasture photograph, click or use arrow keys and Enter to mark an animal centre" alt="Pasture photograph for marking animal centres" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" :viewBox="'0 0 ' + (sheet()?.width ?? 1000) + ' ' + (sheet()?.height ?? 1000)">

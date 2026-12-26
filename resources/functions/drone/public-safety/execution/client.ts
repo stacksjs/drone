@@ -1,6 +1,7 @@
 import type { BroadcastStreamClientOptions } from '@stacksjs/stx/composables/use-broadcast-stream'
 import type { PublicSafetyScenario } from '../runtime-types'
 import type { ExecutionView } from './types'
+import { withTimeoutSignal } from '../../shared/browser-files'
 import { useBroadcastStream } from '@stacksjs/stx/composables/use-broadcast-stream'
 
 export interface ExecutionClientContext { available: boolean, scope: string | null, canMutate: boolean, version: number, catalogDigests: string[] }
@@ -103,15 +104,13 @@ export function openIncidentExecution(settings: ExecutionClientOptions) {
   const requestTimeoutMs = settings.requestTimeoutMs ?? 15000
   async function json<T>(path: string, body?: object): Promise<T> {
     const controller = new AbortController(); pending.add(controller)
-    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.any([controller.signal, AbortSignal.timeout(requestTimeoutMs)])
-      : controller.signal
+    const { signal, cleanup } = withTimeoutSignal(controller.signal, requestTimeoutMs)
     try {
       const response = await settings.request(path, { ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), signal })
       if (!response.ok) throw new RequestFailure(response.status)
       return await response.json() as T
     }
-    finally { pending.delete(controller) }
+    finally { cleanup(); pending.delete(controller) }
   }
   function beginMutation() {
     generation++
