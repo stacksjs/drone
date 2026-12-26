@@ -9,6 +9,7 @@ try {
   const account = await User.create({ name: 'Provision Operator', email: 'provision@example.invalid', password: 'native-fixture-password' })
   await mkdir(join(root, 'app/Commands'), { recursive: true })
   await cp(join(source, 'app/Commands/PublicSafetyAccess.ts'), join(root, 'app/Commands/PublicSafetyAccess.ts'))
+  await cp(join(source, 'resources/functions/drone/shared/cli-options.ts'), join(root, 'resources/functions/drone/shared/cli-options.ts'))
   await cp(join(source, 'resources/functions/drone/public-safety/access/provision.ts'), join(root, 'resources/functions/drone/public-safety/access/provision.ts'))
   const run = async (args: string[], userId = account.id) => {
     const child = Bun.spawn([join(source, 'buddy'), 'public-safety:access', String(userId), ...args], { cwd: root, env: process.env, stdout: 'pipe', stderr: 'pipe' })

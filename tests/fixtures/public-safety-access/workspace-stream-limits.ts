@@ -50,8 +50,8 @@ try {
   // The overflow frees the connection at once, even though this client never reads.
   const recovered = [await connected(await send()), await connected(await send())]
   await Promise.all(recovered.map(reader => reader.cancel()))
-  assert.equal(slow.status, 200)
-  const slowReader = slow.body!.getReader()
+  // What was already queued still arrives before the end.
+  const slowReader = await connected(slow)
   assert.equal((await slowReader.read()).done, true)
   await slowReader.cancel()
   const oversized = await connected(await send())
