@@ -121,6 +121,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
     },
     primeOffboard() {
       if (driver !== 'px4' || kind !== 'sitl') throw new Error('Offboard priming is supported only by the PX4 SITL driver')
+      protocol.tick()
       const timestamp = now(), t = read()
       if (!t || protocol.faulted || !transport.available() || !Number.isFinite(timestamp) || t.receivedAtMs > timestamp
         || timestamp - t.receivedAtMs > 1000 || !finiteVector(t.position) || !finiteVector(t.velocity)

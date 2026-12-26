@@ -72,6 +72,7 @@ export function rallyItems(points: readonly RallyPoint[], driver: AutopilotDrive
 export function rallyPoints(items: readonly PlanItem[]): RallyPoint[] {
   return items.map((item) => {
     if (item.command !== rallyCommand) throw new Error(`Unsupported rally item ${item.command}`)
+    if (!Number.isFinite(item.altitudeM) || Math.abs(item.altitudeM) > 10000) throw new RangeError('Rally altitude outside its bounds')
     return { ...position(item), frame: item.frame, altitudeM: item.altitudeM }
   })
 }
@@ -90,6 +91,13 @@ export function parsePlanItem(frame: MavlinkFrame): PlanItem {
   if (coordinate === null) throw new Error(`Unsupported plan item frame ${wire}`)
   const value = v.getFloat32(0, true), altitudeM = v.getFloat32(24, true), rally = command === rallyCommand
   if (!Number.isFinite(value) || !Number.isFinite(altitudeM)) throw new Error('Plan item is not finite')
+  if (rally && Math.abs(altitudeM) > 10000) throw new RangeError('Rally altitude outside its bounds')
+  const param2 = v.getFloat32(4, true), param3 = v.getFloat32(8, true), param4 = v.getFloat32(12, true)
+  const current = v.getUint8(35), autocontinue = v.getUint8(36)
+  if (!Number.isFinite(param2) || !Number.isFinite(param3) || !Number.isFinite(param4)) throw new Error('Plan item parameters are not finite')
+  if (param2 !== 0 || param3 !== 0 || param4 !== 0 || current !== 0 || (autocontinue !== 0 && autocontinue !== 1)) {
+    throw new Error('Plan item carries unsupported parameters or flags')
+  }
   // Only rally points carry a meaningful altitude and only fences a value.
   return { ...position({ latitudeDeg: v.getInt32(16, true) / 1e7, longitudeDeg: v.getInt32(20, true) / 1e7 }), command, frame: rally ? coordinate : 5, value: rally ? 0 : value, altitudeM: rally ? altitudeM : 0 }
 }

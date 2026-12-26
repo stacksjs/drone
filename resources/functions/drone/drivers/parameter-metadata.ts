@@ -37,6 +37,11 @@ const typeRanges: Record<ParameterType, readonly [number, number] | null> = {
   9: null,
 }
 const parameterFile = 1
+const sanitizeMetadataText = (value: string) => value
+  .replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '')
+  .replace(/[\t\r\n]/g, ' ')
+  .replace(/[\x00-\x1F\x7F-\x9F]/g, '')
+  .slice(0, 500)
 
 export function parseParameterCatalog(bytes: Uint8Array): Map<string, ParameterDescription> {
   const list = readVersionedJson(bytes, 1).parameters, result = new Map<string, ParameterDescription>()
@@ -47,12 +52,16 @@ export function parseParameterCatalog(bytes: Uint8Array): Map<string, ParameterD
     if (result.has(item.name)) bad('listed twice')
     const type = typeof item.type === 'string' && Object.hasOwn(types, item.type) ? types[item.type]! : bad('type')
     const number = (key: string) => item[key] === undefined ? null : typeof item[key] === 'number' && Number.isFinite(item[key]) && (type === 9 || Number.isInteger(item[key])) ? item[key] as number : bad(key)
-    const text = (key: string) => item[key] === undefined ? null : typeof item[key] === 'string' ? (item[key] as string).slice(0, 500) : bad(key)
+    const text = (key: string) => item[key] === undefined ? null : typeof item[key] === 'string' ? sanitizeMetadataText(item[key] as string) : bad(key)
     const flag = (key: string) => item[key] === undefined ? false : typeof item[key] === 'boolean' ? item[key] as boolean : bad(key)
     const choices = (key: 'values' | 'bitmask', field: 'value' | 'index') => {
       const entries = item[key] ?? []
       if (!Array.isArray(entries) || entries.length > parameterCatalogLimits.choices) return bad(key)
-      return entries.map((entry: unknown) => isObject(entry) && typeof entry[field] === 'number' && Number.isFinite(entry[field]) && typeof entry.description === 'string' ? { number: entry[field] as number, description: entry.description.slice(0, 500) } : bad(key))
+      return entries.map((entry: unknown) => {
+        if (!isObject(entry) || typeof entry[field] !== 'number' || !Number.isFinite(entry[field]) || typeof entry.description !== 'string') return bad(key)
+        if (key === 'values' && type !== 9 && !Number.isInteger(entry[field])) return bad(key)
+        return { number: entry[field] as number, description: sanitizeMetadataText(entry.description) }
+      })
     }
     const minimum = number('min'), maximum = number('max'), bits = choices('bitmask', 'index').map(bit => ({ index: bit.number, description: bit.description }))
     if (minimum !== null && maximum !== null && minimum > maximum) bad('limits')
