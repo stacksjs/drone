@@ -150,7 +150,9 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
   const fullThrottleMotorAmps = x500Ref.motorCount * x500Ref.fullThrottleAmpsPerMotor * Math.pow(nominalVoltage / refVoltage4s, 2)
   const estimatedFullThrottleCurrentAmps = Number((fullThrottleMotorAmps + companionAmps).toFixed(2))
   const estimatedHoverWatts = Number((hoverPropulsionWatts + resolved.companionWatts).toFixed(1))
-  const estimatedHoverMinutes = estimatedHoverWatts > 0 ? Number(((usableWh / estimatedHoverWatts) * 60).toFixed(1)) : 0
+  const estimatedHoverMinutes = totalGrams >= maxTotalThrustGrams || estimatedHoverWatts <= 0
+    ? 0
+    : Number(((usableWh / estimatedHoverWatts) * 60).toFixed(1))
 
   const warnings: X500BudgetWarning[] = []
   if (resolved.batteryCells !== 4) {

@@ -87,7 +87,7 @@ fail() {
 CLEANUP_PATHS=()
 cleanup_temp() {
   local p
-  for p in "${CLEANUP_PATHS[@]}"; do
+  for p in ${CLEANUP_PATHS[@]+"${CLEANUP_PATHS[@]}"}; do
     [ -n "$p" ] && rm -rf -- "$p" 2>/dev/null || true
   done
 }
@@ -202,13 +202,13 @@ if [ "$INSTALL_BUN" -eq 1 ]; then
   else
     BUN_TMP="$(mktemp -d)"
     CLEANUP_PATHS+=("$BUN_TMP")
-    curl -fsSL "${BUN_BASE_URL}/${BUN_ASSET}" -o "${BUN_TMP}/${BUN_ASSET}"
+    curl --proto '=https' --tlsv1.2 -fsSL "${BUN_BASE_URL}/${BUN_ASSET}" -o "${BUN_TMP}/${BUN_ASSET}"
     if [ -n "$PINNED_SHA" ]; then
       EXPECTED_SHA="$PINNED_SHA"
     elif [ -n "${BUN_SHA256:-}" ]; then
       EXPECTED_SHA="$BUN_SHA256"
     else
-      curl -fsSL "${BUN_BASE_URL}/SHASUMS256.txt" -o "${BUN_TMP}/SHASUMS256.txt"
+      curl --proto '=https' --tlsv1.2 -fsSL "${BUN_BASE_URL}/SHASUMS256.txt" -o "${BUN_TMP}/SHASUMS256.txt"
       EXPECTED_SHA="$(awk -v asset="$BUN_ASSET" '{ gsub(/\r$/, ""); f=$2; sub(/^\*/, "", f); if (f == asset) { print $1; exit } }' "${BUN_TMP}/SHASUMS256.txt")"
     fi
     [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{64}$ ]] || fail "Valid SHA-256 checksum for ${BUN_ASSET} was not found"
@@ -282,7 +282,7 @@ if [ "$INSTALL_SERVICE" -eq 1 ]; then
     mkdir -p "$SERVICE_DIR"
     TMP_SERVICE="$(mktemp "$SERVICE_DIR/drone-companion.service.XXXXXX")"
     CLEANUP_PATHS+=("$TMP_SERVICE")
-    if ./buddy x500:setup --print-service > "$TMP_SERVICE"; then
+    if ./buddy x500:setup --print-service > "$TMP_SERVICE" && [ -s "$TMP_SERVICE" ]; then
       mv "$TMP_SERVICE" "$SERVICE_FILE"
     else
       fail "Failed to generate systemd service unit"

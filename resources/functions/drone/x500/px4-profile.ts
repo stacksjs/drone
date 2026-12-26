@@ -358,8 +358,11 @@ function escapeSystemdWorkingDirectory(raw: string, isDefault: boolean): string 
 }
 
 function escapeSystemdExecPath(raw: string, label: string, isDefault: boolean): string {
-  if (/[\r\n\0]/.test(raw) || raw.length === 0) throw new RangeError(`Invalid systemd ${label}: must be a single non-empty line without NUL or newline characters`)
-  const escaped = isDefault ? raw : raw.replace(/\\/g, '\\\\').replace(/%/g, '%%')
+  if (/[\x00-\x1f\x7f]/.test(raw) || raw.length === 0) throw new RangeError(`Invalid systemd ${label}: must be a single non-empty line without control characters`)
+  if (!isDefault && !raw.startsWith('/') && !raw.startsWith('%')) {
+    throw new RangeError(`Invalid systemd ${label}: must be an absolute path or systemd specifier`)
+  }
+  const escaped = isDefault ? raw : raw.replace(/\\/g, '\\\\').replace(/%/g, '%%').replace(/\$/g, '$$')
   return /[\s"']/.test(escaped) ? `"${escaped.replace(/"/g, '\\"')}"` : escaped
 }
 

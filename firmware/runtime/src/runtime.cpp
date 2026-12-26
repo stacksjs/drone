@@ -5,6 +5,7 @@ Runtime::Runtime(uint64_t boot, bool reset, uint64_t start)
     if (start > UINT64_MAX - period_us) faults_ |= clock_fault;
 }
 void Runtime::invalidate() { if (session_ != 0) last_session_ = session_; session_ = 0; expiry_ = 0; last_command_ = 0; }
+void Runtime::fault(uint32_t flag) { faults_ |= flag; invalidate(); }
 bool Runtime::clock(uint64_t now) {
     if (now < last_now_) { faults_ |= clock_fault; invalidate(); return false; }
     last_now_ = now;

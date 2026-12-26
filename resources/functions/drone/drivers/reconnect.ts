@@ -75,6 +75,8 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
     if (stopped()) return
     clearPendingTimer()
     release(adapter)
+    try { (driverOptions.signing as { close?: () => void } | undefined)?.close?.() }
+    catch {}
     retryAtMs = null
     if (reason !== null) lastError = reason
     change('stopped')

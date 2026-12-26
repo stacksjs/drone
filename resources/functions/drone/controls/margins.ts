@@ -259,6 +259,23 @@ export function axisMargins(axis: ControlAxis, options: MarginOptions): AxisMarg
       criticalRateGainScale = (low + high) / 2
     }
   }
+  else {
+    let low = rateGainScale / 2
+    const high = rateGainScale
+    while (low > 1e-4 && radius(low) >= 1) low /= 2
+    if (radius(low) >= 1) {
+      criticalRateGainScale = 0
+    }
+    else {
+      let lo = low, hi = high
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2
+        if (radius(mid) < 1) lo = mid
+        else hi = mid
+      }
+      criticalRateGainScale = (lo + hi) / 2
+    }
+  }
   return {
     axis,
     sensorDelayMs: options.sensorDelayMs,

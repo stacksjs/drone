@@ -102,11 +102,13 @@ function readArguments(definition: EventDefinition, bytes: Uint8Array): (number 
 function show(argument: EventArgument, value: number | bigint | null, digits: number | null, unit: string): string {
   if (value === null) return '(not sent)'
   if (typeof value === 'bigint' && argument.choices) {
-    const { bits, separator, entries } = argument.choices, known = (key: bigint) => entries.get(key) ?? `(unknown: ${key})`
+    const width = sizes[argument.type] * 8
+    const { bits, separator, entries } = argument.choices
+    const known = (key: bigint) => entries.get(key) ?? (bits ? entries.get(BigInt.asIntN(width, key)) : undefined) ?? `(unknown: ${key})`
     if (!bits) return known(value)
-    const raw = BigInt.asUintN(sizes[argument.type] * 8, value)
+    const raw = BigInt.asUintN(width, value)
     if (raw === 0n) return entries.get(0n) ?? ''
-    return Array.from({ length: sizes[argument.type] * 8 }, (_, i) => 1n << BigInt(i)).filter(bit => raw & bit).map(known).join(separator)
+    return Array.from({ length: width }, (_, i) => 1n << BigInt(i)).filter(bit => raw & bit).map(known).join(separator)
   }
   const number = typeof value === 'bigint' || !Number.isFinite(value) ? String(value) : digits === null ? String(Number(value.toPrecision(6))) : value.toFixed(digits)
   // PX4 marks heights apart from distances, so an app could convert them differently.

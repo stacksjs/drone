@@ -47,10 +47,14 @@ const answered = derived(() => {
   const current = walk()
   return current ? plot().filter((_, i) => current.sites[i]?.finding !== 'unchecked').map(shape => shape.path).join(' ') : ''
 })
+const unsavedEntry = 'Record or discard the entry before changing sites.'
+// The warning beside the map goes once the entry is recorded or discarded.
+const mapWarning = derived(() => mapMessage() === unsavedEntry && !draft() ? '' : mapMessage())
 function pick(event: MouseEvent) {
   if (query().trim()) { mapMessage.set('Find the sample or clear the search before using the map.'); return }
   const position = tappedSite(plot(), event)
   if (position === null) { mapMessage.set('Tap closer to one sample or find it by ID.'); return }
+  if (draft()) { mapMessage.set(unsavedEntry); return }
   mapMessage.set('')
   selectSite(position)
 }
@@ -62,7 +66,7 @@ function release() {
   fileUrl.set('')
 }
 function selectSite(position: number) {
-  if (draft()) { message.set('Record or discard the entry before changing sites.'); return }
+  if (draft()) { message.set(unsavedEntry); return }
   if (!walk()?.sites[position]) return
   index.set(position)
   query.set('')
@@ -263,7 +267,7 @@ onDestroy(() => { generation++; release() })
           <path :d="endpoints()" stroke="#171717" fill="none" stroke-linecap="round" stroke-width="6" />
         </svg>
         <figcaption class="mt-2 text-neutral-300 text-sm">Grey dashed unchecked · Green solid answered · Gold halo selected. Tap a sample, then verify its ID and coordinates. This overview does not track your position.</figcaption>
-        <p :if="mapMessage()" role="alert" data-map-error class="mt-2 text-amber-200">{{ mapMessage() }}</p>
+        <p :if="mapWarning()" role="alert" data-map-error class="mt-2 text-amber-200">{{ mapWarning() }}</p>
       </figure>
       <div class="mt-6 py-5 border-neutral-700 border-y">
         <h2 data-ground-site class="break-all font-semibold text-2xl">{{ site()?.sample }}</h2>

@@ -32,7 +32,8 @@ export default defineCommand({
         return
       }
       if (options.printService) {
-        await printAsync(formatPiSystemdUnit({ workdir: process.cwd() }).trimEnd())
+        const bunPath = process.execPath.startsWith('/') ? process.execPath : undefined
+        await printAsync(formatPiSystemdUnit({ workdir: process.cwd(), bunPath }).trimEnd())
         return
       }
 

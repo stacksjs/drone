@@ -136,7 +136,10 @@ export function createCargoStationHandler(input: unknown) {
           phase = 'braking'
         }
         else {
+          const beforeJ = mechanical(parcel!)
           parcel!.velocityMps = [0, 0, 0]
+          forceN = [0, 0, -parcel!.massKg * gravity]
+          retainWork(beforeJ)
           phase = 'cancelled'
           stoppedAtMs = nowMs
         }

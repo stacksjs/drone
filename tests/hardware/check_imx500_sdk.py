@@ -33,7 +33,7 @@ class RecordedCrop(PackageSensor):
 
 class Preview:
     def camera_configuration(self):
-        return {"main": {"size": (640, 480)}, "raw": {"size": (4056, 3040)}}
+        return {"main": {"size": (640, 480), "format": "RGB888"}, "raw": {"size": (4056, 3040)}}
 
     def create_preview_configuration(self, **kwargs):
         return kwargs

@@ -55,9 +55,11 @@ export const airSoaringConfig = Object.freeze({
 })
 export type AirSoaringConfig = typeof airSoaringConfig
 
+export const maximumSoaringBankRad = Math.PI / 2 - 1e-3
+
 /** Steady sink rate of the declared trainer at an airspeed and bank, from its lift and drag model. */
 export function airSinkPolarMps(speedMps: number, bankRad: number): number {
-  if (!Number.isFinite(speedMps) || speedMps <= 0 || !Number.isFinite(bankRad) || Math.abs(bankRad) >= Math.PI / 2 - 1e-3) {
+  if (!Number.isFinite(speedMps) || speedMps <= 0 || !Number.isFinite(bankRad) || Math.abs(bankRad) >= maximumSoaringBankRad) {
     throw new RangeError('Invalid airspeed or bank angle for sink polar')
   }
   const q = 0.5 * airModel.densityKgM3 * speedMps ** 2
@@ -83,21 +85,22 @@ export interface ThermalCentringState { mode: 'search' | 'climb', centreM: [numb
 const maxSoaringBuffer = 4096
 
 export function createThermalCentring(config: AirSoaringConfig = airSoaringConfig) {
-  if (!config || typeof config !== 'object'
-    || ![
-      config.speedMps, config.orbitRadiusM, config.bankLimitRad, config.peakDropMps, config.peakWindowS,
-      config.entryLiftMps, config.exitLiftMps, config.averagingS, config.minimumClimbS, config.ceilingM,
-      config.reentryMarginM, config.centreSlewMps, config.floorDropM, config.floorMarginM,
-      config.settleS, config.liftTauS, config.speedRateTauS, config.estimateLagS,
+  if (!config || typeof config !== 'object') throw new RangeError('Invalid thermal centring config')
+  const cfg: AirSoaringConfig = { ...config }
+  if (![
+      cfg.speedMps, cfg.orbitRadiusM, cfg.bankLimitRad, cfg.peakDropMps, cfg.peakWindowS,
+      cfg.entryLiftMps, cfg.exitLiftMps, cfg.averagingS, cfg.minimumClimbS, cfg.ceilingM,
+      cfg.reentryMarginM, cfg.centreSlewMps, cfg.floorDropM, cfg.floorMarginM,
+      cfg.settleS, cfg.liftTauS, cfg.speedRateTauS, cfg.estimateLagS,
     ].every(Number.isFinite)
-    || config.speedMps <= 0 || config.orbitRadiusM <= 0 || config.bankLimitRad <= 0 || config.bankLimitRad >= Math.PI / 2
-    || config.peakDropMps < 0 || config.peakWindowS <= 0 || config.averagingS <= 0 || config.minimumClimbS < 0
-    || config.reentryMarginM < 0 || config.centreSlewMps < 0 || config.floorDropM < 0 || config.floorMarginM < 0
-    || config.settleS < 0 || config.liftTauS <= 0 || config.speedRateTauS <= 0 || config.estimateLagS < 0
-    || config.exitLiftMps > config.entryLiftMps) {
+    || cfg.speedMps <= 0 || cfg.orbitRadiusM <= 0 || cfg.bankLimitRad <= 0 || cfg.bankLimitRad >= maximumSoaringBankRad
+    || cfg.peakDropMps < 0 || cfg.peakWindowS <= 0 || cfg.averagingS <= 0 || cfg.minimumClimbS < 0
+    || cfg.reentryMarginM < 0 || cfg.centreSlewMps < 0 || cfg.floorDropM < 0 || cfg.floorMarginM < 0
+    || cfg.settleS < 0 || cfg.liftTauS <= 0 || cfg.speedRateTauS <= 0 || cfg.estimateLagS < 0
+    || cfg.exitLiftMps > cfg.entryLiftMps) {
     throw new RangeError('Invalid thermal centring config')
   }
-  const circleS = 2 * Math.PI * config.orbitRadiusM / config.speedMps
+  const circleS = 2 * Math.PI * cfg.orbitRadiusM / cfg.speedMps
   let samples: { atS: number, x: number, y: number, lift: number }[] = []
   let positions: { atS: number, x: number, y: number }[] = []
   let mode: 'search' | 'climb' = 'search', centre: [number, number] | null = null, enteredAtS = 0, lastAtS: number | null = null, reason = 'searching'
@@ -116,7 +119,7 @@ export function createThermalCentring(config: AirSoaringConfig = airSoaringConfi
       samples = []; positions = []; mode = 'search'; centre = null; enteredAtS = 0; lastAtS = null; reason = 'searching'
     },
     step(input: ThermalCentringInput): ThermalCentringState {
-      if (![input.atS, ...input.positionM, input.heightM, input.floorHeightM, input.liftMps].every(Number.isFinite) || typeof input.steady !== 'boolean' || (lastAtS !== null && input.atS < lastAtS)) throw new RangeError('Invalid thermal centring input')
+      if (![input.atS, ...input.positionM, input.heightM, input.floorHeightM, input.liftMps].every(Number.isFinite) || typeof input.steady !== 'boolean' || (lastAtS !== null && input.atS <= lastAtS)) throw new RangeError('Invalid thermal centring input')
       const dtS = lastAtS === null ? 0 : input.atS - lastAtS
       lastAtS = input.atS
       samples.push({ atS: input.atS, x: input.positionM[0], y: input.positionM[1], lift: input.liftMps })
@@ -125,30 +128,30 @@ export function createThermalCentring(config: AirSoaringConfig = airSoaringConfi
       while (dropSamples < samples.length && (samples[dropSamples]!.atS < sampleCutoff || samples.length - dropSamples > maxSoaringBuffer)) dropSamples++
       if (dropSamples > 0) samples.splice(0, dropSamples)
       positions.push({ atS: input.atS, x: input.positionM[0], y: input.positionM[1] })
-      const positionCutoff = input.atS - config.peakWindowS - config.estimateLagS - 1
+      const positionCutoff = input.atS - cfg.peakWindowS - cfg.estimateLagS - 1
       let dropPositions = 0
       while (dropPositions < positions.length && (positions[dropPositions]!.atS < positionCutoff || positions.length - dropPositions > maxSoaringBuffer)) dropPositions++
       if (dropPositions > 0) positions.splice(0, dropPositions)
-      const shortLift = average(input.atS - config.averagingS)
+      const shortLift = average(input.atS - cfg.averagingS)
       if (mode === 'search') {
-        const peakCutoff = input.atS - config.peakWindowS
+        const peakCutoff = input.atS - cfg.peakWindowS
         let peak = samples[samples.length - 1]!
         for (let i = 0; i < samples.length; i++) {
           const sample = samples[i]!
           if (sample.atS < peakCutoff) continue
           if (sample.lift > peak.lift || (sample.atS >= peakCutoff && peak.atS < peakCutoff)) peak = sample
         }
-        const passedPeak = peak !== samples[samples.length - 1] && input.liftMps < peak.lift - config.peakDropMps
-        if (input.steady && shortLift >= config.entryLiftMps && passedPeak && input.heightM < config.ceilingM - config.reentryMarginM && input.heightM >= input.floorHeightM + config.floorMarginM) {
-          const core = positions.find(sample => sample.atS >= peak.atS - config.estimateLagS) ?? peak
+        const passedPeak = peak !== samples[samples.length - 1] && input.liftMps < peak.lift - cfg.peakDropMps
+        if (input.steady && shortLift >= cfg.entryLiftMps && passedPeak && input.heightM < cfg.ceilingM - cfg.reentryMarginM && input.heightM >= input.floorHeightM + cfg.floorMarginM) {
+          const core = positions.find(sample => sample.atS >= peak.atS - cfg.estimateLagS) ?? peak
           mode = 'climb'; centre = [core.x, core.y]; enteredAtS = input.atS; reason = 'lift-entered'
         }
       }
       else {
         const circleLift = average(input.atS - circleS)
-        if (input.heightM >= config.ceilingM) { mode = 'search'; centre = null; reason = 'ceiling' }
+        if (input.heightM >= cfg.ceilingM) { mode = 'search'; centre = null; reason = 'ceiling' }
         else if (input.heightM < input.floorHeightM) { mode = 'search'; centre = null; reason = 'height-floor' }
-        else if (input.atS - enteredAtS >= config.minimumClimbS && circleLift < config.exitLiftMps) { mode = 'search'; centre = null; reason = 'lift-lost' }
+        else if (input.atS - enteredAtS >= cfg.minimumClimbS && circleLift < cfg.exitLiftMps) { mode = 'search'; centre = null; reason = 'lift-lost' }
         else if (input.atS - enteredAtS >= circleS && centre) {
           // Lift-weighted centroid of the last circle; the floor keeps even lift from moving it.
           let minLift = Infinity
@@ -162,7 +165,7 @@ export function createThermalCentring(config: AirSoaringConfig = airSoaringConfi
             const s = samples[i]!, w = s.lift - floor
             weight += w; weightedX += w * s.x; weightedY += w * s.y
           }
-          const dx = weightedX / weight - centre[0], dy = weightedY / weight - centre[1], distance = Math.hypot(dx, dy), limit = config.centreSlewMps * dtS
+          const dx = weightedX / weight - centre[0], dy = weightedY / weight - centre[1], distance = Math.hypot(dx, dy), limit = cfg.centreSlewMps * dtS
           const scale = distance > limit ? limit / distance : 1
           centre = [centre[0] + dx * scale, centre[1] + dy * scale]
           reason = 'centring'

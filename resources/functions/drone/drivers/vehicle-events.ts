@@ -37,15 +37,15 @@ const step = (from: number, to: number) => (to - from) & 0xFFFF
 
 /** Bounded event log that notices gaps. `request` asks again, and is absent on a receive-only link. */
 export function createVehicleEventLog(request?: (payload: Uint8Array) => void, target: { systemId: number, componentId: number } = { systemId: 1, componentId: 1 }) {
-  const events: VehicleEvent[] = [], missing = new Map<number, { sinceMs: number, attempts: number }>()
-  let next: number | null = null, arrival = 0, lost = 0, discarded = 0, askAt = -Infinity
+  const events: VehicleEvent[] = [], missing = new Map<number, { sinceMs: number, attempts: number, nextRetryAtMs: number }>()
+  let next: number | null = null, arrival = 0, lost = 0, discarded = 0
 
   function expect(until: number, atMs: number) {
     const gap = step(next!, until)
     // Only the newest part of a long gap can still be recovered.
     const kept = Math.min(gap, vehicleEventLimits.missing)
     lost += gap - kept
-    for (let i = gap - kept; i < gap; i++) missing.set((next! + i) & 0xFFFF, { sinceMs: atMs, attempts: 0 })
+    for (let i = gap - kept; i < gap; i++) missing.set((next! + i) & 0xFFFF, { sinceMs: atMs, attempts: 0, nextRetryAtMs: -Infinity })
     while (missing.size > vehicleEventLimits.missing) giveUp(missing.keys().next().value!)
     next = until
   }
@@ -91,18 +91,27 @@ export function createVehicleEventLog(request?: (payload: Uint8Array) => void, t
       if (!forUs || !severity) return
       record({ arrival: ++arrival, sequence, id: view.getUint32(0, true), severity, bootMs: view.getUint32(4, true), arguments: bytes.slice(13, 53), receivedAtMs: atMs })
     },
-    /** Asks again for the oldest gap, or stops waiting for it. */
+    /** Asks again for the oldest ready gap, or stops waiting for expired gaps. */
     tick(nowMs: number, writable: boolean) {
       if (!missing.size) return
       if (!request) { for (const [sequence, gap] of [...missing]) if (nowMs - gap.sinceMs >= vehicleEventLimits.waitMs) giveUp(sequence); return }
-      if (!writable || nowMs < askAt) return
-      for (const [sequence, gap] of [...missing]) if (gap.attempts >= vehicleEventLimits.attempts) giveUp(sequence)
-      const first = missing.keys().next().value
+      const maxWritableAgeMs = vehicleEventLimits.waitMs + vehicleEventLimits.attempts * vehicleEventLimits.retryMs
+      for (const [sequence, gap] of [...missing]) {
+        if (gap.attempts >= vehicleEventLimits.attempts || nowMs - gap.sinceMs >= maxWritableAgeMs) giveUp(sequence)
+      }
+      if (!writable) return
+      let first: number | undefined
+      for (const [sequence, gap] of missing) {
+        if (nowMs >= gap.nextRetryAtMs) { first = sequence; break }
+      }
       if (first === undefined) return
-      // One request covers a run of consecutive events.
+      // One request covers a contiguous run of ready missing events so stalled earlier gaps cannot starve newer ones.
       let after = first
-      for (let gap = missing.get(after); gap; gap = missing.get(after)) { gap.attempts++; after = (after + 1) & 0xFFFF }
-      askAt = nowMs + vehicleEventLimits.retryMs
+      for (let gap = missing.get(after); gap && nowMs >= gap.nextRetryAtMs; gap = missing.get(after)) {
+        gap.attempts++
+        gap.nextRetryAtMs = nowMs + vehicleEventLimits.retryMs
+        after = (after + 1) & 0xFFFF
+      }
       const payload = new Uint8Array(6), view = new DataView(payload.buffer)
       view.setUint16(0, first, true); view.setUint16(2, (after - 1) & 0xFFFF, true)
       payload.set([target.systemId, target.componentId], 4)
