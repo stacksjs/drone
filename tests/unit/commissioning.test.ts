@@ -21,6 +21,7 @@ interface Options {
   plan?: Partial<CommissioningPlan>
   change?: (results: CommissioningResult[]) => void
   recording?: DiagnosticHeader['evidence'] | null
+  omitExit?: boolean
 }
 async function folder(options: Options, work: (root: string, planSha256: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'drone-commissioning-'))
@@ -39,7 +40,7 @@ async function folder(options: Options, work: (root: string, planSha256: string)
     if (options.recording !== null) {
       const recorder = await openDiagnosticsRecorder({ directory: join(root, 'run'), evidence: options.recording ?? 'board-capture', provenance: example.provenance })
       recorder.append({ kind: 'runtime', direction: 'rx', frame: recordRuntimeFrame({ ...commandFrame('hello', 1, 123n, 456n), kind: 'status', ticks: 1, sampleTimeUs: 1000n, flags: 67, stateBytes: 128, maxExecutionUs: 100 }) }, 1)
-      await recorder.close()
+      await recorder.close('completed', options.omitExit ? null : { exitCode: 0, signal: null, endedBy: 'runtime' })
       await rename(recorder.path, join(root, 'journal.ndjson'))
     }
     await work(root, hash(planText))
@@ -86,6 +87,7 @@ test('a later good run cannot replace a failure under the same plan', async () =
 
 test('the board recording must exist, come from a board and match the planned versions', async () => {
   expect(await outcome({ recording: null }, 'board-recording')).toMatchObject({ state: 'blocked', detail: 'not-recorded' })
+  expect(await outcome({ omitExit: true }, 'board-recording')).toMatchObject({ state: 'blocked', detail: 'runtime-exit: not-recorded' })
   expect(await outcome({ recording: 'host-harness' }, 'board-recording')).toMatchObject({ state: 'blocked', detail: 'host-harness is not a board recording' })
   expect(await outcome({ plan: { provenance: { ...example.provenance, firmwareSha256: '9'.repeat(64) } } }, 'board-recording')).toEqual({ id: 'board-recording', state: 'fail', detail: 'differs from the plan: firmwareSha256' })
 })

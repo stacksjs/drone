@@ -1,6 +1,8 @@
 import process from 'node:process'
 import { schedule } from '@stacksjs/scheduler'
 
+let sigintRegistered = false
+
 /**
  * **Scheduler**
  *
@@ -10,6 +12,14 @@ import { schedule } from '@stacksjs/scheduler'
  * @see https://docs.stacksjs.com/scheduling
  */
 export default function (): void {
+  if (!sigintRegistered) {
+    sigintRegistered = true
+    process.once('SIGINT', () => {
+      schedule.gracefulShutdown()
+        .then(() => { process.exitCode = 0 })
+        .catch(() => { process.exitCode = 1 })
+    })
+  }
   // Run the Inspire job every hour. An example, so it ships commented out
   // like the others: live, it put an always-on scheduler daemon on every
   // deploy of every new app, and `buddy new --minimal` (which removes
@@ -22,7 +32,3 @@ export default function (): void {
   // Run a shell command daily at midnight
   // schedule.command('echo "Daily maintenance complete"').daily()
 }
-
-process.on('SIGINT', () => {
-  schedule.gracefulShutdown().then(() => process.exit(0))
-})

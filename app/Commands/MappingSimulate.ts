@@ -9,6 +9,7 @@ import { simulateSurvey, surveyScenarios } from '../../resources/functions/drone
 import { surveyQuality } from '../../resources/functions/drone/mapping/quality'
 import { writeSurveyDataset } from '../../resources/functions/drone/mapping/export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
+import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'mapping:simulate',
@@ -27,45 +28,52 @@ export default defineCommand({
   },
   async handle(options) {
     try {
+      const scenario = requireStringOption(options.scenario, 'Supply a single --scenario value')
+      const configPath = optionalStringOption(options.config, 'Supply a single --config path')
+      const fieldPath = optionalStringOption(options.field, 'Supply a single --field path')
+      const packsPath = optionalStringOption(options.packs, 'Supply a single --packs path')
+      const output = optionalStringOption(options.output, 'Supply a single --output directory')
+      const readoutOption = optionalStringOption(options.readoutUs, 'Invalid row readout in microseconds')
+      const sortieOption = optionalStringOption(options.sortie, 'Supply --config and a positive sortie number')
       const seconds = parseIntOption(options.seconds, { name: 'seconds', min: 8, max: 120 })
       let config: unknown
-      if (options.config) {
-        try { config = JSON.parse(await readMissionFile(options.config)) }
+      if (configPath) {
+        try { config = JSON.parse(await readMissionFile(configPath)) }
         catch { throw new TypeError('Invalid survey configuration JSON or file') }
       }
-      if (options.field !== undefined) {
-        if (!options.config || (!options.sorties && options.sortie === undefined))
+      if (fieldPath !== undefined) {
+        if (!configPath || (!options.sorties && sortieOption === undefined))
           throw new TypeError('Provide --config and --sorties or --sortie with --field')
-        config = importSurveyField(config, await readMissionFile(options.field, { maxBytes: 262144, preserveBom: true }))
+        config = importSurveyField(config, await readMissionFile(fieldPath, { maxBytes: 262144, preserveBom: true }))
       }
-      if (options.readoutUs !== undefined && !/^(0|[1-9][0-9]{0,4})$/.test(options.readoutUs)) throw new RangeError('Invalid row readout in microseconds')
-      const readoutUs = options.readoutUs === undefined ? undefined : Number(options.readoutUs)
-      if (options.compareHeadings && (!options.sorties || options.packs === undefined))
+      if (readoutOption !== undefined && !/^(0|[1-9][0-9]{0,4})$/.test(readoutOption)) throw new RangeError('Invalid row readout in microseconds')
+      const readoutUs = readoutOption === undefined ? undefined : Number(readoutOption)
+      if (options.compareHeadings && (!options.sorties || packsPath === undefined))
         throw new TypeError('Heading comparison requires --sorties and --packs')
-      if (options.packs !== undefined && !options.sorties) throw new TypeError('Supply --sorties with --packs')
+      if (packsPath !== undefined && !options.sorties) throw new TypeError('Supply --sorties with --packs')
       if (options.sorties) {
-        if (!options.config || options.sortie !== undefined || options.scenario !== 'nominal')
+        if (!configPath || sortieOption !== undefined || scenario !== 'nominal')
           throw new RangeError('Campaign requires --config, nominal scenario and no individual sortie')
-        const packs = options.packs === undefined ? undefined : JSON.parse(await readMissionFile(options.packs, { maxBytes: 4096 }))
+        const packs = packsPath === undefined ? undefined : JSON.parse(await readMissionFile(packsPath, { maxBytes: 4096 }))
         if (options.compareHeadings) {
-          const comparison = await compareSimulatedHeadings(config, packs, seconds, readoutUs, options.output)
+          const comparison = await compareSimulatedHeadings(config, packs, seconds, readoutUs, output)
           await printAsync(JSON.stringify(comparison, null, 2))
           if (!comparison.best) process.exitCode = 2
           return
         }
-        const report = await collectSurveyCampaign(config, seconds, readoutUs, options.output, packs)
+        const report = await collectSurveyCampaign(config, seconds, readoutUs, output, packs)
         await printAsync(JSON.stringify(report, null, 2))
         if (!report.flightsCompleted) process.exitCode = 1
         else if (report.visit && !report.visit.selected) process.exitCode = 2
         return
       }
-      if (options.sortie !== undefined && (!options.config || !/^[1-9][0-9]{0,2}$/.test(options.sortie)))
+      if (sortieOption !== undefined && (!configPath || !/^[1-9][0-9]{0,2}$/.test(sortieOption)))
         throw new RangeError('Supply --config and a positive sortie number')
-      const sortie = options.sortie === undefined ? undefined : Number(options.sortie)
-      const run = simulateSurvey({ sortie, readoutUs, scenario: options.scenario as SurveyScenario, seconds, config })
-      const dataset = options.output ? await writeSurveyDataset(options.output, run) : null
+      const sortie = sortieOption === undefined ? undefined : Number(sortieOption)
+      const run = simulateSurvey({ sortie, readoutUs, scenario: scenario as SurveyScenario, seconds, config })
+      const dataset = output ? await writeSurveyDataset(output, run) : null
       await printAsync(JSON.stringify({ status: run.status, sortie: run.plan.sortie, reason: run.reason, evidence: run.evidence, physicalFlightEnabled: run.physicalFlightEnabled, boardNeutral: run.boardNeutral, captures: run.captures.length, quality: surveyQuality(run), dataset }, null, 2))
-      const expected = ['nominal', 'crosshatch', 'terrain'].includes(options.scenario) ? 'completed' : ['rc-override', 'position-loss', 'imu-loss'].includes(options.scenario) ? 'blocked' : 'aborted'
+      const expected = ['nominal', 'crosshatch', 'terrain'].includes(scenario) ? 'completed' : ['rc-override', 'position-loss', 'imu-loss'].includes(scenario) ? 'blocked' : 'aborted'
       if (run.status !== expected || !run.boardNeutral) process.exitCode = 1
     }
     catch (error) {

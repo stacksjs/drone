@@ -51,6 +51,8 @@ export async function rollbackRuntimeFirmwareSlot(options: RefreshOptions & { pr
 
 async function runHostTrial(options: RefreshOptions & { project: string }, candidateId?: string): Promise<Readonly<RuntimeFirmwareSlots>> {
   options = { ...options }
+  const isRollback = candidateId === undefined
+  let resolvedCandidateId = candidateId
   let rollbackSlotId: string | undefined
   if (typeof options.project !== 'string' || !options.project) throw new Error('Trusted local source project required')
   options = { ...options, project: runtimeHostBuildProject(options.project, [options.directory, options.enrollmentDirectory, options.repository]) }
@@ -60,7 +62,7 @@ async function runHostTrial(options: RefreshOptions & { project: string }, candi
       const retained = slotsSummary(db, binding, trusted, path, options.storeSha256).knownGood
       if (!retained || retained.id !== rollbackSlotId || retained.integrity !== 'recorded-bytes-match') throw new Error('Retained known-good integrity failed before rollback')
     }
-    const row = candidateRows(db).find(item => item.id === candidateId)
+    const row = candidateRows(db).find(item => item.id === resolvedCandidateId)
     if (!row || row.phase === 'reserved') throw new Error('A complete owned candidate is required for host trial')
     const description = candidateDescription(selection), original = ownedDescription(db, row, trusted)
     const sequenceMatches = rollbackSlotId
@@ -144,12 +146,12 @@ async function runHostTrial(options: RefreshOptions & { project: string }, candi
   }, db => {
     if (hostRows(db).some(row => row.phase === 'selected' || row.phase === 'running')) throw new Error('Interrupted host trial requires explicit recovery')
     if (hostRows(db).length >= maximumSlots) throw new Error('Host slot history budget reached. Move the store to continue')
-    if (!candidateId) {
+    if (isRollback) {
       if (databaseVersion(db) < 3) throw new Error('No retained known-good host image for rollback')
       const role = db.query<{ good_id: string | null }, []>('SELECT good_id FROM host_roles WHERE id = 1').get()
       const previous = hostRows(db).find(row => row.id === role?.good_id && row.phase === 'confirmed')
       if (!previous) throw new Error('No retained known-good host image for rollback')
-      candidateId = previous.candidate_id
+      resolvedCandidateId = previous.candidate_id
       rollbackSlotId = previous.id
     }
   })

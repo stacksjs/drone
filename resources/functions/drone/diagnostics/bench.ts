@@ -1,40 +1,13 @@
 import type { RuntimeBenchFault } from '../runtime/bench'
 import type { DiagnosticEvent, DiagnosticExit } from './types'
 import type { DiagnosticsRecorder } from './recorder'
-import { constants } from 'node:fs'
-import { open } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { runRuntimeBench } from '../runtime/bench'
 import { decodeRuntimeFrame, runtimeProtocol } from '../runtime/protocol'
 import { openDiagnosticsRecorder } from './recorder'
 import { hashDiagnostic, recordRuntimeFrame, parseDiagnosticsJournal } from './journal'
-import { readDiagnosticsFile } from './files'
+import { readBoundedRegularFile, readDiagnosticsFile } from './files'
 import { diagnoseDiagnostics } from './replay'
-
-async function readBoundedRegularFile(path: string, maxBytes: number): Promise<Uint8Array> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0))
-  try {
-    const stat = await file.stat()
-    if (!stat.isFile() || stat.size > maxBytes) throw new RangeError(`Provenance file must be a regular file up to ${maxBytes} bytes`)
-    const hardCap = maxBytes + 1
-    let bytes = new Uint8Array(Math.min(Math.max(stat.size + 1, 1), hardCap))
-    let length = 0
-    while (true) {
-      if (length === bytes.length) {
-        if (length >= hardCap) throw new RangeError(`Provenance file grew beyond ${maxBytes} bytes`)
-        const grown = new Uint8Array(Math.min(Math.max(bytes.length * 2, 4096), hardCap))
-        grown.set(bytes)
-        bytes = grown
-      }
-      const { bytesRead } = await file.read(bytes, length, bytes.length - length, null)
-      if (!bytesRead) break
-      length += bytesRead
-      if (length > maxBytes) throw new RangeError(`Provenance file grew beyond ${maxBytes} bytes`)
-    }
-    return bytes.subarray(0, length)
-  }
-  finally { await file.close() }
-}
 
 /** Actual native host HAL transcript; virtual board epochs, not hardware timing evidence. */
 export async function recordRuntimeDiagnostics(options: { directory: string, project?: string, ticks?: number, fault?: RuntimeBenchFault }) {

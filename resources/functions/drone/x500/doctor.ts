@@ -5,11 +5,12 @@ import { arch, hostname, platform, release } from 'node:os'
 import { piBootPower, piReading } from '../agriculture/pi-health'
 import { piMemory } from '../agriculture/pi-memory'
 import { resolveCameraPython } from '../camera/python'
+import { runBoundedHostProcess } from '../../host/process'
 import { defaultRpicamHelloBin, maxImx500ModelBytes, piCameraPythonProbeCode, readBoundedRegularBytes } from './camera-probes'
 import type { DroneEnvInspection } from './env'
 import { inspectDroneEnv } from './env'
 import type { SerialDiscoveryReport } from './usb'
-import { discoverSerialControllers } from './usb'
+import { createLinuxUsbAdapters, discoverSerialControllers } from './usb'
 
 export type DoctorCheckStatus = 'pass' | 'warn' | 'fail' | 'skip'
 export type DoctorCategory = 'runtime' | 'config' | 'pi5' | 'camera' | 'x500-usb'
@@ -176,6 +177,85 @@ function createDefaultProbes(rootDir: string): DoctorProbes {
     },
     hostname: hostname(),
   }
+}
+
+async function runHostProbeAsync(cmd: string, args: string[], timeoutMs = 3000): Promise<{ ok: boolean, stdout: string, stderr: string }> {
+  try {
+    const result = await runBoundedHostProcess([cmd, ...args], {
+      timeoutMs,
+      stdoutBytes: 65536,
+      stderrBytes: 65536,
+      env: { ...process.env, LC_ALL: 'C' },
+      label: `X500 doctor probe ${cmd}`,
+    })
+    return {
+      ok: result.exitCode === 0,
+      stdout: result.stdout,
+      stderr: result.stderr,
+    }
+  }
+  catch (error) {
+    return { ok: false, stdout: '', stderr: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
+ * Non-blocking async variant of `runX500Doctor` for HTTP route handlers.
+ * Pre-fetches external OS probes in parallel via bounded async subprocesses so
+ * active MAVLink timers and SSE streams are never stalled on the event loop.
+ */
+export async function runX500DoctorAsync(options: { rootDir?: string, probes?: DoctorProbes } = {}): Promise<X500DoctorReport> {
+  if (options.probes) return runX500Doctor(options)
+  const rootDir = options.rootDir ?? process.cwd()
+  const base = createDefaultProbes(rootDir)
+  const hostPlatform = base.platform
+  const hostArch = base.arch
+  const rawModel = base.readText('/proc/device-tree/model')?.replace(/\0+$/, '').trim() ?? null
+  const isPi5 = hostPlatform === 'linux' && hostArch === 'arm64' && Boolean(rawModel && /^Raspberry Pi 5\b/.test(rawModel))
+  const results = new Map<string, { ok: boolean, stdout: string, stderr: string }>()
+  const keyFor = (cmd: string, args: string[]) => JSON.stringify([cmd, ...args])
+  let asyncGroups: string[] | null = null
+  let asyncModemManager: boolean | null = null
+
+  if (hostPlatform === 'linux') {
+    const tasks: Promise<void>[] = [
+      runHostProbeAsync('id', ['-Gn'], 1500).then((res) => {
+        asyncGroups = res.ok ? res.stdout.trim().split(/\s+/).filter(Boolean) : null
+      }),
+      runHostProbeAsync('systemctl', ['is-active', 'ModemManager'], 1500).then((res) => {
+        const status = res.stdout.trim()
+        if (status === 'active') asyncModemManager = true
+        else if (status === 'inactive' || status === 'failed' || status === 'unknown' || status === 'dead') asyncModemManager = false
+      }),
+    ]
+    const commands: Array<[string, string[]]> = []
+    if (isPi5) {
+      commands.push(
+        ['/usr/bin/vcgencmd', ['get_throttled']],
+        ['/usr/bin/vcgencmd', ['measure_temp']],
+        ['/usr/bin/vcgencmd', ['pmic_read_adc', 'EXT5V_V']],
+      )
+      if (!base.cameraPythonError) {
+        commands.push([base.cameraPython, ['-c', piCameraPythonProbeCode]])
+      }
+      commands.push([defaultRpicamHelloBin, ['--list-cameras']])
+    }
+    for (const [cmd, args] of commands) {
+      tasks.push(runHostProbeAsync(cmd, args, 3000).then((res) => { results.set(keyFor(cmd, args), res) }))
+    }
+    await Promise.all(tasks)
+  }
+
+  const probes: DoctorProbes = {
+    ...base,
+    groups: () => hostPlatform === 'linux' ? asyncGroups : null,
+    runCommand: (cmd, args) => results.get(keyFor(cmd, args)) ?? { ok: false, stdout: '', stderr: 'probe-not-run' },
+    usbDiscovery: () => discoverSerialControllers(createLinuxUsbAdapters({
+      isModemManagerActive: () => asyncModemManager,
+      isDialoutMember: () => asyncGroups ? asyncGroups.includes('dialout') : null,
+    })),
+  }
+  return runX500Doctor({ rootDir, probes })
 }
 
 export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes } = {}): X500DoctorReport {

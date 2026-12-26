@@ -1,5 +1,6 @@
 import type { RuntimeFirmwarePolicy } from './staging'
 import { printErrorAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseStrictPositiveInt } from '../shared/cli-options'
 import { directoryTimeExchange } from './time'
 
 export const firmwarePolicyFlags = {
@@ -10,9 +11,10 @@ export const firmwarePolicyFlags = {
 } as const
 
 export function firmwareCommandPolicy(options: { target?: unknown, platform?: unknown, rootSha256?: unknown, minimumReleaseSequence?: unknown }): RuntimeFirmwarePolicy {
-  if (typeof options.target !== 'string' || typeof options.rootSha256 !== 'string' || typeof options.minimumReleaseSequence !== 'string' || !/^[1-9]\d{0,15}$/.test(options.minimumReleaseSequence)) throw new Error('Explicit target, root pin and trusted release floor are required')
+  if (typeof options.target !== 'string' || typeof options.rootSha256 !== 'string') throw new Error('Explicit target, root pin and trusted release floor are required')
+  const minimumReleaseSequence = parseStrictPositiveInt(options.minimumReleaseSequence, 'Explicit target, root pin and trusted release floor are required')
   if (options.platform !== 'pico2-neutral-bench-v1' && options.platform !== 'host-neutral-bench-v1') throw new Error('Explicit implemented bench platform required')
-  return { target: options.target, platform: options.platform, trustedRootSha256: options.rootSha256, minimumReleaseSequence: Number(options.minimumReleaseSequence) }
+  return { target: options.target, platform: options.platform, trustedRootSha256: options.rootSha256, minimumReleaseSequence }
 }
 
 export const storeEnrollmentFlags = {
@@ -60,4 +62,8 @@ export function hostTrialCommandOptions(options: { enrollment?: unknown, enrollm
 export async function storeCommandFailure() {
   process.exitCode = 1
   await printErrorAsyncSafe('Runtime update store unavailable: invalid trust, clock, state or storage failure')
+}
+export async function timeAuthorityCommandFailure() {
+  process.exitCode = 1
+  await printErrorAsyncSafe('Time authority command failed: invalid key, request, uncertainty or output path')
 }

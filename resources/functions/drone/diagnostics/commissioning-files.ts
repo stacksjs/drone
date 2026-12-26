@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { lstat, open } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { readMissionFile } from '../missions/files'
 import { commissioningLimits, parseCommissioningPlan, parseCommissioningRecord, reviewCommissioning } from './commissioning'
@@ -15,19 +15,21 @@ export async function readCommissioningPlan(path: string) {
   return { plan: parseCommissioningPlan(text), planSha256: digest(text) }
 }
 
-async function evidenceDigest(path: string): Promise<string | null> {
+async function evidenceDigest(path: string, remainingBytes: number): Promise<{ sha256: string, bytes: number } | null> {
   let file: Awaited<ReturnType<typeof open>>
   try { file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW) }
   catch (error) { if (absent(error)) return null; throw error }
   try {
     const stat = await file.stat()
+    const cap = Math.min(commissioningLimits.evidenceBytes, remainingBytes)
     if (!stat.isFile() || stat.size < 1 || stat.size > commissioningLimits.evidenceBytes) throw new RangeError('Commissioning evidence must be a regular file up to 256 MiB')
+    if (stat.size > remainingBytes) throw new RangeError('Commissioning total evidence budget exceeded')
     const hash = createHash('sha256'), chunk = new Uint8Array(65536)
     for (let total = 0; ;) {
       const { bytesRead } = await file.read(chunk, 0, chunk.length, null)
-      if (!bytesRead) return hash.digest('hex')
+      if (!bytesRead) return { sha256: hash.digest('hex'), bytes: total }
       total += bytesRead
-      if (total > commissioningLimits.evidenceBytes) throw new RangeError('Commissioning evidence grew during its check')
+      if (total > cap) throw new RangeError('Commissioning evidence grew during its check')
       hash.update(chunk.subarray(0, bytesRead))
     }
   }
@@ -37,6 +39,8 @@ async function evidenceDigest(path: string): Promise<string | null> {
 /** The caller supplies the plan digest it kept from before testing, so limits edited later are refused. */
 export async function reviewCommissioningFolder(folder: string, expectedPlanSha256: string, nowMs = Date.now()) {
   const root = resolve(folder), expected = diagnosticHash(expectedPlanSha256)
+  const rootStat = await lstat(root)
+  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new TypeError('Commissioning folder must be a real directory')
   const { plan, planSha256 } = await readCommissioningPlan(join(root, 'plan.json'))
   if (planSha256 !== expected) throw new TypeError('The commissioning plan differs from the supplied digest')
   const recordText = await readMissionFile(join(root, 'record.json'), { preserveBom: true, maxBytes: commissioningLimits.fileBytes })
@@ -46,9 +50,17 @@ export async function reviewCommissioningFolder(folder: string, expectedPlanSha2
   for (const { path, sha256 } of record.results.flatMap(row => row.evidence)) {
     if (claimed.has(path) && claimed.get(path) !== sha256) throw new TypeError('One evidence file has two digests')
     claimed.set(path, sha256)
+    if (claimed.size > commissioningLimits.distinctEvidenceFiles) throw new RangeError('Commissioning evidence file count exceeds budget')
   }
   const verifiedEvidence = new Set<string>()
-  for (const [path, sha256] of claimed) if (await evidenceDigest(join(root, path)) === sha256) verifiedEvidence.add(path)
+  let remainingBytes = commissioningLimits.totalEvidenceBytes
+  for (const [path, sha256] of claimed) {
+    const result = await evidenceDigest(join(root, path), remainingBytes)
+    if (result) {
+      remainingBytes -= result.bytes
+      if (result.sha256 === sha256) verifiedEvidence.add(path)
+    }
+  }
   const journal = await readDiagnosticsFile(join(root, 'journal.ndjson')).then(parseDiagnosticsJournal, (error) => { if (absent(error)) return null; throw error })
   return { ...reviewCommissioning({ plan, record, journal, verifiedEvidence, nowMs }), planSha256, recordSha256: digest(recordText), journalSha256: journal?.verifiedHash ?? null }
 }

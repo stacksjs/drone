@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync } from '@stacksjs/cli/output'
-import { storeCommandFailure } from '../../resources/functions/drone/updates/command'
+import { timeAuthorityCommandFailure } from '../../resources/functions/drone/updates/command'
 import { signRuntimeTimeFile } from '../../resources/functions/drone/updates/time'
 
 export default defineCommand({
@@ -13,9 +13,9 @@ export default defineCommand({
   },
   async handle(options, request) {
     try {
-      if (typeof options.key !== 'string' || typeof options.output !== 'string' || !/^(?:0|[1-9]\d{0,4})$/.test(String(options.uncertaintyMs))) throw new Error('Explicit key, uncertainty and output required')
+      if (typeof options.key !== 'string' || typeof options.output !== 'string' || typeof options.uncertaintyMs !== 'string' || !/^(?:0|[1-9]\d{0,4})$/.test(options.uncertaintyMs)) throw new Error('Explicit key, uncertainty and output required')
       await printAsync(JSON.stringify(signRuntimeTimeFile({ request, key: options.key, uncertaintyMs: Number(options.uncertaintyMs), output: options.output })))
     }
-    catch { await storeCommandFailure() }
+    catch { await timeAuthorityCommandFailure() }
   },
 })

@@ -156,6 +156,9 @@ export function directoryTimeExchange(path: string, options: { timeoutMs?: numbe
       finally {
         try { unlinkSync(paths.request) }
         catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+        try { unlinkSync(paths.statement) }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+        syncDirectory(base)
       }
     },
   }

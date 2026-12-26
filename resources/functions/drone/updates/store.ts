@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { runtimeCandidateOutput } from './candidate-files'
 import { inspectRuntimeTrust } from './enrollment'
@@ -182,8 +182,14 @@ export async function moveRuntimeTrustStore(options: MoveOptions): Promise<Reado
         for (const row of candidates) if (!lost.has(row.id) && candidateIntegrity(next, position(row.generation), join(directory, 'candidates', row.id), ownedDescription(next, { ...row, generation: position(row.generation) }, trusted)) !== 'recorded-bytes-match') throw new Error('Moved candidate readback failed')
       },
     })
-    const moved = await inspectRuntimeFirmwareSlots({ ...options, directory: output, storeSha256: created.storeSha256 })
-    for (const [before, after] of [[roles.installed, moved.installed], [roles.knownGood, moved.knownGood]]) if (before?.id !== after?.id || (before && !lost.has(before.id) && after?.integrity !== 'recorded-bytes-match')) throw new Error('Moved host image readback failed')
+    try {
+      const moved = await inspectRuntimeFirmwareSlots({ ...options, directory: output, storeSha256: created.storeSha256 })
+      for (const [before, after] of [[roles.installed, moved.installed], [roles.knownGood, moved.knownGood]]) if (before?.id !== after?.id || (before && !lost.has(before.id) && after?.integrity !== 'recorded-bytes-match')) throw new Error('Moved host image readback failed')
+    }
+    catch (error) {
+      try { rmSync(output, { recursive: true, force: true }) } catch {}
+      throw error
+    }
     await closeStore(db, created, options.onProgress)
     return created
   })

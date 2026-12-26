@@ -6,6 +6,7 @@ import { agricultureScenarios, simulateAgriculture } from '../../resources/funct
 import { processAgriculture } from '../../resources/functions/drone/agriculture/layer'
 import { writeAgricultureDataset } from '../../resources/functions/drone/agriculture/export'
 import { readAgricultureConfig } from '../../resources/functions/drone/agriculture/files'
+import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'agriculture:simulate',
@@ -19,13 +20,17 @@ export default defineCommand({
   },
   async handle(options) {
     try {
+      const configPath = optionalStringOption(options.config, 'Supply a single --config path')
+      const scenario = requireStringOption(options.scenario, 'Supply a single --scenario value')
+      const visit = requireStringOption(options.visit, 'Supply a single --visit value')
+      const output = optionalStringOption(options.output, 'Supply a single --output directory')
       const seconds = parseIntOption(options.seconds, { name: 'seconds', min: 8, max: 120 })
-      const config = options.config ? await readAgricultureConfig(options.config) : undefined
-      const run = simulateAgriculture({ config, scenario: options.scenario as AgricultureScenario, seconds, visitId: options.visit })
+      const config = configPath ? await readAgricultureConfig(configPath) : undefined
+      const run = simulateAgriculture({ config, scenario: scenario as AgricultureScenario, seconds, visitId: visit })
       const layer = processAgriculture(run)
-      const dataset = options.output ? await writeAgricultureDataset(options.output, run) : null
+      const dataset = output ? await writeAgricultureDataset(output, run) : null
       await printAsync(JSON.stringify({ status: run.status, reason: run.reason, visitId: run.visitId, captures: run.captures.length, boardNeutral: run.survey.boardNeutral, fieldAreaM2: layer.fieldAreaM2, observedAreaM2: layer.observedAreaM2, meanNdvi: layer.meanNdvi, parcels: layer.parcels, physicalFlightEnabled: false, physicalCalibrationVerified: false, physicalAgronomyVerified: false, dataset }, null, 2))
-      const expected = options.scenario === 'nominal' ? 'completed' : ['position-loss', 'rc-override'].includes(options.scenario) ? 'blocked' : 'aborted'
+      const expected = scenario === 'nominal' ? 'completed' : ['position-loss', 'rc-override'].includes(scenario) ? 'blocked' : 'aborted'
       if (run.status !== expected || !run.survey.boardNeutral) process.exitCode = 1
     }
     catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
