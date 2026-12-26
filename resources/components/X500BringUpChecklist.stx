@@ -42,11 +42,14 @@ const bringUpSteps = [
   },
 ]
 
+const validStepIds = bringUpSteps.map(step => step.id)
+
 function toggleStep(id: string) {
+  if (!validStepIds.includes(id)) return
   const current = completedSteps()
   const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id]
   completedSteps.set(next)
-  saveX500CompletedSteps(next)
+  saveX500CompletedSteps(next, validStepIds)
 }
 
 function isStepDone(id: string): boolean {
@@ -54,7 +57,7 @@ function isStepDone(id: string): boolean {
 }
 
 onMount(() => {
-  completedSteps.set(loadX500CompletedSteps())
+  completedSteps.set(loadX500CompletedSteps(validStepIds))
 })
 </script>
 

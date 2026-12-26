@@ -152,8 +152,16 @@ function openSectors() {
   const sectors = current()?.incident.config.sectors ?? []
   void model.openSectors({ chances: sectors.map(sector => ({ sectorId: sector.id, chance: Number(chances()[sector.id] ?? '0') / 100 })), contactTimeoutSeconds: Number(contactMinutes()) * 60, offerSeconds: Number(offerMinutes()) * 60, maxSectorsPerMember: Number(sectorsPerMember()) })
 }
+const validSectorCoverage = derived(() => {
+  const value = Number(sectorCoverage())
+  return Number.isFinite(value) && value >= 0.01 && value <= 10
+})
 function sectorAction(sectorId: string, kind: SectorRow['actions'][number]) {
-  if (kind === 'report') { void model.changeSector({ kind, sectorId, coverage: Number(sectorCoverage()) }); return }
+  if (kind === 'report') {
+    if (!validSectorCoverage()) return
+    void model.changeSector({ kind, sectorId, coverage: Number(sectorCoverage()) })
+    return
+  }
   if (kind !== 'offer') { void model.changeSector({ kind, sectorId }); return }
   const recipient = current()?.recipients?.entries.find(member => `${member.userId}:${member.role}:${member.membershipVersion}` === sectorRecipient())
   if (recipient) void model.changeSector({ kind, sectorId, recipientUserId: recipient.userId, recipientMembershipVersion: recipient.membershipVersion })
@@ -220,7 +228,11 @@ function short(value: string) { return value.slice(0, 12) }
           <p :if="current()?.sectors.findUnderReview" role="status" class="mb-5 p-4 text-amber-200 text-sm border border-amber-200 rounded">A find is under review. No sector can be offered or accepted until the coordinator resumes the search.</p>
           <div class="grid gap-5 sm:grid-cols-2">
             <div :if="current()?.recipients"><label for="sector-recipient" class="block mb-2 text-sm">Offer to</label><select id="sector-recipient" x-model="sectorRecipient" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option value="">Choose a member</option><option :for="member in current()?.recipients?.entries ?? []" :key="`${member.userId}:${member.role}:${member.membershipVersion}`" :value="`${member.userId}:${member.role}:${member.membershipVersion}`">Account {{ member.userId }}, {{ member.role }}</option></select></div>
-            <div :if="current()?.sectors.sectors.some(sector => sector.actions.includes('report'))"><label for="sector-coverage" class="block mb-2 text-sm">Coverage of this pass, area swept divided by sector area</label><input id="sector-coverage" x-model.number="sectorCoverage" type="number" min="0.01" max="10" step="0.01" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+            <div :if="current()?.sectors.sectors.some(sector => sector.actions.includes('report'))">
+              <label for="sector-coverage" class="block mb-2 text-sm">Coverage of this pass, area swept divided by sector area</label>
+              <input id="sector-coverage" x-model.number="sectorCoverage" type="number" min="0.01" max="10" step="0.01" :aria-invalid="!validSectorCoverage()" :aria-describedby="!validSectorCoverage() ? 'sector-coverage-error' : undefined" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200">
+              <p :if="!validSectorCoverage()" id="sector-coverage-error" role="alert" class="mt-2 text-red-200 text-xs">Enter a coverage value between 0.01 and 10.</p>
+            </div>
           </div>
           <ul class="mt-5 border-neutral-700 border-t">
             <li :for="sector in current()?.sectors.sectors ?? []" :key="sector.id" class="py-5 border-b border-neutral-700" :data-sector="sector.id">
@@ -231,7 +243,7 @@ function short(value: string) { return value.slice(0, 12) }
                 <div><dt class="text-neutral-400">Reported coverage</dt><dd class="mt-1">{{ sector.coverage.toFixed(2) }}</dd></div>
                 <div><dt class="text-neutral-400">Chance the subject is here</dt><dd class="mt-1">{{ sectorPercent(sector.remainingChance) }}</dd></div>
               </dl>
-              <div class="flex flex-wrap gap-3 mt-4"><button :for="action in sector.actions" :key="action" type="button" @click="sectorAction(sector.id, action)" :disabled="!ready() || action === 'offer' && !sectorRecipient()" :aria-label="`${sectorActionText(action)} for ${sector.id}`" :data-sector-action="action" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">{{ sectorActionText(action) }}</button></div>
+              <div class="flex flex-wrap gap-3 mt-4"><button :for="action in sector.actions" :key="action" type="button" @click="sectorAction(sector.id, action)" :disabled="!ready() || (action === 'offer' && !sectorRecipient()) || (action === 'report' && !validSectorCoverage())" :aria-label="`${sectorActionText(action)} for ${sector.id}`" :data-sector-action="action" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">{{ sectorActionText(action) }}</button></div>
               <p :if="sector.actions.includes('offer') && !sectorRecipient()" class="mt-2 text-neutral-400 text-xs">Choose a member in Offer to above before offering this sector.</p>
             </li>
           </ul>
@@ -291,7 +303,7 @@ function short(value: string) { return value.slice(0, 12) }
           <div :if="current()?.selected" class="mt-5">
             <p class="break-all font-mono text-neutral-300 text-xs" data-workspace-source>{{ current()?.selected?.source.digest }}</p>
             <p class="mt-2 text-neutral-400 text-xs">Uploader account {{ current()?.selected?.source.uploaderId }} is authenticated. Source producer identity and physical thermal sensing are not verified.</p>
-            <button type="button" @click="model.loadSource()" :disabled="!ready()" class="mt-4 px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Read verified source imagery</button>
+            <button type="button" @click="model.loadSource()" :disabled="!ready() || workspace().loadingSource" class="mt-4 px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">{{ workspace().loadingSource ? 'Reading source imagery...' : 'Read verified source imagery' }}</button>
             <p :if="captureData().error" role="alert" class="mt-3 text-red-200 text-sm">{{ captureData().error }}</p>
             <p :if="workspace().source && !captureData().entries.length" class="mt-3 text-neutral-400 text-sm">This admitted source has no confirmed captures. Unknown coverage is preserved.</p>
             <div :if="captureData().entries.length" class="mt-5">
@@ -307,7 +319,7 @@ function short(value: string) { return value.slice(0, 12) }
           <div :if="current()?.selected">
             <p class="mt-2 text-neutral-400 text-sm">Snapshot through sequence {{ current()?.selected?.contextThroughSequence }}. Later: {{ current()?.selected?.newerContext.observations }} observations, {{ current()?.selected?.newerContext.reviews }} reviews.</p>
             <p :if="!current()?.selected?.entries.length" class="mt-4 text-neutral-400 text-sm">No records on this context page. This does not establish absence of a person, fire or hazard.</p>
-            <ol class="mt-5 space-y-5"><li :for="entry in current()?.selected?.entries ?? []" :key="entry.createdSequence" class="pl-4 border-l border-neutral-600"><p class="text-neutral-300 text-xs">Sequence {{ entry.createdSequence }} / account {{ entry.actorId }} / {{ 'observationId' in entry ? 'review' : 'observation' }}</p><p class="mt-2 break-words text-sm" data-workspace-note>{{ entry.note }}</p><p class="mt-2 break-words text-neutral-400 text-sm">Original uncertainty: {{ entry.uncertaintyNote }}</p><p :if="'disposition' in entry" class="mt-2 text-emerald-200 text-xs">{{ entry.disposition }} / {{ entry.selfReview ? 'self-review' : 'another account' }}</p><button type="button" @click="model.loadReviews('observationId' in entry ? entry.observationId : entry.id)" :disabled="!ready()" class="mt-3 py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200 disabled:opacity-40">Open original observation and reviews</button></li></ol>
+            <ol class="mt-5 space-y-5"><li :for="entry in current()?.selected?.entries ?? []" :key="entry.createdSequence" class="pl-4 border-l border-neutral-600"><p class="text-neutral-300 text-xs">Sequence {{ entry.createdSequence }} / account {{ entry.actorId }} / {{ 'observationId' in entry ? 'review' : 'observation' }}</p><p class="mt-2 break-words text-sm" data-workspace-note>{{ entry.note }}</p><p class="mt-2 break-words text-neutral-400 text-sm">Original uncertainty: {{ entry.uncertaintyNote }}</p><p :if="'disposition' in entry" class="mt-2 text-emerald-200 text-xs">{{ entry.disposition }} / {{ entry.selfReview ? 'self-review' : 'another account' }}</p><button type="button" @click="model.loadReviews('observationId' in entry ? entry.observationId : entry.id)" :disabled="!ready() || workspace().loadingReviews" class="mt-3 py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200 disabled:opacity-40">{{ workspace().loadingReviews && workspace().reviewTarget === ('observationId' in entry ? entry.observationId : entry.id) ? 'Loading observation and reviews...' : 'Open original observation and reviews' }}</button></li></ol>
             <div class="flex gap-4 mt-5"><button type="button" @click="model.page('context', true)" class="py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Current first page</button><button :if="current()?.selected?.hasMore" type="button" @click="model.page('context')" class="py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Next fixed-cutoff page</button></div>
           </div>
         </section>

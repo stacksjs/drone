@@ -174,10 +174,11 @@ async function loadFiles(event: Event) {
       ? await openTeamGroundWalk(files)
       : { walk: await openGroundWalk(files), teams: [] }
     if (token === generation) {
-      if (!sources.length) plot.set(fieldPlot(result.sites))
+      const nextPlot = sources.length ? null : fieldPlot(result.sites)
+      show(result)
+      if (nextPlot !== null) plot.set(nextPlot)
       drawRoster.set(result.sites.map(s => ({ sample: s.sample })))
       teams.set(sources)
-      show(result)
     }
   }
   catch (error) {

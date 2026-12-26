@@ -1,6 +1,7 @@
 import type { AxisMargins, ControlAxis } from './margins'
 import { axisMargins } from './margins'
 import { simulateMultirotor } from './simulation'
+import { sha256HexWeb } from '../shared/digest-web'
 
 /**
  * Recorded manual rate tuning. An operator proposes one per-axis rate gain scale at a time with a
@@ -63,8 +64,7 @@ export interface TuningRecord {
 }
 
 async function sha256(value: string) {
-  const bytes = new TextEncoder().encode(value)
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2, '0')).join('')
+  return sha256HexWeb(value)
 }
 const header = (record: Pick<TuningRecord, 'version' | 'kind' | 'evidence' | 'baseScales'>) => JSON.stringify({ version: record.version, kind: record.kind, evidence: record.evidence, baseScales: record.baseScales })
 const body = (entry: Omit<TuningEntry, 'hash'>) => JSON.stringify({ sequence: entry.sequence, axis: entry.axis, from: entry.from, to: entry.to, reason: entry.reason, operator: entry.operator, check: entry.check, previousHash: entry.previousHash })

@@ -8,7 +8,8 @@ const current = state<CameraSnapshot | null>(null)
 const connected = state(false)
 const busy = state(false)
 const refreshing = state(false)
-const error = state('')
+const pollError = state('')
+const commandError = state('')
 const readinessHint = state<{ kind: 'ok' | 'warn', text: string } | null>(null)
 
 let revision = 0
@@ -62,17 +63,17 @@ async function refresh() {
   try {
     const response = await cameraRequest(token(), undefined, controller.signal)
     if (requestedRevision !== revision) return
-    current.set(response); connected.set(true); error.set('')
+    current.set(response); connected.set(true); pollError.set('')
   }
   catch (failure) {
     if (requestedRevision !== revision) return
     const authLost = failure instanceof CameraRequestError && (failure.status === 401 || failure.status === 403)
     if (!connected() || authLost) {
-      current.set(null); connected.set(false)
-      error.set(failure instanceof Error ? failure.message : 'Camera connection failed')
+      current.set(null); connected.set(false); commandError.set('')
+      pollError.set(failure instanceof Error ? failure.message : 'Camera connection failed')
     }
     else {
-      error.set(`Reconnecting to camera: ${failure instanceof Error ? failure.message : 'temporary poll error'}`)
+      pollError.set(`Reconnecting to camera: ${failure instanceof Error ? failure.message : 'temporary poll error'}`)
     }
   }
   finally {
@@ -84,6 +85,7 @@ async function command(body: Record<string, unknown>) {
   if (busy()) return
   busy.set(true)
   refreshing.set(false)
+  commandError.set('')
   const requestedRevision = ++revision
   abortActive()
   const controller = new AbortController()
@@ -91,15 +93,18 @@ async function command(body: Record<string, unknown>) {
   try {
     const response = await cameraRequest(token(), body, controller.signal)
     if (requestedRevision !== revision) return
-    current.set(response); error.set('')
+    current.set(response); pollError.set(''); commandError.set('')
   }
   catch (failure) {
     if (requestedRevision !== revision) return
     const authLost = failure instanceof CameraRequestError && (failure.status === 401 || failure.status === 403)
     if (authLost) {
-      current.set(null); connected.set(false)
+      current.set(null); connected.set(false); commandError.set('')
+      pollError.set(failure instanceof Error ? failure.message : 'Camera authorization expired')
     }
-    error.set(failure instanceof Error ? failure.message : 'Camera command failed')
+    else {
+      commandError.set(failure instanceof Error ? failure.message : 'Camera command failed')
+    }
   }
   finally {
     if (activeRequest === controller) activeRequest = null
@@ -113,7 +118,7 @@ function select(candidateId: string) {
   const frame = current()
   if (frame) void command({ command: 'select', candidateId, sequence: frame.tracking.sequence, sessionId: frame.sessionId })
 }
-function disconnect() { revision++; abortActive(); refreshing.set(false); busy.set(false); connected.set(false); current.set(null); token.set(''); error.set('') }
+function disconnect() { revision++; abortActive(); refreshing.set(false); busy.set(false); connected.set(false); current.set(null); token.set(''); pollError.set(''); commandError.set('') }
 const pollTimer = useInterval(() => { if (connected() && !busy() && !refreshing()) void refresh() }, 750, { whileVisible: true, immediate: false })
 pollTimer.pause()
 effect(() => {
@@ -131,12 +136,16 @@ onDestroy(() => { pollTimer.pause(); revision++; abortActive(); hintAbort?.abort
     <p :if="readinessHint()" role="status" aria-live="polite" :class="`mt-5 max-w-2xl p-3 text-sm border rounded ${readinessHint()?.kind === 'warn' ? 'text-amber-200 border-amber-400/60 bg-neutral-900' : 'text-emerald-200 border-emerald-400/50 bg-neutral-900'}`">{{ readinessHint()?.text }}</p>
     <form :if="!connected()" method="post" @submit.prevent="refresh()" class="mt-6 space-y-3 max-w-lg">
       <label for="camera-token" class="block text-sm">Camera operator token</label>
-      <input id="camera-token" x-model="token" type="password" autocomplete="off" minlength="32" maxlength="128" required :aria-invalid="!!error() && !connected()" :aria-describedby="error() && !connected() ? 'camera-error' : undefined" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200">
+      <input id="camera-token" x-model="token" type="password" autocomplete="off" maxlength="4096" required :aria-invalid="!!pollError() && !connected()" :aria-describedby="pollError() && !connected() ? 'camera-error' : undefined" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200">
       <button type="submit" :disabled="busy() || refreshing()" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded disabled:opacity-40">{{ refreshing() ? 'Connecting...' : 'Connect' }}</button>
       <p :if="refreshing() && !connected()" role="status" class="text-emerald-200 text-sm">Connecting to camera service...</p>
       <p class="text-neutral-400 text-sm">Use the token configured in your Pi .env file (run <code class="font-mono text-emerald-200">./buddy x500:setup</code> to generate one automatically). It stays in this tab's memory. Need hardware checks? Open <a href="/setup" class="text-emerald-200 underline underline-offset-4" data-no-router>X500 + Pi 5 Setup</a>.</p>
     </form>
-    <p :if="error()" id="camera-error" :class="`mt-5 p-3 text-sm border rounded ${connected() ? 'text-amber-200 border-amber-400/60 bg-neutral-900' : 'text-red-200 border-red-400 bg-neutral-900'}`" role="alert">{{ error() }}</p>
+    <p :if="pollError()" id="camera-error" :class="`mt-5 p-3 text-sm border rounded ${connected() ? 'text-amber-200 border-amber-400/60 bg-neutral-900' : 'text-red-200 border-red-400 bg-neutral-900'}`" role="alert">{{ pollError() }}</p>
+    <div :if="commandError()" id="camera-command-error" role="alert" class="flex flex-wrap gap-3 items-center justify-between mt-5 p-3 text-red-200 text-sm bg-neutral-900 border border-red-400 rounded">
+      <span>{{ commandError() }}</span>
+      <button type="button" @click="commandError.set('')" class="px-3 py-2 min-h-11 text-red-100 text-xs underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Dismiss</button>
+    </div>
     <div :if="connected() && current()" class="grid gap-8 lg:grid-cols-[1.6fr_1fr] mt-8">
       <div class="min-w-0">
         <div role="region" class="aspect-[4/3] overflow-hidden relative bg-[#1b1f1d] border border-neutral-700 rounded-lg" aria-label="Camera target selection">

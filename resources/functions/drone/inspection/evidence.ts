@@ -2,6 +2,7 @@ import type { InspectionCapture, InspectionCaptureQuality, InspectionComparison,
 import { rotateBodyToNed } from '../controls/physics'
 import { missionLimits, replayMission } from '../missions/engine'
 import { parseStrictJson } from '../shared/browser-files'
+import { sha256HexWeb } from '../shared/digest-web'
 import { validatePlainData } from '../shared/plain-data'
 import { inspectCaptureQuality } from './camera'
 import { projectInspectionPixel } from './geometry'
@@ -159,8 +160,7 @@ async function captureDigest(run: InspectionRun, capture: InspectionCapture): Pr
   const view = new DataView(bytes.buffer)
   const start = header.length + 1 + source.rgba.length
   for (let i = 0; i < source.thermalCentiKelvin.length; i++) view.setUint16(start + i * 2, source.thermalCentiKelvin[i]!, true)
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  return Array.from(hash, n => n.toString(16).padStart(2, '0')).join('')
+  return sha256HexWeb(bytes)
 }
 async function review(run: InspectionRun, input: InspectionReviewInput): Promise<InspectionReview> {
   const capture = run.captures.find(c => c.id === input.captureId)

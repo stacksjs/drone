@@ -4,7 +4,7 @@ import type { SectorCommandInput, SectorOpenInput } from '../access/sector-types
 import type { ObservationProjection, RecordPage, ReviewProjection, SourceRead } from '../access/record-types'
 import type { AssignableIncidentRole } from '../access/types'
 import type { WorkspaceOptions, WorkspaceRecipient, WorkspaceSnapshot } from './types'
-import { isValidBearerToken, withTimeoutSignal } from '../../shared/browser-files'
+import { isValidBearerToken, randomUuidV4, withTimeoutSignal } from '../../shared/browser-files'
 import { openIncidentExecution } from '../execution/client'
 import { useBroadcastStream } from '@stacksjs/stx/composables/use-broadcast-stream'
 
@@ -15,6 +15,8 @@ export interface WorkspaceClientView {
   reviewTarget: number | null
   reviewObservation: ObservationProjection | null
   reviews: RecordPage<ReviewProjection> | null
+  loadingSource: boolean
+  loadingReviews: boolean
   busy: boolean
   error: string
   notice: string
@@ -41,7 +43,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   const transport = settings.request ?? ((path: string, init?: RequestInit) => fetch(path, init))
   const createStream = settings.stream ?? useBroadcastStream
   const listeners = new Set<(view: WorkspaceClientView) => void>()
-  let view: WorkspaceClientView = { status: 'disconnected', snapshot: null, source: null, reviewTarget: null, reviewObservation: null, reviews: null, busy: false, error: '', notice: '', confirmationRequired: false, canRetryHandover: false, reset: 0 }
+  let view: WorkspaceClientView = { status: 'disconnected', snapshot: null, source: null, reviewTarget: null, reviewObservation: null, reviews: null, loadingSource: false, loadingReviews: false, busy: false, error: '', notice: '', confirmationRequired: false, canRetryHandover: false, reset: 0 }
   let credential: string | null = null, incident = '', identity = 0, activity = 0, scope: string | null = null, accountId: number | null = null
   let stream: { close: () => void } | null = null, connected = false, dirty = false
   let reading: Promise<void> | null = null, options: WorkspaceOptions = { limit: 30 }
@@ -50,6 +52,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   let retry: { scope: string, path: string, body: RetryableCommand } | null = null
   const requestTimeoutMs = settings.requestTimeoutMs ?? 15000
   const pending = new Set<AbortController>()
+  let sourceAbort: AbortController | null = null, reviewsAbort: AbortController | null = null
   let reviewSelection = 0, authority = '', fieldRefusal = false
   const executionClient = openIncidentExecution({ endpoint: () => `${base()}/workspace/execution`, request, stream: settings.stream, refreshWorkspace: refresh,
     async sourceExists(digest) {
@@ -76,9 +79,10 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     reviewSelection++
     for (const request of pending) request.abort()
     pending.clear()
+    sourceAbort = null; reviewsAbort = null
     clearTimeout(expiry)
     retry = null
-    publish({ snapshot: null, source: null, reviewTarget: clearDrafts ? null : view.reviewTarget, reviewObservation: null, reviews: null, busy: false, confirmationRequired: clearDrafts ? false : view.confirmationRequired, canRetryHandover: false, reset: view.reset + (clearDrafts ? 1 : 0) })
+    publish({ snapshot: null, source: null, reviewTarget: clearDrafts ? null : view.reviewTarget, reviewObservation: null, reviews: null, loadingSource: false, loadingReviews: false, busy: false, confirmationRequired: clearDrafts ? false : view.confirmationRequired, canRetryHandover: false, reset: view.reset + (clearDrafts ? 1 : 0) })
   }
   function disconnect(message = '', refused = false) {
     identity++; credential = null; connected = false; dirty = false; scope = null; accountId = null; authority = ''
@@ -102,8 +106,8 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     if (generation === identity && disconnectStatuses.includes(response.status)) refused(response.status)
     return response
   }
-  async function json<T>(path: string, init?: RequestInit, allowNotFound = false): Promise<T> {
-    const controller = new AbortController()
+  async function json<T>(path: string, init?: RequestInit, allowNotFound = false, externalController?: AbortController): Promise<T> {
+    const controller = externalController ?? new AbortController()
     pending.add(controller)
     const { signal, cleanup } = withTimeoutSignal(controller.signal, requestTimeoutMs)
     try {
@@ -113,11 +117,12 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     }
     finally { cleanup(); pending.delete(controller) }
   }
-  function deadline(snapshot: WorkspaceSnapshot) {
+  function deadline(snapshot: WorkspaceSnapshot, generation: number) {
     clearTimeout(expiry)
     const delay = Date.parse(snapshot.availableUntil) - Date.now()
     if (!Number.isFinite(delay) || delay <= 0) throw new Error('Incident content has expired')
     expiry = setTimeout(() => {
+      if (generation !== identity) return
       discard()
       publish({ status: 'synchronizing', notice: 'Availability changed. Checking current access.' })
       void refresh()
@@ -147,10 +152,11 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
             return
           }
           const nextAuthority = JSON.stringify([snapshot.incident.membership, snapshot.incident.status, snapshot.viewer.canCoordinate, snapshot.handover.assignment, snapshot.actions])
+          // Validate availability deadline before mutating scope/account/authority state.
+          deadline(snapshot, generation)
           if (authority && authority !== nextAuthority) discard()
           authority = nextAuthority
           scope = snapshot.scope; accountId = snapshot.viewer.accountId
-          deadline(snapshot)
           const keepNotice = savedNotice
           savedNotice = false
           publish({ snapshot, status: 'current', error: view.confirmationRequired || fieldRefusal ? view.error : '', notice: view.confirmationRequired || keepNotice ? view.notice : '' })
@@ -179,7 +185,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(key) || !isValidBearerToken(token)) { publish({ error: 'Enter a valid incident key and personal credential.' }); return }
     incident = key; credential = token; const generation = identity
     publish({ status: 'connecting', error: '' })
-    stream = createStream({
+    const created = createStream({
       endpoint: `${base()}/workspace/events`, request,
       onConnected() { if (generation === identity) { connected = true; publish({ status: 'synchronizing' }); void refresh() } },
       onMessage(frame) { if (generation === identity && frame.event === 'refresh') void refresh() },
@@ -189,6 +195,8 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
         if (!value) { discard(false); publish({ status: 'reconnecting', notice: 'Connection lost. Waiting for a fresh authorized snapshot.' }) }
       },
     })
+    if (generation !== identity) { created.close(); return }
+    stream = created
     poll = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       void refresh()
@@ -233,26 +241,35 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   async function loadSource(): Promise<void> {
     const digest = view.snapshot?.selected?.source.digest, generation = identity, version = activity
     if (!digest || view.status !== 'current') return
+    sourceAbort?.abort()
+    const controller = new AbortController()
+    sourceAbort = controller
+    publish({ loadingSource: true })
     try {
-      const source = await json<SourceRead>(`${base()}/sources/${digest}`, undefined, true)
-      if (generation === identity && version === activity && view.snapshot?.selected?.source.digest === digest) publish({ source, error: view.confirmationRequired || fieldRefusal ? view.error : '' })
+      const source = await json<SourceRead>(`${base()}/sources/${digest}`, undefined, true, controller)
+      if (generation === identity && version === activity && sourceAbort === controller && view.snapshot?.selected?.source.digest === digest) publish({ source, loadingSource: false, error: view.confirmationRequired || fieldRefusal ? view.error : '' })
     }
-    catch { if (generation === identity && version === activity) publish({ error: 'Source content is unavailable. No previous image is used.', source: null }) }
+    catch { if (generation === identity && version === activity && sourceAbort === controller) publish({ loadingSource: false, error: 'Source content is unavailable. No previous image is used.', source: null }) }
+    finally { if (sourceAbort === controller) sourceAbort = null }
   }
   async function loadReviews(observationId: number, after = 0): Promise<void> {
     const generation = identity, version = activity, digest = view.snapshot?.selected?.source.digest, selection = ++reviewSelection
     if (!digest || !Number.isSafeInteger(observationId) || observationId < 1) return
-    publish({ reviewTarget: observationId, reviewObservation: view.reviewTarget === observationId ? view.reviewObservation : null, reviews: null })
+    reviewsAbort?.abort()
+    const controller = new AbortController()
+    reviewsAbort = controller
+    publish({ loadingReviews: true, reviewTarget: observationId, reviewObservation: view.reviewTarget === observationId ? view.reviewObservation : null, reviews: null })
     try {
       const [observation, reviews] = await Promise.all([
-        json<ObservationProjection>(`${base()}/observations/${observationId}`, undefined, true),
-        json<RecordPage<ReviewProjection>>(`${base()}/observations/${observationId}/reviews?after=${after}&limit=100`, undefined, true),
+        json<ObservationProjection>(`${base()}/observations/${observationId}`, undefined, true, controller),
+        json<RecordPage<ReviewProjection>>(`${base()}/observations/${observationId}/reviews?after=${after}&limit=100`, undefined, true, controller),
       ])
       if (generation !== identity || version !== activity || selection !== reviewSelection) return
       if (observation.sourceDigest !== digest) throw new Error('Observation source differs')
-      publish({ reviewObservation: observation, reviews, error: view.confirmationRequired || fieldRefusal ? view.error : '' })
+      publish({ loadingReviews: false, reviewObservation: observation, reviews, error: view.confirmationRequired || fieldRefusal ? view.error : '' })
     }
-    catch { if (generation === identity && version === activity && selection === reviewSelection) publish({ error: 'The observation review context is unavailable.', reviewObservation: null, reviews: null }) }
+    catch { if (generation === identity && version === activity && selection === reviewSelection) publish({ loadingReviews: false, error: 'The observation review context is unavailable.', reviewObservation: null, reviews: null }) }
+    finally { if (reviewsAbort === controller) reviewsAbort = null }
   }
   function ready() { return view.status === 'current' && !!view.snapshot && !view.busy && !view.confirmationRequired }
   async function command(path: string, body: object, retryable = false): Promise<boolean> {
@@ -304,7 +321,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   async function offer(selectedRecipient: WorkspaceRecipient, outgoingRole: AssignableIncidentRole, expiresInSeconds: number) {
     const snapshot = view.snapshot, recipient = snapshot?.recipients?.entries.find(member => member.userId === selectedRecipient.userId && member.role === selectedRecipient.role && member.membershipVersion === selectedRecipient.membershipVersion)
     if (!snapshot?.handover.actionability.canOffer || !snapshot.selected || !recipient) return false
-    const body: HandoverOfferInput = { requestId: crypto.randomUUID(), assignment: snapshot.handover.assignment, recipientUserId: recipient.userId, recipientMembershipVersion: recipient.membershipVersion, sourceDigest: snapshot.selected.source.digest, outgoingRole, expiresInSeconds }
+    const body: HandoverOfferInput = { requestId: randomUuidV4(), assignment: snapshot.handover.assignment, recipientUserId: recipient.userId, recipientMembershipVersion: recipient.membershipVersion, sourceDigest: snapshot.selected.source.digest, outgoingRole, expiresInSeconds }
     return command(`${base()}/handover/offer`, body, true)
   }
   async function decide(decision: 'accept' | 'decline' | 'cancel', acknowledged = false) {
@@ -312,22 +329,22 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     if (!desk?.offer || !desk.actionability[decision === 'accept' ? 'canAccept' : decision === 'decline' ? 'canDecline' : 'canCancel']) return false
     if (decision === 'accept' && (!acknowledged || !desk.briefing)) return false
     options.offerKey = desk.offer.key
-    const body: HandoverDecisionInput = decision === 'accept' ? { requestId: crypto.randomUUID(), offerKey: desk.offer.key, decision, acknowledgement: desk.briefing!.acknowledgementRequired } : { requestId: crypto.randomUUID(), offerKey: desk.offer.key, decision }
+    const body: HandoverDecisionInput = decision === 'accept' ? { requestId: randomUuidV4(), offerKey: desk.offer.key, decision, acknowledgement: desk.briefing!.acknowledgementRequired } : { requestId: randomUuidV4(), offerKey: desk.offer.key, decision }
     return command(`${base()}/handover/decision`, body, true)
   }
   async function openSectors(input: Omit<SectorOpenInput, 'requestId'>) {
     if (!view.snapshot?.sectors.actions.canOpen) return false
-    return command(`${base()}/sectors/open`, { requestId: crypto.randomUUID(), ...input }, true)
+    return command(`${base()}/sectors/open`, { requestId: randomUuidV4(), ...input }, true)
   }
   /** Binds the decision to the state on screen. A newer owner, offer or find makes the server refuse it. */
   async function changeSector(draft: SectorDraft) {
     const board = view.snapshot?.sectors
     if (!board?.opened) return false
-    if (draft.kind === 'contact') return board.actions.canCheckIn && command(`${base()}/sectors/change`, { requestId: crypto.randomUUID(), ...draft }, true)
-    if (draft.kind === 'resume-search') return board.actions.canResumeSearch && board.findBasis !== null && command(`${base()}/sectors/change`, { requestId: crypto.randomUUID(), ...draft, basis: board.findBasis }, true)
+    if (draft.kind === 'contact') return board.actions.canCheckIn && command(`${base()}/sectors/change`, { requestId: randomUuidV4(), ...draft }, true)
+    if (draft.kind === 'resume-search') return board.actions.canResumeSearch && board.findBasis !== null && command(`${base()}/sectors/change`, { requestId: randomUuidV4(), ...draft, basis: board.findBasis }, true)
     const sector = board.sectors.find(row => row.id === draft.sectorId)
     if (!sector?.actions.includes(draft.kind)) return false
-    return command(`${base()}/sectors/change`, { requestId: crypto.randomUUID(), ...draft, basis: sector.basis }, true)
+    return command(`${base()}/sectors/change`, { requestId: randomUuidV4(), ...draft, basis: sector.basis }, true)
   }
   async function retryHandover() {
     const previous = retry

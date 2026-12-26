@@ -310,7 +310,7 @@ function finish(unknown: boolean) {
         </div>
         <div class="flex gap-2">
           <input id="code" name="code" inputmode="numeric" required :aria-invalid="!!message()" :aria-describedby="message() ? 'marker-error' : undefined" placeholder="0 to 607" class="p-3 min-w-0 w-full bg-neutral-900 border border-neutral-600 rounded">
-          <button id="add" :disabled="!centre()" type="submit" class="px-5 text-neutral-950 bg-emerald-200 rounded disabled:opacity-50">Add</button>
+          <button id="add" :disabled="!centre()" type="submit" class="px-5 py-3 min-h-11 text-neutral-950 bg-emerald-200 rounded disabled:opacity-50">Add</button>
         </div>
         <button type="button" @click="resetDetail(true)" class="py-3 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel detail</button>
       </form>

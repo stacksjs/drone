@@ -56,12 +56,23 @@ async function refreshReadiness() {
       throw new Error('Operator token required. Enter DRONE_CAMERA_TOKEN above or run ./buddy x500:doctor locally.')
     }
     if (!response.ok) throw new Error(`Readiness check failed (${response.status})`)
-    const data = await response.json() as ReadinessPayload
+    let raw: unknown
+    try { raw = await response.json() }
+    catch { throw new Error('Readiness endpoint returned an unreadable response.') }
     if (abort.signal.aborted || epoch !== readinessEpoch) return
-    readiness.set(data)
+    if (
+      !raw || typeof raw !== 'object' || Array.isArray(raw)
+      || !('host' in raw) || !raw.host || typeof raw.host !== 'object'
+      || !('counts' in raw) || !raw.counts || typeof raw.counts !== 'object'
+      || !('checks' in raw) || !Array.isArray(raw.checks)
+    ) {
+      throw new Error('Readiness endpoint returned an unexpected payload shape.')
+    }
+    readiness.set(raw as ReadinessPayload)
   }
   catch (failure) {
     if (abort.signal.aborted || epoch !== readinessEpoch) return
+    readiness.set(null)
     if (failure instanceof Error && (failure.name === 'TimeoutError' || failure.name === 'AbortError')) {
       loadError.set('Readiness check timed out. Try re-running checks.')
       return

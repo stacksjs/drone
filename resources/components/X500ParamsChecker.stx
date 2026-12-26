@@ -97,6 +97,7 @@ function clearParams() {
   checkedParamsText.set('')
   paramsReview.set(null)
   paramsError.set('')
+  void nextTick(() => paramsFile.current?.focus())
 }
 
 onDestroy(() => { paramsReadEpoch++ })
@@ -169,7 +170,7 @@ onDestroy(() => { paramsReadEpoch++ })
       <textarea id="qgc-params-text" x-model="paramsText" @input="invalidateParams()" :aria-invalid="!!paramsError()" :aria-describedby="paramsError() ? 'qgc-params-error' : undefined" rows="5" placeholder="# Onboard parameters for Vehicle 1&#10;# Stack: PX4 Pro&#10;# Version: 1.18.0 Stable" class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
       <div class="flex flex-wrap gap-3 mt-3">
         <button type="button" @click="runParamsCheck()" :disabled="loadingParams()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ loadingParams() ? 'Reading file...' : 'Check parameters' }}</button>
-        <button :if="paramsText() || paramsReview()" type="button" @click="clearParams()" class="px-4 py-2.5 min-h-11 text-neutral-400 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear</button>
+        <button :if="paramsText() || paramsReview() || paramsError()" type="button" @click="clearParams()" class="px-4 py-2.5 min-h-11 text-neutral-400 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear</button>
       </div>
     </div>
 

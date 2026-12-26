@@ -8,6 +8,7 @@ import { validateSurveyDataset } from '../mapping/quality'
 import { compileSurveyMission } from '../mapping/runtime'
 import { routeModels } from '../mapping/planner'
 import { parseStrictJson } from '../shared/browser-files'
+import { sha256HexWeb } from '../shared/digest-web'
 import { validatePlainData } from '../shared/plain-data'
 import { volumeInsideRing } from '../volumes/geometry'
 import { createAgriculturePlan } from './planner'
@@ -160,8 +161,7 @@ async function sourceDigest(run: AgricultureRun, capture: AgricultureCapture, vi
   const view = new DataView(bytes.buffer)
   let offset = header.length + 1 + image.rgba.length
   for (const band of image.bands) for (const count of band.counts) { view.setUint16(offset, count, true); offset += 2 }
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  return Array.from(hash, n => n.toString(16).padStart(2, '0')).join('')
+  return sha256HexWeb(bytes)
 }
 async function observe(run: AgricultureRun, input: LivestockObservationInput, context = observationContext(run)): Promise<LivestockObservation> {
   const capture = context.captures.get(input.captureId), visible = context.visible.get(input.captureId)

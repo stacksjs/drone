@@ -1,4 +1,5 @@
 import { utf8ByteLengthWithin } from '../shared/browser-files'
+import { sha256HexWeb } from '../shared/digest-web'
 import { expectPlainRecord } from '../shared/plain-data'
 import { captureSurfaceBytes, SurfaceByteRejection } from './bytes'
 import type { SurfaceGeometry, SurfaceMetadata } from './types'
@@ -226,12 +227,9 @@ function raster(owned: Uint8Array<ArrayBuffer>, metadata: SurfaceMetadata): Rast
 export async function importGeoTiffSurface(bytes: Uint8Array, declarationJson: string): Promise<GeoTiffCellSurface> {
   try {
     const owned = captureSurfaceBytes(bytes), metadata = declaration(declarationJson), grid = raster(owned, metadata)
-    const subtle = globalThis.crypto?.subtle
-    if (!subtle || typeof subtle.digest !== 'function') return reject('unavailable')
-    const digest = new Uint8Array(await subtle.digest('SHA-256', owned))
-    if (digest.length !== 32) return reject('unavailable')
-    let hex = ''
-    for (const byte of digest) hex += byte.toString(16).padStart(2, '0')
+    if (typeof globalThis.crypto === 'undefined') return reject('unavailable')
+    const hex = await sha256HexWeb(owned)
+    if (hex.length !== 64) return reject('unavailable')
     if (hex !== metadata.provenance.sourceSha256) return reject('digest')
     const view = new DataView(owned.buffer), rows: (number | null)[][] = []
     for (let row = 0; row < grid.height; row++) {

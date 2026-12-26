@@ -9,7 +9,7 @@ const busy = state(false)
 const error = state('')
 const focus = derived(() => report()?.sites.find(s => String(s.index) === selected()))
 function decisionPattern(decision: string): string {
-  if (decision === 'review') return 'url(#irr-pat-review)'
+  if (decision === 'review-irrigation') return 'url(#irr-pat-review)'
   if (decision === 'recheck') return 'url(#irr-pat-recheck)'
   if (decision === 'unavailable') return 'url(#irr-pat-unavailable)'
   return ''

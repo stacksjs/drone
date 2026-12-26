@@ -2,6 +2,7 @@ import type { AgricultureConfig, AgriculturePlan } from './types'
 import { assertWellFormedUtf16, validatePlainData } from '../shared/plain-data'
 import { utf8ByteLength } from '../shared/utf8'
 import { createAgriculturePlan } from './planner'
+import { sha256HexWeb } from '../shared/digest-web'
 
 export interface FarmingPlanningRequest {
   version: 1
@@ -105,11 +106,12 @@ export async function planFarmingObservation(requestJson: string): Promise<Farmi
   }
   catch { return unavailable() }
   if (outputBytes > resultLimit) throw new RangeError('farming-plan-limit')
+  if (typeof globalThis.crypto === 'undefined') return unavailable()
   try {
     // The private original UTF8 snapshot was admitted before the first await.
-    const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes))
-    if (digest.byteLength !== 32) return unavailable()
-    result.source.sha256 = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+    const hex = await sha256HexWeb(bytes)
+    if (hex.length !== 64) return unavailable()
+    result.source.sha256 = hex
   }
   catch { return unavailable() }
   // The digest replaces only a private64-character ASCII placeholder, preserving the wire bound.
