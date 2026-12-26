@@ -752,8 +752,29 @@ What this showed:
   by default. With `RALLY_INCL_HOME` at 0 it ignores that home is closer. These rules come from the pinned
   sources. The flights only cover a rally point that is closer than home.
 
-A straight leg between two places inside a circle cannot leave it, so this plan cannot test a circle to stay inside,
-and none was flown. No flight crossed an edge with more than one region loaded.
+A straight leg between two places inside a circle cannot leave it, so a circle to stay inside needs a plan with
+[a place outside it](#a-place-outside-the-fence).
+
+### A place outside the fence
+
+Both firmwares check the places in a plan, but not at the same moment. CI loads a circle of 14 m radius to stay inside and a
+closed circle beside the route, then sends a plan with one place 10.7 m outside the first circle
+(`--fence=area-report`, `--fence=area-return`). [The route check](#check-a-route-against-a-fence) names both legs to
+that place, and only for the first circle.
+
+| Result | ArduCopter 4.7.3 | PX4 1.18.0 |
+| --- | --- | --- |
+| Upload | Accepted | Accepted, then reported `Geofence violation for waypoint 4` |
+| Start | Started | Refused mission mode, with either fence action |
+| Report only | Left the circle, finished the plan, landed at home | Not flown |
+| Return | Turned back at the edge, reached 2.0 m outside, landed 0.03 m from the rally point | Not flown |
+| Circle widened to 40 m | Not flown | Finished the plan, landed at home |
+
+- **PX4 checks a stored plan again when a new fence arrives.** Only the wider circle was sent, and the plan that it had
+  refused then started. [A height limit](#a-height-limit-in-flight) is a setting, and there the plan has to be sent again.
+- **The closed circle changed nothing.** With several regions loaded, both pinned sources require the vehicle to be inside
+  every region to stay inside and outside every closed one. ArduPilot can accept any one region to stay inside instead,
+  with a bit in `FENCE_OPTIONS`. No flight used that bit or two overlapping regions to stay inside.
 
 ### A height limit in flight
 
