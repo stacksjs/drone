@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { ISOLATED_BUNFIG } from '../helpers/spawn-isolated'
 import { spawnWorkspaceFixture } from '../helpers/workspace-process'
 
 // Opt-in because a host may have no Chromium. CI runs it in the workspace-browser job.
@@ -10,8 +11,8 @@ test.skipIf(process.env.WORKSPACE_BROWSER_QA !== 'true')('patrol reviews are cre
   let owned: ReturnType<typeof spawnWorkspaceFixture> | undefined
   try {
     const config = join(directory, 'bunfig.toml')
-    await writeFile(config, 'preload=[]\n')
-    owned = spawnWorkspaceFixture([process.execPath, `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/patrol-review/browser.ts`], directory, { ...process.env, APP_ENV: 'test', APP_DEBUG: 'false', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(directory, 'review.sqlite'), STX_DIR: join(directory, 'stx') })
+    await writeFile(config, ISOLATED_BUNFIG)
+    owned = spawnWorkspaceFixture([process.execPath, `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/patrol-review/browser.ts`], directory, { ...process.env, APP_ENV: 'test', APP_DEBUG: 'false', DEBUG: 'false', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(directory, 'review.sqlite'), STX_DIR: join(directory, 'stx') })
     const current = owned, timeout = setTimeout(() => { void current.stop().catch(() => {}) }, 85000)
     try {
       const [code, stdout, stderr] = await Promise.all([current.child.exited, new Response(current.child.stdout as ReadableStream).text(), new Response(current.child.stderr as ReadableStream).text()])

@@ -281,8 +281,9 @@ try {
       await assert.rejects(() => access.readPublicSafetyIncident(pastConfig.id), status(404))
       const saved = { key: config.id, token: credential.plainTextToken, scope: await current(), cursor: cursor - 3, events: await retention.listPublicSafetyRetentionEvents(config.id, { afterSequence: cursor - 3 }), payload: preserved }
       await writeFile(join(process.cwd(), 'custody-durability.json'), JSON.stringify(saved), { mode: 0o600 })
-      const child = Bun.spawn([process.execPath, `--config=${join(process.cwd(), 'bunfig.toml')}`, '--no-env-file', import.meta.path], { cwd: process.cwd(), env: { ...process.env, CUSTODY_DURABILITY_READ: '1' }, stdout: 'pipe', stderr: 'pipe' })
-      const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+      const { runBoundedProcess } = await import('../../helpers/spawn-isolated')
+      const { code, stdout, stderr, timedOut } = await runBoundedProcess(process.execPath, [`--config=${join(process.cwd(), 'bunfig.toml')}`, '--no-env-file', import.meta.path], { cwd: process.cwd(), env: { ...process.env, CUSTODY_DURABILITY_READ: '1' }, timeoutMs: 60_000 })
+      assert.equal(timedOut, false, `${stdout}\n${stderr}`)
       assert.equal(code, 0, `${stdout}\n${stderr}`)
       assert(stdout.includes('PASS custody history and untouched source payload survive a fresh process'))
     })

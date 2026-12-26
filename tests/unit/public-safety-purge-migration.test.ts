@@ -10,28 +10,29 @@ import { collectStream, ISOLATED_BUNFIG, reapPidGroup, runBoundedProcess, waitFo
 // Interrupted/blocked states use fresh-process public reconciliation after genuine SIGKILL barriers.
 for (const state of ['complete', 'intent', 'prepared', 'interrupted', 'blocked']) test(`native purge migrations preserve actual published B ${state} evidence`, async () => {
   const root = await mkdtemp(join(tmpdir(), 'drone-incident-access-purge-migration-'))
-  const config = join(root, 'bunfig.toml')
-  await writeFile(config, ISOLATED_BUNFIG)
-  const fixture = `${import.meta.dir}/../fixtures/public-safety-access/purge-migration.ts`
-  const env: NodeJS.ProcessEnv = {
-    APP_ENV: 'test',
-    APP_DEBUG: 'false',
-    NODE_ENV: 'test',
-    DB_CONNECTION: 'sqlite',
-    DB_DATABASE_PATH: join(root, 'access.sqlite'),
-  }
   let active: ChildProcess | undefined
-  async function run(mode: string) {
-    const result = await runBoundedProcess(
-      process.execPath,
-      ['--no-install', `--config=${config}`, '--no-env-file', fixture, mode, state],
-      { cwd: root, env, timeoutMs: 120_000 },
-    )
-    expect(result.timedOut).toBe(false)
-    expect(result.code, `${mode} ${state}\n${result.stdout}\n${result.stderr}`).toBe(0)
-    return result.stdout
-  }
   try {
+    const config = join(root, 'bunfig.toml')
+    await writeFile(config, ISOLATED_BUNFIG)
+    const fixture = `${import.meta.dir}/../fixtures/public-safety-access/purge-migration.ts`
+    const env: NodeJS.ProcessEnv = {
+      APP_ENV: 'test',
+      APP_DEBUG: 'false',
+      DEBUG: 'false',
+      NODE_ENV: 'test',
+      DB_CONNECTION: 'sqlite',
+      DB_DATABASE_PATH: join(root, 'access.sqlite'),
+    }
+    async function run(mode: string) {
+      const result = await runBoundedProcess(
+        process.execPath,
+        ['--no-install', `--config=${config}`, '--no-env-file', fixture, mode, state],
+        { cwd: root, env, timeoutMs: 120_000 },
+      )
+      expect(result.timedOut).toBe(false)
+      expect(result.code, `${mode} ${state}\n${result.stdout}\n${result.stderr}`).toBe(0)
+      return result.stdout
+    }
     await run('stage')
     if (state === 'complete') await run('seed')
     else {

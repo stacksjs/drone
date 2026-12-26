@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { completedArtifactLimits, photoArchiveLimits, writeCompletedArtifact, writePhotoArchive, writeVisitArchive, writeMarkerReview } from '../../resources/functions/artifacts/completed-directory'
+import { runTestSpawnSync } from '../helpers/spawn-isolated'
 
 test('completed artifacts snapshot bytes, publish private complete files and never overwrite another artifact', async () => {
   const root = await mkdtemp(join(tmpdir(), 'completed-artifact-'))
@@ -238,8 +239,8 @@ test('a destination without enough free space is refused before it is created', 
     const script = `import { writeCompletedArtifact } from ${JSON.stringify(join(process.cwd(), 'resources/functions/artifacts/completed-directory.ts'))}
       await writeCompletedArtifact(${JSON.stringify(target)}, [{ path: 'a.txt', contents: 'a' }], '{}').then(() => console.log('written'), error => console.log(error.name))`
     for (const [fault, expected] of [['full', 'ArtifactSpaceError'], ['', 'written']] as const) {
-      const run = Bun.spawnSync([process.execPath, '--preload', './tests/fixtures/artifacts/storage-fault.ts', '-e', script], { env: { ...process.env, DRONE_STORAGE_FAULT: fault }, timeout: 30_000 })
-      expect(run.stdout.toString().trim()).toBe(expected)
+      const run = runTestSpawnSync(process.execPath, ['--preload', './tests/fixtures/artifacts/storage-fault.ts', '-e', script], { env: { ...process.env, DRONE_STORAGE_FAULT: fault }, encoding: 'utf8', timeout: 30_000 })
+      expect(run.stdout.trim()).toBe(expected)
       expect(await stat(target).then(() => true, () => false)).toBe(expected === 'written')
     }
   }

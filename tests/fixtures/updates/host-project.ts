@@ -1,5 +1,6 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { runBoundedProcess } from '../../helpers/spawn-isolated'
 
 /** Actual disposable source repo with explicit faults and optional host-only file padding. */
 export async function createHostSourceProject(root: string, options: { fault?: 'stop-session' | 'configure-output', imagePadding?: true } = {}) {
@@ -24,14 +25,9 @@ export async function createHostSourceProject(root: string, options: { fault?: '
     await writeFile(path, `${await readFile(path, 'utf8')}\nif(EXISTS "\${CMAKE_BINARY_DIR}/drone-output-overflow-fixture")\n  string(REPEAT "fixture-only-output " 180000 DRONE_OVERFLOW_FIXTURE)\n  message(STATUS "\${DRONE_OVERFLOW_FIXTURE}")\nendif()\n`)
   }
   async function git(args: string[]) {
-    const child = Bun.spawn(['git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgsign=false', '-c', 'user.name=Chris Breuer', '-c', 'user.email=chris@stacksjs.com', '-C', project, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-    const timer = setTimeout(() => child.kill('SIGKILL'), 10000)
-    try {
-      const [code, output, errors] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
-      if (code) throw new Error('Isolated host fixture Git command failed', { cause: { code, errors } })
-      return output.trim()
-    }
-    finally { clearTimeout(timer) }
+    const result = await runBoundedProcess('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgsign=false', '-c', 'user.name=Chris Breuer', '-c', 'user.email=chris@stacksjs.com', '-C', project, ...args], { timeoutMs: 10_000 })
+    if (result.timedOut || result.code) throw new Error('Isolated host fixture Git command failed', { cause: { code: result.code, errors: result.stderr } })
+    return result.stdout.trim()
   }
   await git(['init', '-b', 'codex/host-health-fixture'])
   await git(['add', 'firmware'])

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { join } from 'node:path'
+import { collectStream, reapPidGroup, waitForClose } from '../../helpers/spawn-isolated'
 import { openNativeFixture, intent, uuid } from './http-fixture'
 
 async function main() {
@@ -40,30 +42,31 @@ async function main() {
         rejectReady = reject
       })
       let actualPid = 0, preflightCount = 0
-      const child = Bun.spawn([process.execPath, `--config=${join(context.root, 'bunfig.toml')}`, '--no-env-file', join(import.meta.dir, 'race-child.ts')], {
-        cwd: context.root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe',
-        ipc(message, subprocess) {
-          if (message.kind === 'ready-input') subprocess.send({ kind: 'init', input })
-          if (message.kind === 'preflight') {
-            actualPid = message.pid
-            preflightCount++
-            ready()
-          }
-        },
+      const child = spawn(process.execPath, [`--config=${join(context.root, 'bunfig.toml')}`, '--no-env-file', join(import.meta.dir, 'race-child.ts')], {
+        cwd: context.root, env: { ...process.env }, detached: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      })
+      child.on('message', (message: { kind?: string, pid?: number }) => {
+        if (message.kind === 'ready-input') child.send({ kind: 'init', input })
+        if (message.kind === 'preflight') {
+          actualPid = message.pid ?? 0
+          preflightCount++
+          ready()
+        }
       })
       const redact = (text: string) => text.replaceAll(input.credential, '[redacted-fixture-credential]')
-      const stdout = new Response(child.stdout).text().then(redact), stderr = new Response(child.stderr).text().then(redact)
-      child.exited.then(async code => {
+      const stdout = collectStream(child.stdout).then(redact), stderr = collectStream(child.stderr).then(redact)
+      const exited = waitForClose(child)
+      void exited.then(async code => {
         const [out, err] = await Promise.all([stdout, stderr])
         rejectReady(new Error(`Native race child exited${code} before synchronized preflight; stdout:${out.slice(-16000)} stderr:${err.slice(-16000)}`))
       })
-      return { child, stdout, stderr, preflight, observation: () => ({ actualPid, preflightCount }) }
+      return { child, exited, stdout, stderr, preflight, observation: () => ({ actualPid, preflightCount }) }
     })
     phase('children-launched')
     let timedOut = false
     const guard = setTimeout(() => {
       timedOut = true
-      for (const item of launched) item.child.kill('SIGKILL')
+      for (const item of launched) reapPidGroup(item.child.pid, 'SIGKILL')
     }, 25000)
     try {
       await Promise.all(launched.map(item => item.preflight))
@@ -76,7 +79,7 @@ async function main() {
       for (const item of launched) item.child.send({ kind: 'go' })
       const outcomes = []
       for (const item of launched) {
-        const [code, stdout, stderr] = await Promise.all([item.child.exited, item.stdout, item.stderr])
+        const [code, stdout, stderr] = await Promise.all([item.exited, item.stdout, item.stderr])
         assert.equal(code, 0, stderr)
         const line = stdout.split('\n').find(line => line.startsWith('RACE_RESULT '))
         assert(line, stdout)
@@ -121,8 +124,8 @@ async function main() {
     }
     finally {
       clearTimeout(guard)
-      for (const item of launched) if (item.child.exitCode === null) item.child.kill('SIGKILL')
-      await Promise.all(launched.map(item => item.child.exited))
+      for (const item of launched) reapPidGroup(item.child.pid, 'SIGKILL')
+      await Promise.all(launched.map(item => item.exited))
     }
   }
   finally { await context.close() }

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
+import { collectStream, reapPidGroup, waitForExit } from '../../helpers/spawn-isolated'
 import { continueRuntimeTrustMaintenance, inspectRuntimeTrustStore, recoverRuntimeTrustStore, refreshRuntimeTrustStore, reserveRuntimeFirmwareCandidate } from '../../../resources/functions/drone/updates/store'
 import { runBoundedHostProcess } from '../../../resources/functions/host/process'
 import { maintenanceScenario } from './maintenance-scenario'
@@ -58,26 +60,47 @@ export async function qualifyMaintenanceInterruptions(directory: string) {
     await writeFile(config, 'preload=[]\n', { mode: 0o600 })
     const argv = [process.execPath, '--no-env-file', `--config=${config}`, import.meta.path]
     const env = { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }
-    const child = Bun.spawn([...argv, 'hold', path], { cwd: root, env, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
+    const child = spawn(argv[0]!, [...argv.slice(1), 'hold', path], { cwd: root, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    const exited = waitForExit(child)
+    const stderrPromise = collectStream(child.stderr)
     let deadlineFired = false
-    const timer = setTimeout(() => { deadlineFired = true; child.kill('SIGKILL') }, 15000)
-    const reader = child.stdout.getReader(), decoder = new TextDecoder()
+    const timer = setTimeout(() => { deadlineFired = true; reapPidGroup(child.pid, 'SIGKILL') }, 15000)
     let stdout = '', stderr: string | undefined
     try {
-      while (!stdout.includes('\n')) {
-        const part = await reader.read()
-        if (part.done) throw new Error('Maintenance worker exited before its requested cut')
-        stdout += decoder.decode(part.value, { stream: true }); assert.ok(stdout.length <= 4096)
-      }
+      await new Promise<void>((resolveReady, rejectReady) => {
+        const onData = (chunk: Buffer) => {
+          stdout += chunk.toString('utf8')
+          if (stdout.length > 4096) {
+            cleanup()
+            rejectReady(new Error('Maintenance worker output exceeded its bound'))
+            return
+          }
+          if (stdout.includes('\n')) {
+            cleanup()
+            resolveReady()
+          }
+        }
+        const onClose = () => { cleanup(); rejectReady(new Error('Maintenance worker exited before its requested cut')) }
+        const onError = (err: Error) => { cleanup(); rejectReady(err) }
+        const cleanup = () => {
+          child.stdout.off('data', onData)
+          child.off('close', onClose)
+          child.off('error', onError)
+        }
+        child.stdout.on('data', onData)
+        child.once('close', onClose)
+        child.once('error', onError)
+      })
       assert.deepEqual(JSON.parse(stdout.trim()), { ready: true, phase: cut, ordinal: 0 })
       const contender = await runBoundedHostProcess([...argv, 'contend', path], { cwd: root, env, timeoutMs: 10000, stdoutBytes: 4096, stderrBytes: 4096, label: 'Competing maintenance writer' })
       await writeFile(join(root, 'contender.json'), JSON.stringify(contender, null, 2))
       assert.equal(contender.exitCode, 17); assert.equal(contender.stderr, '')
       assert.deepEqual(JSON.parse(contender.stdout), { blocked: true, code: 'SQLITE_BUSY' })
-      child.kill('SIGKILL'); const exitCode = await child.exited
+      reapPidGroup(child.pid, 'SIGKILL')
+      const [exitCode, signalCode] = await exited
       clearTimeout(timer)
-      assert.equal(child.signalCode, 'SIGKILL'); assert.notEqual(exitCode, 0); assert.equal(deadlineFired, false)
-      stderr = await new Response(child.stderr).text(); assert.ok(stderr.length <= 65536); assert.equal(stderr, '')
+      assert.equal(signalCode, 'SIGKILL'); assert.notEqual(exitCode, 0); assert.equal(deadlineFired, false)
+      stderr = await stderrPromise; assert.ok(stderr.length <= 65536); assert.equal(stderr, '')
       const interrupted = await inspectRuntimeTrustStore(scenario.reference)
       assert.equal(interrupted.attempt!.phase, 'pending')
       assert.equal(interrupted.maintenanceHandoffs.length, 1)
@@ -100,15 +123,16 @@ export async function qualifyMaintenanceInterruptions(directory: string) {
       const prepared = await reserveRuntimeFirmwareCandidate({ ...scenario.reference, repository: scenario.source, clock })
       assert.equal(prepared.stateFormat, 4); assert.equal(prepared.candidate!.phase, 'prepared')
       assert.equal(prepared.candidate!.integrity, 'recorded-bytes-match'); assert.equal(prepared.candidate!.currentTrustValidated, false)
-      results.push({ cut, pid: child.pid, exitCode, signal: child.signalCode, deadlineFired, contenderExit: contender.exitCode, previous: scenario.failed, interrupted, recovered, fresh, prepared })
+      results.push({ cut, pid: child.pid, exitCode, signal: signalCode, deadlineFired, contenderExit: contender.exitCode, previous: scenario.failed, interrupted, recovered, fresh, prepared })
       await writeFile(join(directory, 'qualification.json'), JSON.stringify({ evidence: 'maintenance-host-process-cuts-v1', results, physicalDeploymentAllowed: false }, null, 2))
     }
     finally {
       clearTimeout(timer)
-      if (child.exitCode === null) child.kill('SIGKILL')
-      await child.exited; reader.releaseLock()
+      child.stdout.destroy()
+      reapPidGroup(child.pid, 'SIGKILL')
+      await exited
       await writeFile(join(root, 'worker.stdout'), stdout)
-      if (stderr === undefined) stderr = await new Response(child.stderr).text()
+      if (stderr === undefined) stderr = await stderrPromise
       await writeFile(join(root, 'worker.stderr'), stderr)
     }
   }

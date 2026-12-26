@@ -80,13 +80,15 @@ test('native source cinema closed stdout exits failure with only the fixed error
 test('native source cinema delayed stdout consumption retains the complete single JSON line through EOF', async () => {
   const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:simulate'], { cwd: process.cwd(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
   const closed = waitForClose(child)
+  const stderrPromise = collectStream(child.stderr)
   child.stdout.pause()
   let timedOut = false
   const guard = setTimeout(() => { timedOut = true; reapPidGroup(child.pid, 'SIGKILL') }, 60000)
   try {
     await Bun.sleep(200)
+    const stdoutPromise = collectStream(child.stdout)
     child.stdout.resume()
-    const [stdout, stderr, code] = await Promise.all([collectStream(child.stdout), collectStream(child.stderr), closed])
+    const [stdout, stderr, code] = await Promise.all([stdoutPromise, stderrPromise, closed])
     expect(timedOut).toBe(false)
     expect(code).toBe(0)
     expect(stderr).toBe('')

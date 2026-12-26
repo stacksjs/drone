@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, realpathSync } from 'node:fs'
 import { mkdir, readdir, symlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
+import { runBoundedProcess, runTestSpawnSync } from '../../helpers/spawn-isolated'
 
 // Seed with published access-era models/code/SQL, then upgrade in a fresh process.
 // Withholding only records SQL from today's corpus applies later rebuilds out of order.
@@ -18,27 +19,20 @@ type Rows = Record<string, Record<string, unknown>[]>
 interface Index { name: string, unique: number, columns: string[] }
 
 if (!mode) {
-  assert.equal(Bun.spawnSync(['git', 'cat-file', '-e', `${oldCommit}^{commit}`], { cwd: source, stdout: 'pipe', stderr: 'pipe' }).exitCode, 0, 'Pinned published access Git object required; CI must fetch full history')
+  assert.equal(runTestSpawnSync('git', ['cat-file', '-e', `${oldCommit}^{commit}`], { cwd: source, encoding: 'utf8', timeout: 30_000 }).status, 0, 'Pinned published access Git object required; CI must fetch full history')
   await mkdir(archive)
-  const exported = Bun.spawnSync(['git', 'archive', oldCommit, 'app/Models', 'database/migrations', snapshotPath, 'resources/functions', 'tests/fixtures/public-safety-access'], { cwd: source, stdout: 'pipe', stderr: 'pipe' })
-  assert.equal(exported.exitCode, 0, exported.stderr.toString())
-  const unpacked = Bun.spawnSync(['tar', '-xf', '-', '-C', archive], { stdin: exported.stdout, stdout: 'pipe', stderr: 'pipe' })
-  assert.equal(unpacked.exitCode, 0, unpacked.stderr.toString())
+  const exported = runTestSpawnSync('git', ['archive', oldCommit, 'app/Models', 'database/migrations', snapshotPath, 'resources/functions', 'tests/fixtures/public-safety-access'], { cwd: source, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 })
+  assert.equal(exported.status, 0, exported.stderr.toString())
+  const unpacked = runTestSpawnSync('tar', ['-xf', '-', '-C', archive], { input: exported.stdout, timeout: 60_000 })
+  assert.equal(unpacked.status, 0, unpacked.stderr.toString())
   await mkdir(join(archive, 'storage/framework'), { recursive: true })
   await symlink(join(source, 'storage/framework/defaults'), join(archive, 'storage/framework/defaults'))
   await symlink(join(source, 'node_modules'), join(archive, 'node_modules'))
   for (const phase of ['seed', 'upgrade']) {
-    const child = Bun.spawn([process.execPath, `--config=${join(root, 'bunfig.toml')}`, '--no-env-file', import.meta.path, phase], { cwd: root, env: process.env, stdout: 'pipe', stderr: 'pipe' })
-    const timeout = setTimeout(() => { if (child.exitCode === null) child.kill('SIGKILL') }, 60000)
-    try {
-      const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
-      assert.equal(code, 0, `${phase}\n${stdout}\n${stderr}`)
-      console.log(stdout)
-    }
-    finally {
-      clearTimeout(timeout)
-      if (child.exitCode === null) { child.kill('SIGKILL'); await child.exited }
-    }
+    const result = await runBoundedProcess(process.execPath, [`--config=${join(root, 'bunfig.toml')}`, '--no-env-file', import.meta.path, phase], { cwd: root, env: process.env, timeoutMs: 60_000 })
+    assert.equal(result.timedOut, false, `${phase}\n${result.stdout}\n${result.stderr}`)
+    assert.equal(result.code, 0, `${phase}\n${result.stdout}\n${result.stderr}`)
+    console.log(result.stdout)
   }
   console.log('PASS native access data survives generated observation schema upgrade')
 }

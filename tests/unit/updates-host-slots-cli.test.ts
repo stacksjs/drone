@@ -7,14 +7,15 @@ import { buildRuntime } from '../../resources/functions/drone/runtime/build'
 import { enrollRuntimeTrust } from '../../resources/functions/drone/updates/enrollment'
 import { createRuntimeTrustStore, reserveRuntimeFirmwareCandidate } from '../../resources/functions/drone/updates/store'
 import { repository, target } from '../fixtures/updates/repository'
+import { runTestSpawnSync } from '../helpers/spawn-isolated'
 
 test('native host slot commands share actual health, fresh rollback and fixed rejection semantics', async () => {
   const root = await mkdtemp(join(tmpdir(), 'drone-host-slot-cli-'))
   try {
     const project = process.cwd(), build = await buildRuntime({ project })
-    const git = Bun.spawn(['git', 'rev-parse', 'HEAD'], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-    const sourceRevision = (await new Response(git.stdout).text()).trim()
-    expect(await git.exited).toBe(0)
+    const git = runTestSpawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 15_000 })
+    expect(git.status).toBe(0)
+    const sourceRevision = git.stdout.trim()
     const source = join(root, 'repository'), image = new Uint8Array(await Bun.file(build.artifact).arrayBuffer())
     const signed = await repository(source, { image, custom: { platform: 'host-neutral-bench-v1', sourceRevision } })
     const enrollment = join(root, 'enrollment')

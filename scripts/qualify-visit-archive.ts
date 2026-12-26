@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { runSpawnSync as spawnSync } from './lib/bounded-spawn'
+import { runSpawnSync as spawnSync, waitForClose } from './lib/bounded-spawn'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -71,18 +71,21 @@ if (import.meta.main) {
     Bun.gc(true)
     const args = ['mapping:archive-visit', path, digest]
     const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args, partial], { stdio: 'ignore', detached: true })
-    const closed = new Promise(resolve => child.once('close', resolve))
-    const waitDeadline = performance.now() + 60_000
-    while (!existsSync(join(partial, 'photo-0/capture.jpg')) && child.exitCode === null && !child.signalCode) {
-      if (performance.now() > waitDeadline) {
-        reapProcessGroup(child, 'SIGKILL')
-        await closed
-        throw new Error('Timed out waiting for partial archive write')
+    const closed = waitForClose(child)
+    try {
+      const waitDeadline = performance.now() + 60_000
+      while (!existsSync(join(partial, 'photo-0/capture.jpg')) && child.exitCode === null && !child.signalCode) {
+        if (performance.now() > waitDeadline) {
+          throw new Error('Timed out waiting for partial archive write')
+        }
+        await Bun.sleep(5)
       }
-      await Bun.sleep(5)
+      if (child.exitCode === null && !child.signalCode) assert(reapProcessGroup(child, 'SIGKILL'))
     }
-    if (child.exitCode === null && !child.signalCode) assert(reapProcessGroup(child, 'SIGKILL'))
-    await closed
+    finally {
+      reapProcessGroup(child, 'SIGKILL')
+      await closed
+    }
     assert(existsSync(join(partial, 'photo-0/capture.jpg')))
     assert(!existsSync(join(partial, 'manifest.json')))
     const start = performance.now()

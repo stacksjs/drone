@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { cp, mkdir, readFile, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { runBoundedProcess } from '../../helpers/spawn-isolated'
 import { setupIncidentDatabase } from './setup'
 
 const { root, database, User } = await setupIncidentDatabase()
@@ -12,9 +13,9 @@ try {
   await cp(join(source, 'resources/functions/drone/shared/cli-options.ts'), join(root, 'resources/functions/drone/shared/cli-options.ts'))
   await cp(join(source, 'resources/functions/drone/public-safety/access/provision.ts'), join(root, 'resources/functions/drone/public-safety/access/provision.ts'))
   const run = async (args: string[], userId = account.id) => {
-    const child = Bun.spawn([join(source, 'buddy'), 'public-safety:access', String(userId), ...args], { cwd: root, env: process.env, stdout: 'pipe', stderr: 'pipe' })
-    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
-    return { code, stdout, stderr }
+    const result = await runBoundedProcess(join(source, 'buddy'), ['public-safety:access', String(userId), ...args], { cwd: root, env: process.env, timeoutMs: 60_000 })
+    assert.equal(result.timedOut, false, `${result.stdout}\n${result.stderr}`)
+    return { code: result.code, stdout: result.stdout, stderr: result.stderr }
   }
   const output = join(root, 'private-credential')
   const result = await run(['--mode', 'coordinate', '--create-incidents', '--minutes', '1', '--output', output])

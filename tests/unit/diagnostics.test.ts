@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test'
+import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { reapPidGroup, waitForClose } from '../helpers/spawn-isolated'
 import { openDiagnosticsRecorder } from '../../resources/functions/drone/diagnostics/recorder'
 import { parseDiagnosticsJournal } from '../../resources/functions/drone/diagnostics/journal'
 
@@ -137,18 +139,48 @@ test('schema-verified export preserves hash and losses, refuses overwrite and do
 
 test('a killed recorder leaves a recoverable, durable prefix without pretending the tail was accounted', async () => {
   const root = await mkdtemp(join(tmpdir(), 'drone-diagnostics-crash-'))
-  const child = Bun.spawn([process.execPath, '--no-env-file', `--config=${join(import.meta.dir, '../fixtures/process/bunfig.toml')}`, join(import.meta.dir, '../fixtures/diagnostics/crash.ts'), join(root, 'run')], { stdout: 'pipe', stderr: 'inherit' })
-  const timer = setTimeout(() => child.kill('SIGKILL'), 30000)
+  let child: ReturnType<typeof spawn> | undefined
+  let exited: Promise<number | null> | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const reader = child.stdout.getReader(), first = await reader.read()
-    expect(new TextDecoder().decode(first.value)).toContain('ready')
-    child.kill('SIGKILL'); await child.exited; await reader.cancel(); reader.releaseLock()
+    child = spawn(process.execPath, ['--no-env-file', `--config=${join(import.meta.dir, '../fixtures/process/bunfig.toml')}`, join(import.meta.dir, '../fixtures/diagnostics/crash.ts'), join(root, 'run')], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] })
+    exited = waitForClose(child)
+    timer = setTimeout(() => reapPidGroup(child?.pid, 'SIGKILL'), 30000)
+    const first = await new Promise<string>((resolveReady, rejectReady) => {
+      let buf = ''
+      const onData = (chunk: Buffer) => {
+        buf += chunk.toString('utf8')
+        if (buf.includes('ready')) { cleanup(); resolveReady(buf) }
+      }
+      const onClose = () => { cleanup(); rejectReady(new Error('Crash fixture exited before ready')) }
+      const onError = (err: Error) => { cleanup(); rejectReady(err) }
+      const cleanup = () => {
+        child!.stdout!.off('data', onData)
+        child!.off('close', onClose)
+        child!.off('error', onError)
+      }
+      child!.stdout!.on('data', onData)
+      child!.once('close', onClose)
+      child!.once('error', onError)
+    })
+    expect(first).toContain('ready')
+    child.stdout?.destroy()
+    reapPidGroup(child.pid, 'SIGKILL')
+    await exited
     const journal = await parseDiagnosticsJournal(await readDiagnosticsFile(join(root, 'run/journal.ndjson')))
     expect(journal.completion).toBe('unfinalized'); expect(journal.events).toHaveLength(1); expect(journal.loss.tailUnknown).toBe(true)
     const exported = await exportDiagnostics(join(root, 'run/journal.ndjson'), join(root, 'recover'))
     expect(exported.completion).toBe('unfinalized'); expect(exported.loss.tailUnknown).toBe(true)
   }
-  finally { clearTimeout(timer); child.kill('SIGKILL'); await child.exited; await rm(root, { recursive: true, force: true }) }
+  finally {
+    if (timer) clearTimeout(timer)
+    if (child) {
+      child.stdout?.destroy()
+      reapPidGroup(child.pid, 'SIGKILL')
+      if (exited) await exited
+    }
+    await rm(root, { recursive: true, force: true })
+  }
 }, 60000)
 
 import { recordRuntimeDiagnostics } from '../../resources/functions/drone/diagnostics/bench'
