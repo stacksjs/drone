@@ -11,7 +11,7 @@ export default defineCommand({
   async handle(options, path) {
     try {
       const journal = await parseDiagnosticsJournal(await readDiagnosticsFile(path))
-      await printAsync(JSON.stringify(createDiagnosticsReplay(journal).advanceTo(parseOptionalIntOption(options.atMs, { name: 'at-ms', min: 0 }) ?? journal.footer?.atMs ?? journal.events.at(-1)?.atMs ?? 0), null, 2))
+      await printAsync(JSON.stringify(createDiagnosticsReplay(journal).advanceTo(parseOptionalIntOption(options.atMs, { name: 'at-ms', min: 0, max: 86400000 }) ?? journal.footer?.atMs ?? journal.events.at(-1)?.atMs ?? 0), null, 2))
     }
     catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },

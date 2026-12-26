@@ -11,7 +11,7 @@ export default defineCommand({
   async handle(options, path) {
     try {
       const run = parseApplicationRecording(await readMissionFile(path, { maxBytes: applicationEvidenceLimits.recordingBytes }))
-      const atMs = parseOptionalIntOption(options.atMs, { name: 'at-ms', min: 0 }) ?? run.inputs.at(-1)!.atMs
+      const atMs = parseOptionalIntOption(options.atMs, { name: 'at-ms', min: 0, max: 200000 }) ?? run.inputs.at(-1)!.atMs
       const input = run.inputs.find(row => row.atMs === atMs) ?? null
       const decision = run.decisions.find(row => row.atMs === atMs) ?? null
       const probe = run.probes.find(row => row.atMs === atMs) ?? null

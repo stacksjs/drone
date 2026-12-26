@@ -5,6 +5,7 @@ import type { PowerLineReview, PowerLineReviewInput } from '../../resources/func
 import { createPowerLineReview, parsePowerLineRecording } from '../../resources/functions/drone/inspection/power-line-evidence'
 import { writePowerLineDataset } from '../../resources/functions/drone/inspection/power-line-export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'inspection:line-review <recording>',
@@ -26,14 +27,15 @@ export default defineCommand({
   async handle(options, path) {
     try {
       if (![options.id, options.capture, options.conductor, options.reviewer, options.reviewedAt, options.decision, options.modality, options.x, options.y, options.note, options.output].every(value => typeof value === 'string' && value.length > 0)) throw new TypeError('Specify all required review fields and --output')
+      const reviewsPath = optionalStringOption(options.reviews, 'Supply a single --reviews path')
       const run = parsePowerLineRecording(await readMissionFile(path))
       let retained: unknown = []
-      if (options.reviews) {
-        try { retained = JSON.parse(await readMissionFile(options.reviews)) }
+      if (reviewsPath) {
+        try { retained = JSON.parse(await readMissionFile(reviewsPath)) }
         catch { throw new TypeError('Invalid retained power-line reviews JSON or file') }
         if (!Array.isArray(retained) || retained.length >= 64) throw new RangeError('Retained reviews must be an array of at most 63 records')
       }
-      const review = await createPowerLineReview(run, { id: options.id!, captureId: options.capture!, conductorId: options.conductor!, reviewerId: options.reviewer!, reviewedAt: options.reviewedAt!, decision: options.decision as PowerLineReviewInput['decision'], modality: options.modality as PowerLineReviewInput['modality'], pixel: [parseIntOption(options.x, { name: 'x', min: 0 }), parseIntOption(options.y, { name: 'y', min: 0 })], note: options.note! })
+      const review = await createPowerLineReview(run, { id: options.id!, captureId: options.capture!, conductorId: options.conductor!, reviewerId: options.reviewer!, reviewedAt: options.reviewedAt!, decision: options.decision as PowerLineReviewInput['decision'], modality: options.modality as PowerLineReviewInput['modality'], pixel: [parseIntOption(options.x, { name: 'x', min: 0, max: 16384 }), parseIntOption(options.y, { name: 'y', min: 0, max: 16384 })], note: options.note! })
       const dataset = await writePowerLineDataset(options.output!, run, [...retained as PowerLineReview[], review])
       await printAsync(JSON.stringify({ review, retainedReviews: (retained as PowerLineReview[]).length, dataset }, null, 2))
     }

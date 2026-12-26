@@ -1,5 +1,6 @@
+import { processSingleton } from '@stacksjs/actions/runtime'
 import { authorizeCamera } from '../camera/http'
-import { publicX500Readiness, runX500Doctor } from './doctor'
+import { publicX500Readiness, runX500Doctor, runX500DoctorAsync } from './doctor'
 
 const headers = {
   'Cache-Control': 'private, no-store',
@@ -9,36 +10,41 @@ const headers = {
 }
 
 const cacheTtlMs = 5000
-let cachedAtMs = -Infinity
-let cachedPayload: ReturnType<typeof publicX500Readiness> | null = null
-let inFlight: Promise<ReturnType<typeof publicX500Readiness>> | null = null
+type ReadinessPayload = ReturnType<typeof publicX500Readiness>
+interface ReadinessState {
+  cachedAtMs: number
+  cachedPayload: ReadinessPayload | null
+  inFlight: Promise<ReadinessPayload> | null
+}
 
-function isLoopbackRequest(request?: { url?: string, headers?: Headers }): boolean {
-  if (!request?.url) return true
-  try {
-    const host = new URL(request.url).hostname.toLowerCase()
-    const forwarded = request.headers?.get('x-forwarded-for')
-    if (forwarded) return false
-    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]' || host.endsWith('.localhost')
-  }
-  catch {
-    return false
+function readinessState(): ReadinessState {
+  return processSingleton('@stacksjs/drone:x500-readiness-state', () => ({
+    cachedAtMs: -Infinity,
+    cachedPayload: null,
+    inFlight: null,
+  }))
+}
+
+function rejectQuery(url?: string): Response | undefined {
+  if (typeof url === 'string' && (url.split('#')[0] ?? '').includes('?')) {
+    return Response.json({ error: 'Unexpected query parameters' }, { status: 422, headers })
   }
 }
 
 /**
- * Read-only local readiness report for the /setup workspace.
+ * Read-only local readiness report for in-process callers and tests.
  * Uses a monotonic TTL cache to avoid repeated probe runs and scrubs all
  * secrets, serial numbers, hostnames, token lengths, and filesystem paths.
  */
 export function x500ReadinessResponse(options: { fresh?: boolean } = {}): Response {
   try {
+    const state = readinessState()
     const now = performance.now()
-    if (options.fresh || !cachedPayload || now - cachedAtMs > cacheTtlMs) {
-      cachedPayload = publicX500Readiness(runX500Doctor())
-      cachedAtMs = now
+    if (options.fresh || !state.cachedPayload || now - state.cachedAtMs > cacheTtlMs) {
+      state.cachedPayload = publicX500Readiness(runX500Doctor())
+      state.cachedAtMs = now
     }
-    return Response.json(cachedPayload, { headers })
+    return Response.json(state.cachedPayload, { headers })
   }
   catch {
     return Response.json({ error: 'Readiness check unavailable' }, { status: 503, headers })
@@ -46,31 +52,31 @@ export function x500ReadinessResponse(options: { fresh?: boolean } = {}): Respon
 }
 
 /**
- * Single-flight async readiness handler for HTTP routes: requires loopback host or
- * bearer operator authorization, and coalesces concurrent refreshes.
+ * Single-flight async readiness handler for HTTP routes: unconditionally requires
+ * stateless bearer operator authorization (matching /api/camera/state), rejects
+ * unexpected query strings, and coalesces concurrent non-blocking probe refreshes.
  */
 export async function x500ReadinessAsyncResponse(
   request?: { url?: string, headers: Headers },
   options: { fresh?: boolean } = {},
 ): Promise<Response> {
-  if (request && !isLoopbackRequest(request)) {
-    const denied = authorizeCamera(request)
-    if (denied) return denied
-  }
+  const denied = authorizeCamera(request ?? { headers: new Headers() }) ?? rejectQuery(request?.url)
+  if (denied) return denied
   try {
+    const state = readinessState()
     const now = performance.now()
-    if (!options.fresh && cachedPayload && now - cachedAtMs <= cacheTtlMs) {
-      return Response.json(cachedPayload, { headers })
+    if (!options.fresh && state.cachedPayload && now - state.cachedAtMs <= cacheTtlMs) {
+      return Response.json(state.cachedPayload, { headers })
     }
-    if (!inFlight) {
-      inFlight = Promise.resolve().then(() => {
-        const next = publicX500Readiness(runX500Doctor())
-        cachedPayload = next
-        cachedAtMs = performance.now()
+    if (!state.inFlight) {
+      state.inFlight = runX500DoctorAsync().then((report) => {
+        const next = publicX500Readiness(report)
+        state.cachedPayload = next
+        state.cachedAtMs = performance.now()
         return next
-      }).finally(() => { inFlight = null })
+      }).finally(() => { state.inFlight = null })
     }
-    const payload = await inFlight
+    const payload = await state.inFlight
     return Response.json(payload, { headers })
   }
   catch {

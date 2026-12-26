@@ -2,6 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseIntOption } from '@stacksjs/cli/parse'
 import { runRuntimeBench, runtimeBenchFaults, type RuntimeBenchFault } from '../../resources/functions/drone/runtime/bench'
+import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'runtime:bench',
@@ -13,8 +14,10 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      if (!runtimeBenchFaults.includes(options.fault as RuntimeBenchFault)) throw new Error('Unsupported runtime bench fault')
-      await printAsync(JSON.stringify(await runRuntimeBench({ project: options.project, ticks: parseIntOption(options.ticks, { name: 'ticks', min: 1, max: 100000 }), fault: options.fault as RuntimeBenchFault }), null, 2))
+      const fault = requireStringOption(options.fault, 'Unsupported runtime bench fault')
+      const project = optionalStringOption(options.project, 'Supply a single --project directory path')
+      if (!runtimeBenchFaults.includes(fault as RuntimeBenchFault)) throw new Error('Unsupported runtime bench fault')
+      await printAsync(JSON.stringify(await runRuntimeBench({ project, ticks: parseIntOption(options.ticks, { name: 'ticks', min: 1, max: 100000 }), fault: fault as RuntimeBenchFault }), null, 2))
     }
     catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },

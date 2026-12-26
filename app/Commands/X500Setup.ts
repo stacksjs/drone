@@ -5,6 +5,7 @@ import { bootstrapDroneEnv } from '../../resources/functions/drone/x500/env'
 import { formatPiSystemdUnit, formatX500UdevRules } from '../../resources/functions/drone/x500/px4-profile'
 import type { X500RegionId } from '../../resources/functions/drone/x500/regions'
 import { formatX500RegionGuide } from '../../resources/functions/drone/x500/regions'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'x500:setup',
@@ -19,8 +20,9 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      if (options.region) {
-        const normalized = options.region === 'eu' || options.region === 'de' ? 'eu-de' : options.region
+      const regionOption = optionalStringOption(options.region, 'Select --region us or eu-de (eu/de aliases accepted)')
+      if (regionOption) {
+        const normalized = regionOption === 'eu' || regionOption === 'de' ? 'eu-de' : regionOption
         if (normalized !== 'us' && normalized !== 'eu-de') {
           throw new TypeError('Select --region us or eu-de (eu/de aliases accepted)')
         }

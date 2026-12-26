@@ -78,13 +78,50 @@ describe('app/Actions contract and safety boundaries', () => {
     }
   })
 
-  test('X500Readiness returns read-only JSON without leaking errors', async () => {
+  test('X500Readiness enforces bearer auth, rejects query params, and returns sanitized JSON with security headers', async () => {
     const { default: X500Readiness } = await import('../../app/Actions/X500Readiness')
-    const response = await invokeAction<Response>(X500Readiness)
-    expect([200, 503]).toContain(response.status)
-    expect(response.headers.get('Content-Type')).toContain('application/json')
-    const payload = await response.json() as Record<string, unknown>
-    expect(typeof payload).toBe('object')
-    expect(payload).not.toBeNull()
+    const previous = process.env.DRONE_CAMERA_TOKEN
+    try {
+      delete process.env.DRONE_CAMERA_TOKEN
+      const unconfigured = await invokeAction<Response>(X500Readiness, new Request('http://localhost/api/x500/readiness'))
+      expect(unconfigured.status).toBe(503)
+      expect(unconfigured.headers.get('Vary')).toContain('Authorization')
+
+      const token = 'action-contract-readiness-secret-token-value-1234567890'
+      process.env.DRONE_CAMERA_TOKEN = token
+
+      // Missing request and unauthenticated loopback / proxied / remote requests must fail closed with 401.
+      expect((await invokeAction<Response>(X500Readiness)).status).toBe(401)
+      expect((await invokeAction<Response>(X500Readiness, new Request('http://localhost/api/x500/readiness'))).status).toBe(401)
+      expect((await invokeAction<Response>(X500Readiness, new Request('http://127.0.0.1/api/x500/readiness', { headers: { 'X-Forwarded-For': '203.0.113.10' } }))).status).toBe(401)
+      expect((await invokeAction<Response>(X500Readiness, new Request('http://192.168.1.50/api/x500/readiness'))).status).toBe(401)
+
+      // Unexpected query parameters must be rejected with 422.
+      const withQuery = await invokeAction<Response>(X500Readiness, new Request('http://localhost/api/x500/readiness?fresh=1', {
+        headers: { Authorization: `Bearer ${token}` },
+      }))
+      expect(withQuery.status).toBe(422)
+
+      // Authorized request returns 200 with strict security headers and expected schema.
+      const response = await invokeAction<Response>(X500Readiness, new Request('http://localhost/api/x500/readiness', {
+        headers: { Authorization: `Bearer ${token}` },
+      }))
+      expect(response.status).toBe(200)
+      expect(response.headers.get('Content-Type')).toContain('application/json')
+      expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(response.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin')
+      expect(response.headers.get('Vary')).toContain('Authorization')
+      expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+      const payload = await response.json() as Record<string, unknown>
+      expect(payload).toMatchObject({
+        kind: 'x500-readiness-v1',
+        physicalFlightEnabled: false,
+      })
+      expect(['ready', 'review', 'action-required']).toContain(String(payload.overall))
+    }
+    finally {
+      if (previous === undefined) delete process.env.DRONE_CAMERA_TOKEN
+      else process.env.DRONE_CAMERA_TOKEN = previous
+    }
   })
 })

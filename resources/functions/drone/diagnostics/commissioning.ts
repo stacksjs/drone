@@ -3,7 +3,7 @@ import { parseStrictJson } from '../shared/browser-files'
 import { diagnosticHash, diagnosticInteger, diagnosticKeys, diagnosticObject, validateDiagnosticProvenance } from './journal'
 import { diagnoseDiagnostics } from './replay'
 
-export const commissioningLimits = Object.freeze({ fileBytes: 262144, evidenceBytes: 256 * 1024 * 1024, evidenceFiles: 16, results: 64, readings: 100, minimumReadings: 3, validDays: 90 })
+export const commissioningLimits = Object.freeze({ fileBytes: 262144, evidenceBytes: 256 * 1024 * 1024, totalEvidenceBytes: 512 * 1024 * 1024, distinctEvidenceFiles: 64, evidenceFiles: 16, results: 64, readings: 100, minimumReadings: 3, validDays: 90 })
 
 /** Every check must be measured on the aircraft itself. A name ends in its unit: mV, us, ms, mdeg or mm. */
 export const commissioningChecks = Object.freeze({
@@ -143,8 +143,12 @@ function reviewRecording(plan: CommissioningPlan, journal: DiagnosticJournal | n
   if (journal.header.evidence !== 'board-capture') return { id, state: 'blocked', detail: `${journal.header.evidence} is not a board recording` }
   const changed = (['firmwareSha256', 'configurationSha256', 'modelSha256', 'calibrationSha256', 'runtimeProtocol'] as const).filter(key => journal.header.provenance[key] !== plan.provenance[key])
   if (changed.length) return { id, state: 'fail', detail: `differs from the plan: ${changed.join(', ')}` }
-  const failed = diagnoseDiagnostics(journal).checks.filter(check => check.state === 'fail').map(check => check.id)
-  return failed.length ? { id, state: 'fail', detail: failed.join(', ') } : { id, state: 'pass', detail: 'matches the plan' }
+  const diagnosis = diagnoseDiagnostics(journal)
+  const failed = diagnosis.checks.filter(check => check.state === 'fail').map(check => check.id)
+  if (failed.length) return { id, state: 'fail', detail: failed.join(', ') }
+  const runtimeExit = diagnosis.checks.find(check => check.id === 'runtime-exit')
+  if (runtimeExit && runtimeExit.state !== 'pass') return { id, state: 'blocked', detail: `runtime-exit: ${runtimeExit.detail}` }
+  return { id, state: 'pass', detail: 'matches the plan' }
 }
 
 /**

@@ -144,10 +144,11 @@ test('the file exchange waits for a complete statement and cleans up its request
   const exchange = directoryTimeExchange(box, { onRequest(paths) { statement = paths.statement; setTimeout(() => signRuntimeTimeFile({ request: paths.request, key, uncertaintyMs: 5, output: paths.statement }), 250) } })
   const time = await acquireRuntimeTime({ ...options, ...exchange })
   expect(Math.abs(time.read().getTime() - Date.now())).toBeLessThan(5000)
-  expect(await readdir(box)).toEqual([statement.slice(box.length + 1)])
+  expect(await readdir(box)).toEqual([])
+  await writeFile(statement, '{}', { mode: 0o600 })
   expect(() => signRuntimeTimeFile({ request: key, key, uncertaintyMs: 5, output: statement })).toThrow('already exists')
   await expect(acquireRuntimeTime({ ...options, ...directoryTimeExchange(box, { timeoutMs: 150 }) })).rejects.toThrow('arrived in time')
-  expect(await readdir(box)).toHaveLength(1)
+  expect(await readdir(box)).toEqual([statement.slice(box.length + 1)])
 })
 
 test('native commands create a key, sign a waiting request and repair a clock floor', async () => {

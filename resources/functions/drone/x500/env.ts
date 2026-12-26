@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto'
-import { chmodSync, closeSync, constants, fsyncSync, lstatSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, readSync, renameSync, unlinkSync, writeSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
 const validCameraTokenPattern = /^[\x21-\x7E]{32,}$/
+const maxEnvFileBytes = 65536
 
 export interface DroneEnvInspection {
   readonly envPath: string
@@ -114,16 +115,56 @@ function pathExistsOrSymlink(filePath: string): boolean {
   }
 }
 
-function assertNotSymlink(filePath: string) {
+function readBoundedEnvFile(filePath: string): { content: string, mode: number } {
   if (lstatSync(filePath).isSymbolicLink()) throw new Error('Refusing symlink .env file')
+  const fd = openSync(filePath, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const stat = fstatSync(fd)
+    if (!stat.isFile()) throw new Error('Refusing non-regular .env file')
+    if (stat.size > maxEnvFileBytes) throw new RangeError('.env file exceeds 64 KiB limit')
+    const chunks: Buffer[] = []
+    const scratch = Buffer.allocUnsafe(8192)
+    let total = 0
+    for (;;) {
+      const read = readSync(fd, scratch, 0, scratch.length, null)
+      if (read === 0) break
+      total += read
+      if (total > maxEnvFileBytes) throw new RangeError('.env file exceeds 64 KiB limit')
+      chunks.push(Buffer.from(scratch.subarray(0, read)))
+    }
+    return { content: Buffer.concat(chunks, total).toString('utf8'), mode: stat.mode & 0o777 }
+  }
+  finally {
+    closeSync(fd)
+  }
+}
+
+function tightenEnvPermissions(filePath: string): boolean {
+  if (process.platform === 'win32') return false
+  const fd = openSync(filePath, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const stat = fstatSync(fd)
+    if (!stat.isFile()) throw new Error('Refusing non-regular .env file')
+    if ((stat.mode & 0o077) === 0) return false
+    fchmodSync(fd, 0o600)
+    return true
+  }
+  finally {
+    closeSync(fd)
+  }
 }
 
 function writeEnvAtomically(envPath: string, content: string) {
   const tmpPath = `${envPath}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`
   const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0)
+  const payload = Buffer.from(content, 'utf8')
   const fd = openSync(tmpPath, flags, 0o600)
   try {
-    writeSync(fd, content, undefined, 'utf8')
+    for (let offset = 0; offset < payload.length;) {
+      const written = writeSync(fd, payload, offset, payload.length - offset)
+      if (written <= 0) throw new Error('Short write while updating .env')
+      offset += written
+    }
     fsyncSync(fd)
   }
   catch (error) {
@@ -164,15 +205,13 @@ export function inspectDroneEnv(rootDir = process.cwd()): DroneEnvInspection {
       modeOctal: null,
     }
   }
-  assertNotSymlink(envPath)
-  const content = readFileSync(envPath, 'utf8')
+  const { content, mode } = readBoundedEnvFile(envPath)
   const entries = parseEnvEntries(content)
   const appKey = entries.get('APP_KEY') ?? ''
   const cameraToken = entries.get('DRONE_CAMERA_TOKEN') ?? ''
   let permissionsOk: boolean | null = null
   let modeOctal: string | null = null
   if (process.platform !== 'win32') {
-    const mode = statSync(envPath).mode & 0o777
     modeOctal = mode.toString(8).padStart(4, '0')
     permissionsOk = (mode & 0o077) === 0
   }
@@ -195,13 +234,12 @@ export function bootstrapDroneEnv(options: { rootDir?: string, rotateCameraToken
   const envPath = join(root, '.env')
   const examplePath = join(root, '.env.example')
   const existed = pathExistsOrSymlink(envPath)
-  if (existed) assertNotSymlink(envPath)
+  const existing = existed ? readBoundedEnvFile(envPath) : null
   const exampleExists = !existed && pathExistsOrSymlink(examplePath)
-  if (exampleExists) assertNotSymlink(examplePath)
-  const priorMode = existed && process.platform !== 'win32' ? statSync(envPath).mode & 0o777 : 0o600
-  let content = existed
-    ? readFileSync(envPath, 'utf8')
-    : exampleExists ? readFileSync(examplePath, 'utf8') : defaultEnvTemplate
+  const priorMode = existing && process.platform !== 'win32' ? existing.mode : 0o600
+  let content = existing
+    ? existing.content
+    : exampleExists ? readBoundedEnvFile(examplePath).content : defaultEnvTemplate
 
   const entries = parseEnvEntries(content)
   let generatedAppKey = false
@@ -229,12 +267,8 @@ export function bootstrapDroneEnv(options: { rootDir?: string, rotateCameraToken
     if (existed && process.platform !== 'win32' && (priorMode & 0o077) !== 0) updatedPermissions = true
   }
 
-  if (process.platform !== 'win32') {
-    const currentMode = statSync(envPath).mode & 0o777
-    if ((currentMode & 0o077) !== 0) {
-      chmodSync(envPath, 0o600)
-      updatedPermissions = true
-    }
+  if (tightenEnvPermissions(envPath)) {
+    updatedPermissions = true
   }
 
   return {

@@ -223,12 +223,18 @@ export async function writePreparedCandidate(selection: VerifiedSelection, outpu
   files.set(`targets/${path}`, image)
   const candidate = candidateDescription(selection)
   mkdirSync(output, { mode: 0o700 })
-  writeExclusive(join(output, 'trust-root.json'), rootBytes)
-  writeExclusive(join(output, 'image.bin'), image)
-  await onProgress?.(Object.freeze({ phase: 'image-written', ordinal: 0 }))
-  await finishRuntimeCandidate(output, info, candidate, files)
-  await onProgress?.(Object.freeze({ phase: 'candidate-completed', ordinal: 0 }))
-  return Object.freeze(candidate)
+  try {
+    writeExclusive(join(output, 'trust-root.json'), rootBytes)
+    writeExclusive(join(output, 'image.bin'), image)
+    await onProgress?.(Object.freeze({ phase: 'image-written', ordinal: 0 }))
+    await finishRuntimeCandidate(output, info, candidate, files)
+    await onProgress?.(Object.freeze({ phase: 'candidate-completed', ordinal: 0 }))
+    return Object.freeze(candidate)
+  }
+  catch (error) {
+    try { rmSync(output, { recursive: true, force: true }) } catch {}
+    throw error
+  }
 }
 
 /** Authenticate an image under current protected metadata. Never installs, selects or confirms firmware. */

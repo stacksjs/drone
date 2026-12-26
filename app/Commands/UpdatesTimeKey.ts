@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync } from '@stacksjs/cli/output'
-import { storeCommandFailure } from '../../resources/functions/drone/updates/command'
+import { timeAuthorityCommandFailure } from '../../resources/functions/drone/updates/command'
 import { createTimeAuthority } from '../../resources/functions/drone/updates/time'
 
 export default defineCommand({
@@ -12,6 +12,6 @@ export default defineCommand({
       if (typeof options.output !== 'string') throw new Error('Explicit key output required')
       await printAsync(JSON.stringify(createTimeAuthority(options.output)))
     }
-    catch { await storeCommandFailure() }
+    catch { await timeAuthorityCommandFailure() }
   },
 })

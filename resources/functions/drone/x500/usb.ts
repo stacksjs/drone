@@ -266,7 +266,7 @@ function checkDialoutMember(): boolean | null {
   }
 }
 
-function createLinuxAdapters(): UsbScanAdapters {
+export function createLinuxUsbAdapters(overrides: Partial<UsbScanAdapters> = {}): UsbScanAdapters {
   return {
     platform: process.platform,
     listTtys() {
@@ -289,7 +289,12 @@ function createLinuxAdapters(): UsbScanAdapters {
     },
     isModemManagerActive: checkModemManager,
     isDialoutMember: checkDialoutMember,
+    ...overrides,
   }
+}
+
+function createLinuxAdapters(): UsbScanAdapters {
+  return createLinuxUsbAdapters()
 }
 
 function findUsbAttributes(ttyName: string, adapters: UsbScanAdapters) {
