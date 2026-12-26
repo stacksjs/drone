@@ -2,14 +2,14 @@
 import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, mapReplay, perimeterReplay, pestVisits, seasons, shortWalk, spreadingLoss, startDemo } from '../functions/drone/agriculture/demo'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
 import type { FarmDemoPanel } from '../functions/drone/agriculture/demo-panel-bus'
-import { closeFarmDemoPanel, getFarmDemoBus, openFarmDemoPanel, setFarmDemoCostScene, subscribeFarmDemoBus, triggerFarmDemoReset } from '../functions/drone/agriculture/demo-panel-bus'
-import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
+import { closeFarmDemoPanel, getFarmDemoBus, openFarmDemoPanel, resetFarmDemoBus, setFarmDemoCostScene, subscribeFarmDemoBus, triggerFarmDemoReset } from '../functions/drone/agriculture/demo-panel-bus'
+import { partnerReview } from '../functions/drone/agriculture/demo-review'
 import seed from '../functions/drone/agriculture/demo-seed.json'
+import { prefersReducedMotion } from '../functions/drone/shared/browser-files'
 
 const bus = state(getFarmDemoBus())
 const unsubscribe = subscribeFarmDemoBus(next => bus.set(next))
 const panel = derived(() => bus().panel)
-const discussing = derived(() => panel() === 'debrief')
 const maizeOpen = derived(() => panel() === 'maize')
 const checking = derived(() => panel() === 'alignment')
 const inTour = derived(() => panel() === 'tour')
@@ -21,7 +21,6 @@ const alignmentBtn = useRef<HTMLButtonElement>('alignmentBtn')
 const maizeBtn = useRef<HTMLButtonElement>('maizeBtn')
 const waterBtn = useRef<HTMLButtonElement>('waterBtn')
 const debriefBtn = useRef<HTMLButtonElement>('debriefBtn')
-const debriefBackBtn = useRef<HTMLButtonElement>('debriefBackBtn')
 
 /** Each view replaces the one below the header, so a reader who had scrolled down starts it from the top. */
 function toStart() {
@@ -29,10 +28,7 @@ function toStart() {
 }
 
 const player = state(startDemo())
-const pendingChoice = state(-1)
-const answers = state<number[]>([])
-const confirmingResetDiscussion = state(false)
-const promptItem = derived(() => prompts[answers().length])
+const answers = derived(() => bus().debriefAnswers)
 const report = derived(() => partnerReview(answers()))
 const topicIndex = state(-1)
 const topic = derived(() => report()?.revisit[topicIndex()])
@@ -72,28 +68,6 @@ function openDiscussion() {
   else player.set({ ...player(), playing: false })
   topicIndex.set(-1)
   openFarmDemoPanel('debrief')
-  void nextTick(() => debriefBackBtn.current?.focus({ preventScroll: true }))
-}
-function closeDiscussion() {
-  confirmingResetDiscussion.set(false)
-  closeFarmDemoPanel()
-  toStart()
-}
-function resetDiscussion() {
-  answers.set([])
-  pendingChoice.set(-1)
-  confirmingResetDiscussion.set(false)
-  toStart()
-}
-function requestResetDiscussion() {
-  if (!answers().length) { resetDiscussion(); return }
-  confirmingResetDiscussion.set(true)
-}
-function recordAnswer() {
-  const choice = pendingChoice()
-  if (choice < 0) return
-  pendingChoice.set(-1)
-  if (promptItem()) answers.set([...answers(), choice])
 }
 function openSubView(target: Exclude<FarmDemoPanel, 'tour' | 'debrief'>) {
   player.set({ ...player(), playing: false })
@@ -218,10 +192,18 @@ function toggle() {
 }
 const tourTimer = useInterval(() => {
   if (player().playing && inTour()) player.set(advanceDemo(player(), speed(), loop()))
-}, 100, { whileVisible: true, immediate: false })
+}, prefersReducedMotion() ? 400 : 100, { whileVisible: true, immediate: false })
 
 effect(() => {
   setFarmDemoCostScene(costScene())
+})
+let lastRevisitNonce = bus().revisitRequest?.nonce ?? 0
+effect(() => {
+  const req = bus().revisitRequest
+  if (req && req.nonce !== lastRevisitNonce) {
+    lastRevisitNonce = req.nonce
+    revisitTopic(req.index)
+  }
 })
 let lastPause = bus().pauseCounter
 effect(() => {
@@ -256,7 +238,7 @@ effect(() => {
   else tourTimer.pause()
 })
 
-onDestroy(() => { tourTimer.pause(); unsubscribe() })
+onDestroy(() => { tourTimer.pause(); unsubscribe(); resetFarmDemoBus() })
 </script>
 
 <template>
@@ -266,7 +248,7 @@ onDestroy(() => { tourTimer.pause(); unsubscribe() })
   </header>
   <div :hidden="!inTour()">
     <nav aria-label="Choose a scenario" class="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 my-5">
-      <button :for="item in chapters" :key="item.index" type="button" :aria-pressed="player().index === item.index" @click="selectScene(item.index)" class="px-2 py-3 min-h-11 font-medium text-sm aria-pressed:text-white hover:text-emerald-950 bg-white aria-pressed:bg-emerald-900 hover:bg-stone-200 rounded-lg">{{ item.tab }}</button>
+      <button :for="item in chapters" :key="item.index" type="button" :aria-pressed="player().index === item.index" @click="selectScene(item.index)" :class="player().index === item.index ? 'px-2 py-3 min-h-11 font-medium text-sm text-white bg-emerald-900 rounded-lg' : 'px-2 py-3 min-h-11 font-medium text-sm text-emerald-950 bg-white hover:bg-stone-200 rounded-lg'">{{ item.tab }}</button>
     </nav>
     <aside :if="topic()" class="mb-4 p-4 bg-white rounded-xl" aria-label="Replay discussion">
       <h2 id="revisit-topic" aria-live="polite" class="font-bold text-emerald-900">Revisit {{ topicIndex() + 1 }} of {{ report()?.revisit.length }} · {{ topic()?.scene }}</h2>
@@ -323,15 +305,15 @@ onDestroy(() => { tourTimer.pause(); unsubscribe() })
         </svg>
         <div :if="player().index === 0" class="mb-3">
           <div class="flex flex-wrap gap-2">
-            <button id="map-replay" type="button" @click="toggleMap('photos')" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingMap() ? 'Back to lane plan' : 'Explore simulated photo coverage' }}</button>
-            <button id="edge-replay" type="button" @click="toggleMap('edges')" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingEdges() ? 'Back to lane plan' : 'Check field edges' }}</button>
+            <button id="map-replay" type="button" :aria-pressed="showingMap()" @click="toggleMap('photos')" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingMap() ? 'Back to lane plan' : 'Explore simulated photo coverage' }}</button>
+            <button id="edge-replay" type="button" :aria-pressed="showingEdges()" @click="toggleMap('edges')" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingEdges() ? 'Back to lane plan' : 'Check field edges' }}</button>
             <button :if="showingEdges()" id="edge-step" type="button" @click="selectVisit(!later())" class="px-3 py-3 min-h-11 font-semibold text-sm border border-emerald-700 rounded-lg">{{ later() ? 'Return to 0°' : 'Try 90° sweep' }}</button>
             <button :if="showingMap()" id="map-step" type="button" @click="selectVisit(!later())" class="px-3 py-3 min-h-11 font-semibold text-sm border border-emerald-700 rounded-lg">{{ later() ? 'Show first flight' : 'Add second flight' }}</button>
           </div>
           <p :if="showingMap()" class="mt-2 text-emerald-100 text-sm">Separate 6 × 2 m simulation. The {{ seed.rehearsal.blocked }}° route exceeded the time limit. Two flights at {{ seed.rehearsal.direction }}° fit.</p>
         </div>
         <div :if="harvestScene()" class="mb-3">
-          <button id="harvest-check" type="button" @click="selectVisit(!later())" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 bg-white rounded-lg">{{ later() ? 'Back to first review' : 'Reveal independent samples' }}</button>
+          <button id="harvest-check" type="button" :aria-pressed="later()" @click="selectVisit(!later())" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 bg-white rounded-lg">{{ later() ? 'Back to first review' : 'Reveal independent samples' }}</button>
           <p :if="later()" class="mt-2 text-emerald-100 text-sm">Six fictional whole-plant readings, each with ±0.5 percentage points of uncertainty. Only plots with a clear initial decision and a conclusive check can be compared.</p>
         </div>
         <div :if="irrigationScene()" class="mb-3">
@@ -350,7 +332,7 @@ onDestroy(() => { tourTimer.pause(); unsubscribe() })
         <div :if="pestScene()" class="flex flex-wrap gap-2 mb-3 font-semibold text-sm" role="group" aria-label="Soybean survey visits">
           <button :if="!onWalk()" id="pest-first" type="button" :aria-pressed="!later()" @click="selectVisit(false)" class="px-3 py-3 min-h-11 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 4' : 'First follow-up' }}</button>
           <button :if="!onWalk()" id="pest-next" type="button" :aria-pressed="later()" @click="selectVisit(true)" class="px-3 py-3 min-h-11 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 5' : '3 days later' }}</button>
-          <button :if="!onWalk()" id="pest-example" type="button" @click="changePestExample('spread')" class="px-3 py-3 min-h-11 text-emerald-950 bg-white rounded-lg">{{ spreading() ? 'Back to two patches' : 'Try spreading loss' }}</button>
+          <button :if="!onWalk()" id="pest-example" type="button" :aria-pressed="spreading()" @click="changePestExample('spread')" class="px-3 py-3 min-h-11 text-emerald-950 bg-white rounded-lg">{{ spreading() ? 'Back to two patches' : 'Try spreading loss' }}</button>
           <div :if="onWalk()" class="flex flex-wrap gap-2">
             <button :for="frame in shortWalk" :key="frame.index" type="button" data-walk-step :aria-pressed="frame.index === walkStep()" @click="selectWalkStep(frame.index)" class="px-3 py-3 min-h-11 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ frame.step }}</button>
           </div>
@@ -358,7 +340,6 @@ onDestroy(() => { tourTimer.pause(); unsubscribe() })
         </div>
         <figcaption class="text-emerald-100 text-sm">{{ chapter().legend }}</figcaption>
         <p :if="costScene() && comparison()" id="savings" aria-live="polite" class="mt-4 text-lime-200">{{ comparison()?.savings }}</p>
-        <FarmDemoCapacity />
       </figure>
       <article class="flex flex-col gap-5 p-6 sm:p-8">
         <h2 class="font-semibold text-3xl tracking-tight">{{ chapter().title }}</h2>
@@ -404,40 +385,11 @@ onDestroy(() => { tourTimer.pause(); unsubscribe() })
         <div class="mt-auto pt-4 border-stone-200 border-t"><h3 class="mb-2 font-bold text-emerald-700 text-xs tracking-widest uppercase">Next farm check</h3><p id="farm-check">{{ chapter().action }}</p></div>
       </article>
     </section>
+    <FarmDemoCapacity />
     <button ref="debriefBtn" type="button" id="debrief" @click="openDiscussion()" class="inline-block mt-5 px-4 py-3 min-h-11 font-semibold text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Partner debrief · {{ answers().length }} of 8 answered</button>
     <p class="mt-4 text-emerald-800 text-sm">Select any scene to pause and explore. Each example uses separate training data. The moving line shows presentation time.</p>
   </div>
-  <section :if="discussing()" aria-label="Partner debrief" class="mx-auto max-w-2xl">
-    <button ref="debriefBackBtn" type="button" id="back-discussion" @click="closeDiscussion()" class="inline-flex items-center py-3 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to tour</button>
-    <div :if="promptItem()" class="p-5 bg-white rounded-xl">
-      <p id="topic" class="font-semibold text-emerald-800 text-sm">{{ promptItem()?.scene }} · {{ answers().length + 1 }} of 8</p>
-      <h2 aria-live="polite" class="mb-5 mt-2 font-bold text-2xl">{{ promptItem()?.ask }}</h2>
-      <div class="grid gap-3">
-        <button id="option-a" type="button" :aria-pressed="pendingChoice() === 0" @click="pendingChoice.set(0)" class="p-4 min-h-11 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.a }}</button>
-        <button id="option-b" type="button" :aria-pressed="pendingChoice() === 1" @click="pendingChoice.set(1)" class="p-4 min-h-11 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.b }}</button>
-        <button id="unsure" type="button" :aria-pressed="pendingChoice() === 2" @click="pendingChoice.set(2)" class="p-4 min-h-11 text-left aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">Unsure</button>
-        <button id="next-answer" type="button" :disabled="pendingChoice() < 0" @click="recordAnswer()" class="justify-self-end px-5 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg disabled:opacity-50">{{ answers().length === 7 ? 'Review answers' : 'Next question' }}</button>
-      </div>
-    </div>
-    <div :if="report()">
-      <h2 id="topics-left" aria-live="polite" class="font-bold text-2xl">{{ report()?.summary }}</h2>
-      <p class="my-3">Partner discussion only. These answers cannot validate field performance.</p>
-      <button :if="report()?.revisit.length" type="button" id="revisit" @click="revisitTopic(0)" class="inline-block mb-2 mr-2 px-4 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Replay topics to revisit</button>
-      <a id="save-discussion" :href="report()?.download" download="partner-debrief.json" class="inline-flex items-center px-4 py-3 min-h-11 text-white bg-emerald-900 rounded-lg">Save answers and explanations</a>
-      <article :for="row in report()?.rows ?? []" :key="row.scene" class="mt-4 p-5 bg-white rounded-xl">
-        <h3 class="font-bold text-lg">{{ row.scene }} · {{ row.result }}</h3>
-        <p class="mt-2">{{ row.question }}</p>
-        <p class="mt-1 text-emerald-800">You chose “{{ row.answer }}”</p>
-        <p class="mt-3 font-medium">{{ row.explanation }}</p>
-      </article>
-    </div>
-    <p class="mt-4 text-sm">Confirm each choice to continue. Review answers after all eight. Answers stay in this tab until reset or reload. Save only with permission.</p>
-    <button :if="!confirmingResetDiscussion()" type="button" id="reset-discussion" :disabled="!answers().length" @click="requestResetDiscussion()" class="inline-flex items-center py-3 min-h-11 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2 disabled:opacity-50">Clear answers and start over</button>
-    <div :if="confirmingResetDiscussion()" class="flex flex-wrap gap-3 items-center py-4">
-      <button type="button" id="confirm-reset-discussion" @click="resetDiscussion()" class="px-4 py-2.5 min-h-11 font-semibold text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Confirm clear answers</button>
-      <button type="button" @click="confirmingResetDiscussion.set(false)" class="py-2.5 min-h-11 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Cancel</button>
-    </div>
-  </section>
+  <FarmDemoDebrief />
   <FarmDemoMaize />
   <FarmDemoAlignment />
   <FarmDemoFlights />

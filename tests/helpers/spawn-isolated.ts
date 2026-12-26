@@ -72,6 +72,22 @@ export function waitForClose(child: ChildProcess): Promise<number | null> {
   })
 }
 
+export function waitForExit(child: ChildProcess): Promise<[number | null, NodeJS.Signals | null]> {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve([child.exitCode, child.signalCode])
+  }
+  return new Promise(resolve => {
+    let settled = false
+    const finish = (code: number | null, signal: NodeJS.Signals | null) => {
+      if (settled) return
+      settled = true
+      resolve([code, signal])
+    }
+    child.once('close', (code, signal) => finish(code, signal))
+    child.once('error', () => finish(child.exitCode, child.signalCode))
+  })
+}
+
 function attachCloseTracker(child: ChildProcess): {
   wait: () => Promise<{ code: number | null, signal: NodeJS.Signals | null, error?: NodeJS.ErrnoException }>
 } {
@@ -98,12 +114,6 @@ function attachCloseTracker(child: ChildProcess): {
   }
 }
 
-/**
- * Runs a Bun test fixture inside a disposable temp directory with `preload=[]`
- * and a detached POSIX process group. Always reaps the entire process group
- * (`process.kill(-pid, 'SIGKILL')`) on timeout, error, or exit so grandchildren
- * and worker threads are never orphaned.
- */
 export interface BoundedProcessOptions {
   cwd?: string
   env?: NodeJS.ProcessEnv
@@ -111,11 +121,6 @@ export interface BoundedProcessOptions {
   timeoutMs?: number
 }
 
-/**
- * Runs any command or native binary inside a detached POSIX process group,
- * draining stdout and stderr concurrently to avoid pipe deadlocks and always
- * reaping the entire process group on timeout, error, or exit.
- */
 export function collectBytes(stream: NodeJS.ReadableStream | null): Promise<Uint8Array> {
   if (!stream) return Promise.resolve(new Uint8Array(0))
   return new Promise((resolve, reject) => {
@@ -146,6 +151,11 @@ export interface BoundedBinaryResult {
   error?: NodeJS.ErrnoException
 }
 
+/**
+ * Runs any command or native binary inside a detached POSIX process group,
+ * draining stdout and stderr concurrently to avoid pipe deadlocks and always
+ * reaping the entire process group on timeout, error, or exit.
+ */
 export async function runBoundedBinary(
   command: string,
   args: readonly string[] = [],
@@ -238,10 +248,6 @@ export async function runBoundedProcess(
   }
 }
 
-/**
- * Bounded `spawnSync` for unit/integration tests that always enforces a finite
- * timeout and `SIGKILL` escalation so stuck test helpers cannot wedge CI.
- */
 export async function runClosedStdoutProcess(
   command: string,
   args: readonly string[] = [],
@@ -279,6 +285,10 @@ export async function runClosedStdoutProcess(
   }
 }
 
+/**
+ * Bounded `spawnSync` for unit/integration tests that always enforces a finite
+ * timeout and `SIGKILL` escalation so stuck test helpers cannot wedge CI.
+ */
 export function runTestSpawnSync(command: string, args: readonly string[], options: SpawnSyncOptionsWithStringEncoding): SpawnSyncReturns<string>
 export function runTestSpawnSync(command: string, args?: readonly string[], options?: SpawnSyncOptionsWithBufferEncoding): SpawnSyncReturns<Buffer>
 export function runTestSpawnSync(command: string, args?: readonly string[], options?: SpawnSyncOptions): SpawnSyncReturns<string | Buffer>
@@ -294,6 +304,12 @@ export function runTestSpawnSync(
   })
 }
 
+/**
+ * Runs a Bun test fixture inside a disposable temp directory with `preload=[]`
+ * and a detached POSIX process group. Always reaps the entire process group
+ * (`process.kill(-pid, 'SIGKILL')`) on timeout, error, or exit so grandchildren
+ * and worker threads are never orphaned.
+ */
 export async function runIsolatedBun(options: IsolatedBunOptions): Promise<IsolatedBunResult> {
   const root = await mkdtemp(join(tmpdir(), options.prefix))
   let child: ChildProcess | undefined
@@ -314,6 +330,7 @@ export async function runIsolatedBun(options: IsolatedBunOptions): Promise<Isola
       ...(options.inheritEnv ? process.env : {}),
       APP_ENV: 'test',
       APP_DEBUG: 'false',
+      DEBUG: 'false',
       NODE_ENV: 'test',
       ...dbEnv,
       ...(options.env ?? {}),

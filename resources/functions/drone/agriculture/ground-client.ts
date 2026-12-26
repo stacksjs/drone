@@ -1,5 +1,5 @@
 import type { FenceGap } from './fence-gaps'
-import { readBoundedUtf8File, utf8ByteLengthWithin } from '../shared/browser-files'
+import { createObjectUrl, readBoundedUtf8File, releaseObjectUrl, utf8ByteLengthWithin } from '../shared/browser-files'
 import { gapHeader, gapText, measuredGaps, walkChecks } from './fence-gaps'
 import { utmPoint } from '../mapping/utm'
 import type { CountUnit } from './scouting-input'
@@ -192,7 +192,7 @@ export function serializeGround(walk: { surveySha256: string, detailed: boolean,
 }
 
 export function groundDownload(walk: GroundWalk) {
-  return URL.createObjectURL(new Blob([serializeGround(walk)], { type: 'text/csv' }))
+  return createObjectUrl(new Blob([serializeGround(walk)], { type: 'text/csv' }))
 }
 
-export function releaseGroundDownload(url: string) { URL.revokeObjectURL(url) }
+export function releaseGroundDownload(url: string) { releaseObjectUrl(url) }

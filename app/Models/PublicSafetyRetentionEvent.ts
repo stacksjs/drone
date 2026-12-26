@@ -8,6 +8,7 @@ export default defineModel({
   indexes: [
     { name: 'public_safety_retention_event_sequence_unique', columns: ['scope_id', 'sequence'], unique: true },
     { name: 'public_safety_retention_request_unique', columns: ['scope_id', 'request_id'], unique: true },
+    { name: 'public_safety_retention_events_scope_id_id_idx', columns: ['scope_id', 'id'], unique: false },
   ],
   attributes: {
     scopeId: { required: true, fillable: true, foreignKey: { table: 'public_safety_retention_scopes', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1) } },

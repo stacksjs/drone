@@ -2,6 +2,7 @@
 import { HerdJpegSizeError } from '../functions/drone/agriculture/herd-jpeg'
 import type { HerdMark, HerdPhoto, HerdSheet } from '../functions/drone/agriculture/herd-marks'
 import { herdDownload, markHerdPoint, nearbyHerdMarks, openHerdJpeg, openHerdView, releaseHerdFile } from '../functions/drone/agriculture/herd-client'
+import { dispatchNormalizedImageClick, scrollNormalizedCursorIntoView, stepNormalizedCursorKey } from '../functions/drone/agriculture/photo-pixel'
 
 const sheet = state<HerdSheet | HerdPhoto | null>(null)
 const registered = derived(() => {
@@ -113,22 +114,20 @@ function mark(event: MouseEvent) {
   }
   catch { error.set(moving() ? 'Choose an unmarked pixel inside the photo.' : 'Mark a different pixel inside the image. The limit is 2000 marks.') }
 }
+const herdViewport = useRef<HTMLDivElement>('herdViewport')
 const cursorX = state(0.5)
 const cursorY = state(0.5)
 const cursorActive = state(false)
 function markKey(event: KeyboardEvent) {
-  const step = event.shiftKey ? 0.05 : 0.01
-  if (event.key === 'ArrowLeft') { event.preventDefault(); cursorActive.set(true); cursorX.set(Math.max(0, Number((cursorX() - step).toFixed(4)))); return }
-  if (event.key === 'ArrowRight') { event.preventDefault(); cursorActive.set(true); cursorX.set(Math.min(1, Number((cursorX() + step).toFixed(4)))); return }
-  if (event.key === 'ArrowUp') { event.preventDefault(); cursorActive.set(true); cursorY.set(Math.max(0, Number((cursorY() - step).toFixed(4)))); return }
-  if (event.key === 'ArrowDown') { event.preventDefault(); cursorActive.set(true); cursorY.set(Math.min(1, Number((cursorY() + step).toFixed(4)))); return }
-  if (event.key !== 'Enter' && event.key !== ' ') return
-  event.preventDefault()
-  const target = event.currentTarget as HTMLImageElement
-  const rect = target.getBoundingClientRect()
-  const offsetX = Math.min(Math.max(0, rect.width * cursorX()), Math.max(0, rect.width - 0.5))
-  const offsetY = Math.min(Math.max(0, rect.height * cursorY()), Math.max(0, rect.height - 0.5))
-  mark({ target, clientX: rect.left + offsetX, clientY: rect.top + offsetY } as unknown as MouseEvent)
+  const moved = stepNormalizedCursorKey(event, { x: cursorX(), y: cursorY() })
+  if (moved) {
+    cursorActive.set(true)
+    cursorX.set(moved.x)
+    cursorY.set(moved.y)
+    scrollNormalizedCursorIntoView(herdViewport.current, moved)
+    return
+  }
+  dispatchNormalizedImageClick(event, { x: cursorX(), y: cursorY() }, mark)
 }
 function undo() {
   if (editing()) return
@@ -177,9 +176,9 @@ function prepare(event: Event) {
           <button type="button" @click="removeSelected()" class="py-3 text-red-200 underline">Remove mark</button>
         </div>
       </div>
-      <div class="overflow-auto max-h-[65vh] w-full">
+      <div ref="herdViewport" tabindex="0" role="region" aria-label="Scrollable pasture photograph viewport" class="overflow-auto max-h-[65vh] w-full">
         <div :class="enlarged() ? 'relative w-[200%]' : 'relative w-full'" :style="enlarged() && !registered() ? 'min-width:' + sheet()?.width + 'px' : ''">
-          <img id="herd-photo" ref="herdPhoto" :src="image()" @click="mark($event)" @keydown="markKey($event)" tabindex="0" role="button" aria-label="Pasture photograph, click or use arrow keys and Enter to mark an animal centre" alt="Pasture photograph for marking animal centres" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
+          <img id="herd-photo" ref="herdPhoto" :src="image()" @click="mark($event)" @keydown="markKey($event)" tabindex="0" role="button" aria-label="Pasture photograph, click or use arrow keys and Enter to mark an animal centre" alt="" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" :viewBox="'0 0 ' + (sheet()?.width ?? 1000) + ' ' + (sheet()?.height ?? 1000)">
             <circle :for="point in markers()" :key="point.x + ',' + point.y" :cx="point.x" :cy="point.y" :r="markerRadius()" fill="#5eead4" stroke="#042f2e" :stroke-width="enlarged() && !registered() ? 1 : 2" vector-effect="non-scaling-stroke" />
             <circle :if="focusPoint()" data-edit-ring :cx="focusPoint()?.x" :cy="focusPoint()?.y" :r="focusRadius()" fill="none" stroke="#ffffff" stroke-width="3" vector-effect="non-scaling-stroke" />
@@ -189,12 +188,12 @@ function prepare(event: Event) {
       </div>
       <p :if="cursorActive() && sheet()" aria-live="polite" class="mt-2 font-mono text-neutral-300 text-xs">Keyboard cursor: {{ Math.min((sheet()?.width ?? 1) - 1, Math.floor(cursorX() * (sheet()?.width ?? 1))) }}, {{ Math.min((sheet()?.height ?? 1) - 1, Math.floor(cursorY() * (sheet()?.height ?? 1))) }} px</p>
       <form @submit.prevent="prepare($event)" @input="invalidate()" class="grid gap-4 mt-5" autocomplete="off">
-        <label>Observer ID<input name="observer" id="herd-observer" required placeholder="observer-b" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
-        <label>Follow-up time in seconds<input name="seconds" id="herd-seconds" required inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+        <label>Observer ID<input name="observer" id="herd-observer" required :aria-invalid="!!error() && !editing()" :aria-describedby="error() && !editing() ? 'herd-error' : undefined" placeholder="observer-b" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+        <label>Follow-up time in seconds<input name="seconds" id="herd-seconds" required :aria-invalid="!!error() && !editing()" :aria-describedby="error() && !editing() ? 'herd-error' : undefined" inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
         <label>Visibility<select name="visibility" id="herd-visibility" required class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
           <option value="">Choose visibility</option><option value="partial">Partial or uncertain</option><option value="full">{{ registered() ? 'Entire block visible' : 'Whole photo checked' }}</option>
         </select></label>
-        <label :if="registered()"><input id="herd-independent" name="independent" type="checkbox" value="yes" required> I counted independently before seeing the thermal results.</label>
+        <label :if="registered()" class="flex gap-3 items-center py-2 min-h-11 cursor-pointer"><input id="herd-independent" name="independent" type="checkbox" value="yes" required> I counted independently before seeing the thermal results.</label>
         <button type="submit" :disabled="editing()" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Prepare count</button>
       </form>
       <a :if="download()" :href="download()" :download="registered() ? 'herd-marks.json' : 'herd-photo-marks.json'" data-herd-download class="inline-block mt-3 py-3 text-emerald-200 underline">Download marks</a>
@@ -204,6 +203,6 @@ function prepare(event: Event) {
         <button type="button" @click="confirmClear.set(false)" class="py-3 text-neutral-300 underline">Cancel</button>
       </div>
     </div>
-    <p :if="error() && !editing()" data-herd-error role="alert" class="mt-4 text-red-200">{{ error() }}</p>
+    <p :if="error() && !editing()" id="herd-error" data-herd-error role="alert" class="mt-4 text-red-200">{{ error() }}</p>
   </section>
 </template>

@@ -8,6 +8,7 @@ export default defineModel({
   indexes: [
     { name: 'public_safety_managed_file_path_unique', columns: ['artifact_id', 'relative_path'], unique: true },
     { name: 'public_safety_managed_file_ordinal_unique', columns: ['artifact_id', 'ordinal'], unique: true },
+    { name: 'public_safety_managed_artifact_files_artifact_id_id_idx', columns: ['artifact_id', 'id'], unique: false },
   ],
   attributes: {
     artifactId: { required: true, fillable: true, foreignKey: { table: 'public_safety_managed_artifacts', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1) } },

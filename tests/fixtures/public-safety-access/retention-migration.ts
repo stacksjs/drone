@@ -4,6 +4,7 @@ import { mkdir, readdir, rename, symlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { retainedPreview } from '../../helpers/public-safety-retained'
+import { runBoundedProcess, runTestSpawnSync } from '../../helpers/spawn-isolated'
 
 const root = realpathSync(process.cwd()), source = resolve(import.meta.dir, '../../..')
 assert(basename(root).startsWith('drone-incident-access-custody-upgrade-'))
@@ -15,30 +16,20 @@ const tables = ['public_safety_incidents', 'public_safety_incident_members', 'pu
 const mode = process.argv[2]
 if (!mode) {
   // Match historical services/models/SQL. Current services require C columns absent from this old DB.
-  assert.equal(Bun.spawnSync(['git', 'cat-file', '-e', `${oldCommit}^{commit}`], { cwd: source, stdout: 'pipe', stderr: 'pipe' }).exitCode, 0, 'Pinned B Git object is required; CI must fetch full history')
+  assert.equal(runTestSpawnSync('git', ['cat-file', '-e', `${oldCommit}^{commit}`], { cwd: source, encoding: 'utf8', timeout: 30_000 }).status, 0, 'Pinned B Git object is required; CI must fetch full history')
   await mkdir(archive)
-  const exported = Bun.spawnSync(['git', 'archive', oldCommit, 'app/Models', 'database/migrations', snapshotPath, 'resources/functions', 'tests/fixtures/public-safety-access'], { cwd: source, stdout: 'pipe', stderr: 'pipe' })
-  assert.equal(exported.exitCode, 0, exported.stderr.toString())
-  const unpacked = Bun.spawnSync(['tar', '-xf', '-', '-C', archive], { stdin: exported.stdout, stdout: 'pipe', stderr: 'pipe' })
-  assert.equal(unpacked.exitCode, 0, unpacked.stderr.toString())
+  const exported = runTestSpawnSync('git', ['archive', oldCommit, 'app/Models', 'database/migrations', snapshotPath, 'resources/functions', 'tests/fixtures/public-safety-access'], { cwd: source, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 })
+  assert.equal(exported.status, 0, exported.stderr.toString())
+  const unpacked = runTestSpawnSync('tar', ['-xf', '-', '-C', archive], { input: exported.stdout, timeout: 60_000 })
+  assert.equal(unpacked.status, 0, unpacked.stderr.toString())
   await mkdir(join(archive, 'storage/framework'), { recursive: true })
   await symlink(join(source, 'storage/framework/defaults'), join(archive, 'storage/framework/defaults'))
   await symlink(join(source, 'node_modules'), join(archive, 'node_modules'))
   for (const phase of ['seed', 'upgrade']) {
-    const child = Bun.spawn([process.execPath, `--config=${join(root, 'bunfig.toml')}`, '--no-env-file', import.meta.path, phase], { cwd: root, env: { ...process.env, CUSTODY_UPGRADE_PHASE: phase }, stdout: 'pipe', stderr: 'pipe' })
-    const timeout = setTimeout(() => { if (child.exitCode === null) { try { process.kill(child.pid, 'SIGKILL') } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error } } }, 60000)
-    try {
-      const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
-      assert.equal(code, 0, `${phase}\n${stdout}\n${stderr}`)
-      console.log(stdout)
-    }
-    finally {
-      clearTimeout(timeout)
-      if (child.exitCode === null) {
-        try { process.kill(child.pid, 'SIGKILL') } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error }
-        await child.exited
-      }
-    }
+    const result = await runBoundedProcess(process.execPath, [`--config=${join(root, 'bunfig.toml')}`, '--no-env-file', import.meta.path, phase], { cwd: root, env: { ...process.env, CUSTODY_UPGRADE_PHASE: phase }, timeoutMs: 60_000 })
+    assert.equal(result.timedOut, false, `${phase}\n${result.stdout}\n${result.stderr}`)
+    assert.equal(result.code, 0, `${phase}\n${result.stdout}\n${result.stderr}`)
+    console.log(result.stdout)
   }
   console.log('PASS native custody upgrade preserves old content without automatic enrollment')
 }

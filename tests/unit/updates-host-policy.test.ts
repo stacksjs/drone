@@ -8,14 +8,19 @@ import { enrollRuntimeTrust } from '../../resources/functions/drone/updates/enro
 import { createRuntimeTrustStore, inspectRuntimeFirmwareSlots, recoverRuntimeTrustStore, reserveRuntimeFirmwareCandidate, rollbackRuntimeFirmwareSlot, trialRuntimeFirmwareCandidate } from '../../resources/functions/drone/updates/store'
 import { repository, target } from '../fixtures/updates/repository'
 import { createHostSourceProject } from '../fixtures/updates/host-project'
+import { runTestSpawnSync } from '../helpers/spawn-isolated'
+
+function headRevision(): string {
+  const git = runTestSpawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 15_000 })
+  expect(git.status).toBe(0)
+  return git.stdout.trim()
+}
 
 test('replacement policy rejects old rollback bytes and a signed neutral label cannot execute a mismatched build', async () => {
   const root = await mkdtemp(join(tmpdir(), 'drone-host-policy-'))
   try {
     const project = process.cwd(), build = await buildRuntime({ project }), image = new Uint8Array(await Bun.file(build.artifact).arrayBuffer())
-    const git = Bun.spawn(['git', 'rev-parse', 'HEAD'], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-    const sourceRevision = (await new Response(git.stdout).text()).trim()
-    expect(await git.exited).toBe(0)
+    const sourceRevision = headRevision()
     const source = join(root, 'repository'), signed = await repository(source, { image, custom: { platform: 'host-neutral-bench-v1', sourceRevision } })
     const enrollmentDirectory = join(root, 'enrollment')
     const enrolled = enrollRuntimeTrust({ target, platform: 'host-neutral-bench-v1', trustedRootSha256: signed.rootSha256, minimumReleaseSequence: 7, trustedRoot: signed.rootPath, output: enrollmentDirectory })
@@ -128,9 +133,7 @@ test('phase and reservation changes cannot promote a slot even after actual heal
   let completed = false
   try {
     const project = process.cwd(), built = await buildRuntime({ project }), image = new Uint8Array(await Bun.file(built.artifact).arrayBuffer())
-    const revision = Bun.spawn(['git', 'rev-parse', 'HEAD'], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-    const sourceRevision = (await new Response(revision.stdout).text()).trim()
-    expect(await revision.exited).toBe(0)
+    const sourceRevision = headRevision()
     const source = join(root, 'repository'), signed = await repository(source, { image, custom: { platform: 'host-neutral-bench-v1', sourceRevision } })
     const enrollmentDirectory = join(root, 'enrollment')
     const enrolled = enrollRuntimeTrust({ target, platform: 'host-neutral-bench-v1', trustedRootSha256: signed.rootSha256, minimumReleaseSequence: 7, trustedRoot: signed.rootPath, output: enrollmentDirectory })
@@ -181,9 +184,7 @@ test('a final trusted clock advance survives rejected confirmation and historica
   const root = await mkdtemp(join(tmpdir(), 'drone-host-clock-floor-'))
   try {
     const project = process.cwd(), build = await buildRuntime({ project }), image = new Uint8Array(await Bun.file(build.artifact).arrayBuffer())
-    const git = Bun.spawn(['git', 'rev-parse', 'HEAD'], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-    const sourceRevision = (await new Response(git.stdout).text()).trim()
-    expect(await git.exited).toBe(0)
+    const sourceRevision = headRevision()
     const source = join(root, 'repository'), signed = await repository(source, { image, custom: { platform: 'host-neutral-bench-v1', sourceRevision } })
     const enrollmentDirectory = join(root, 'enrollment')
     const enrolled = enrollRuntimeTrust({ target, platform: 'host-neutral-bench-v1', trustedRootSha256: signed.rootSha256, minimumReleaseSequence: 7, trustedRoot: signed.rootPath, output: enrollmentDirectory })

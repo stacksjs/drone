@@ -8,6 +8,7 @@ export default defineModel({
   indexes: [
     { name: 'public_safety_purge_event_sequence_unique', columns: ['purge_id', 'sequence'], unique: true },
     { name: 'public_safety_purge_event_operation_unique', columns: ['purge_id', 'operation_id', 'step'], unique: true },
+    { name: 'public_safety_purge_events_purge_id_id_idx', columns: ['purge_id', 'id'], unique: false },
   ],
   attributes: {
     purgeId: { required: true, fillable: true, foreignKey: { table: 'public_safety_purges', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(2147483647) } },

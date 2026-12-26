@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
 import { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { buildVirt, run } from './homeos-virt'
+import { waitForClose } from './lib/bounded-spawn'
 import { reapProcessGroup } from './reap-process'
 
 assert(process.argv[3], 'Supply the verified Pi 5 firmware directory after the HomeOS path')
@@ -28,7 +28,7 @@ async function inspect(kernel: string, ram: 96 | 128 | 192, virtualization: bool
     '-display', 'none', '-monitor', 'none', '-serial', 'none', '-kernel', kernel,
     ...(raw ? ['-append', args] : []), ...(tree ? ['-dtb', join(directory, tree)] : []),
   ], { stdio: ['ignore', 'ignore', 'inherit'], detached: true })
-  const closed = once(child, 'close')
+  const closed = waitForClose(child)
   let timedOut = false
   const watchdog = setTimeout(() => {
     timedOut = true

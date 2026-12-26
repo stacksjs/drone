@@ -12,6 +12,7 @@ import { modelSerialBudget } from '../resources/functions/drone/drivers/serial-b
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { defaultLimits } from '../resources/functions/drone/safety'
 import { buildVirt, run } from './homeos-virt'
+import { waitForClose } from './lib/bounded-spawn'
 import { reapProcessGroup } from './reap-process'
 
 const work = mkdtempSync(join(tmpdir(), 'homeos-heartbeat-'))
@@ -100,7 +101,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
   ], { stdio: ['pipe', 'pipe', 'inherit'], detached: true })
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
-  const closed = once(child, 'close')
+  const closed = waitForClose(child)
   const probeTimeout = setTimeout(() => reapProcessGroup(child, 'SIGKILL'), 120_000)
   const memory = Buffer.alloc(424)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))

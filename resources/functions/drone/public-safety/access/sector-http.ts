@@ -1,9 +1,8 @@
 import type { SectorReceipt } from './sector-types'
 import type { IncidentRequest } from './http'
-import { assertIncidentDeadline, associateIncidentDeadline, incidentDeadline } from './deadline'
 import { strictIncidentQuery } from './query'
 import { readHandoverBody } from './handover-http'
-import { execute, failure, privateHeaders } from './http'
+import { execute } from './http'
 import { authorizePublicSafetySector } from './sector-policy'
 import { changeIncidentSectorBoard, openIncidentSectorBoard, readIncidentSectorBoard } from './sectors'
 
@@ -18,18 +17,13 @@ export function readSectorBoardHttp(request: IncidentRequest): Promise<Response>
     return readIncidentSectorBoard(incident(request))
   })
 }
-async function command(request: IncidentRequest, work: (key: string, body: unknown) => Promise<SectorReceipt>): Promise<Response> {
-  try {
+function command(request: IncidentRequest, work: (key: string, body: unknown) => Promise<SectorReceipt>): Promise<Response> {
+  return execute(async () => {
     const key = incident(request)
     await authorizePublicSafetySector(key, 'write')
     noQuery(request)
-    const receipt = await work(key, await readHandoverBody(request))
-    assertIncidentDeadline(receipt)
-    const response = associateIncidentDeadline(Response.json(receipt, { status: receipt.replayed ? 200 : 201, headers: privateHeaders }), incidentDeadline(receipt))
-    assertIncidentDeadline(response)
-    return response
-  }
-  catch (error) { return failure(error) }
+    return work(key, await readHandoverBody(request))
+  }, receipt => receipt.replayed ? 200 : 201)
 }
 export function openSectorBoardHttp(request: IncidentRequest) { return command(request, openIncidentSectorBoard) }
 export function changeSectorBoardHttp(request: IncidentRequest) { return command(request, changeIncidentSectorBoard) }

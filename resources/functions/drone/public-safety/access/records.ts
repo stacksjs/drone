@@ -3,6 +3,7 @@ import type { PublicSafetyRun } from '../runtime-types'
 import type { IncidentRow } from './policy'
 import type { RecordPageOptions, RecordPage, RecordingData, SourceProjection, SourceRead, SourceRegistration, ObservationProjection, ObservationAppend, ObservationModality, ReviewProjection, ReviewAppend, ReviewDisposition } from './record-types'
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { asRow, asRows, db } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { publicSafetyRecordingData, publicSafetyEvidenceLimits, replayPublicSafetyRecording } from '../evidence'
@@ -244,7 +245,7 @@ export async function appendPublicSafetyReview(key: string, observationId: numbe
   return mutation(key, 'review-append', expected, async (tx, access) => {
     await unchangedSource(tx, key, stagedSource, run, access.incident)
     const observation = await scopedObservation(tx, key, observationId)
-    if (JSON.stringify(observation) !== JSON.stringify(stagedObservation)) inconsistent()
+    if (!isDeepStrictEqual(observation, stagedObservation)) inconsistent()
     if (previousId !== null && !await tx.selectFrom('public_safety_reviews').select('id').where('id', '=', previousId).where('observation_id', '=', observation.id).executeTakeFirst()) unavailable()
     const last = asRow<ReviewRow>(await tx.selectFrom('public_safety_reviews').selectAll().where('observation_id', '=', observation.id).orderBy('created_sequence', 'desc').limit(1).executeTakeFirst())
     if ((last?.id ?? null) !== previousId) throw new PublicSafetyAccessError(409, 'The latest incident review has changed')

@@ -39,6 +39,10 @@ const processingTime = state('0')
 const trip = derived(() => priceSiteVisits(seed.sharedLedger, layouts(),
   moveMinutes(), driveTime(), setupTime(), processingTime(), fieldWindow(), chargedPacks(), packSeconds()))
 const reviewSeconds = state('60')
+const reviewSecondsValid = derived(() => {
+  const raw = reviewSeconds().trim()
+  return /^[1-9]\d{0,3}$/.test(raw) && Number(raw) <= 3600
+})
 const lostRun = state(16)
 const recovery = derived(() => demoFieldRepeat(seed.sharedLedger, { ...seed.capacity.twelve, ...seed.capacity.recovery },
   trip(), moveMinutes(), fieldWindow(), chargedPacks(), packSeconds(), reviewSeconds(), lostRun()))
@@ -189,7 +193,7 @@ onDestroy(() => { unsubscribe() })
         <p>The example service costs ${{ (seed.capacity.pricing.serviceCents / 100).toFixed(2) }} per season. Only layouts within your field time and pack limits enter the forecast.</p>
         <p class="font-semibold text-lime-200">How long does each move take?</p>
         <p>Try a 6 × 5 grid with {{ seed.capacity.dense.packs }} packs. It saves two packs but adds 14 moves per visit. Count only time beyond battery swaps.</p>
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Move time between sites">
           <button :for="move in seed.capacity.transfers" :key="move.delay" type="button" :id="'move-' + move.delay" :aria-pressed="moveMinutes() === move.delay" @click="moveMinutes.set(move.delay)" class="px-3 py-3 min-h-11 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ move.delay }} min</button>
         </div>
         <p class="font-semibold text-lime-200">Can the crew reach the centre of each strip?</p>
@@ -247,9 +251,9 @@ onDestroy(() => { unsubscribe() })
             <button id="retry-batch" type="button" @click="loadRecovery(true)" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Try 25 packs</button>
           </div>
           <label class="block">Missed flight · {{ lostRun() }} of 24<input id="lost-run" type="range" min="1" max="24" step="1" :value="lostRun()" @input="chooseLoss($event)" class="block w-full"></label>
-          <label class="flex gap-2 items-center justify-between">Seconds to check each landing<input id="review-seconds" x-model="reviewSeconds" @focus="pausePlot()" :aria-invalid="!recovery()" :aria-describedby="!recovery() ? 'recovery-invalid' : undefined" inputmode="numeric" class="p-2 min-h-11 w-20 text-emerald-950 bg-white rounded-lg"></label>
+          <label class="flex gap-2 items-center justify-between">Seconds to check each landing<input id="review-seconds" x-model="reviewSeconds" @focus="pausePlot()" :aria-invalid="!reviewSecondsValid()" :aria-describedby="!reviewSecondsValid() ? 'recovery-invalid' : undefined" inputmode="numeric" class="p-2 min-h-11 w-20 text-emerald-950 bg-white rounded-lg"></label>
           <div aria-live="polite" class="my-3">
-            <p :if="!recovery()" id="recovery-invalid">Load an example or check twelve-site access, time, crew and packs above. Enter 1 to 3600 whole seconds per check.</p>
+            <p :if="!recovery()" id="recovery-invalid" :role="!reviewSecondsValid() ? 'alert' : undefined">Load an example or check twelve-site access, time, crew and packs above. Enter 1 to 3600 whole seconds per check.</p>
             <p :if="recovery()" id="lost-reading">Site {{ recovery()?.lost.site }} · {{ recovery()?.lost.frames }} missing photos · pack {{ recovery()?.lost.pack }} spent</p>
             <p :if="recovery()" id="retry-needs">Repeating here requires {{ recovery()?.packs }} packs and {{ recovery()?.required }} field minutes, including {{ recovery()?.extraMinutes }} extra minutes.</p>
             <p :if="recovery() && !recovery()?.fits" id="retry-short" class="font-semibold text-amber-200">Extra packs needed · {{ recovery()?.excess.packs }}. Extra seconds needed · {{ recovery()?.excess.fieldSeconds }}.</p>

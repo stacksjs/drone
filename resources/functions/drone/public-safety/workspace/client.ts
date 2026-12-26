@@ -4,7 +4,7 @@ import type { SectorCommandInput, SectorOpenInput } from '../access/sector-types
 import type { ObservationProjection, RecordPage, ReviewProjection, SourceRead } from '../access/record-types'
 import type { AssignableIncidentRole } from '../access/types'
 import type { WorkspaceOptions, WorkspaceRecipient, WorkspaceSnapshot } from './types'
-import { isValidBearerToken } from '../../shared/browser-files'
+import { isValidBearerToken, withTimeoutSignal } from '../../shared/browser-files'
 import { openIncidentExecution } from '../execution/client'
 import { useBroadcastStream } from '@stacksjs/stx/composables/use-broadcast-stream'
 
@@ -105,15 +105,13 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   async function json<T>(path: string, init?: RequestInit, allowNotFound = false): Promise<T> {
     const controller = new AbortController()
     pending.add(controller)
-    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.any([controller.signal, AbortSignal.timeout(requestTimeoutMs)])
-      : controller.signal
+    const { signal, cleanup } = withTimeoutSignal(controller.signal, requestTimeoutMs)
     try {
       const response = await request(path, { ...init, signal }, allowNotFound)
       if (!response.ok) throw new WireFailure(response.status)
       return await response.json() as T
     }
-    finally { pending.delete(controller) }
+    finally { cleanup(); pending.delete(controller) }
   }
   function deadline(snapshot: WorkspaceSnapshot) {
     clearTimeout(expiry)
@@ -216,11 +214,15 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     void refresh()
   }
   function selectOffer(key: string) {
-    if (!/^[a-f0-9-]{36}$/.test(key)) return
+    const normalized = key.trim()
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(normalized)) {
+      publish({ error: 'Enter a valid lowercase UUID offer key.' })
+      return
+    }
     fieldRefusal = false
-    activity++; options = { ...options, offerKey: key, handoverAfterSequence: undefined }
+    activity++; options = { ...options, offerKey: normalized, handoverAfterSequence: undefined }
     retry = null
-    publish({ confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, snapshot: null, status: 'synchronizing' })
+    publish({ confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, snapshot: null, error: '', status: 'synchronizing' })
     void refresh()
   }
   async function loadSource(): Promise<void> {

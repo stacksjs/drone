@@ -2,8 +2,7 @@ import { createMavlinkSigning } from '../../resources/functions/drone/drivers/si
 import { createSocket } from 'node:dgram'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { once } from 'node:events'
-import { reapPidGroup } from '../helpers/spawn-isolated'
+import { reapPidGroup, waitForExit } from '../helpers/spawn-isolated'
 import { describe, expect, test } from 'bun:test'
 import fixtures from '../fixtures/mavlink.json'
 import { decodeDatagram, encodeFrame, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
@@ -14,12 +13,6 @@ async function bindPeer() {
   const socket = createSocket('udp4')
   await new Promise<void>(resolve => socket.bind(0, '127.0.0.1', resolve))
   return socket
-}
-async function unusedPort() {
-  const peer = await bindPeer()
-  const port = peer.address().port
-  peer.close()
-  return port
 }
 async function waitUntil(condition: () => boolean) {
   const deadline = performance.now() + 1500
@@ -41,7 +34,7 @@ function dataFrames() {
 test('native receiver accepts a PX4 heartbeat with loopback telemetry and never sends a MAVLink reply', async () => {
   const peer = await bindPeer()
   const child = spawn('./buddy', ['telemetry:receive', 'px4', '--port', '0'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-  const exited = once(child, 'close')
+  const exited = waitForExit(child)
   const lines = createInterface({ input: child.stdout })
   const output = lines[Symbol.asyncIterator]()
   let stderr = ''
@@ -98,15 +91,16 @@ test('native receiver accepts a PX4 heartbeat with loopback telemetry and never 
 describe('real loopback UDP boundary', () => {
   test('physical telemetry mode never transmits, even if asked to move', async () => {
     const peer = await bindPeer()
-    const port = await unusedPort()
-    const options: UdpOptions = { kind: 'telemetry-only', listenPort: port }
-    const adapter = await createUdpAdapter(options)
-    options.kind = 'sitl' // Mutating caller config must not promote a physical receiver.
-    let replies = 0
-    peer.on('message', () => replies++)
+    let adapter: Awaited<ReturnType<typeof createUdpAdapter>> | undefined
     try {
+      const options: UdpOptions = { kind: 'telemetry-only', listenPort: 0 }
+      adapter = await createUdpAdapter(options)
+      const port = adapter.localPort
+      options.kind = 'sitl' // Mutating caller config must not promote a physical receiver.
+      let replies = 0
+      peer.on('message', () => replies++)
       for (const packet of dataFrames()) peer.send(packet, port, '127.0.0.1')
-      await waitUntil(() => adapter.read()?.batteryPercent === 90)
+      await waitUntil(() => adapter!.read()?.batteryPercent === 90)
       expect(adapter.read()?.position.down).toBe(-12)
       expect(adapter.read()?.positionHealthy).toBe(false)
       expect(adapter.kind).toBe('telemetry-only')
@@ -115,17 +109,18 @@ describe('real loopback UDP boundary', () => {
       await Bun.sleep(50)
       expect(replies).toBe(0)
     }
-    finally { adapter.close(); peer.close() }
+    finally { adapter?.close(); peer.close() }
   })
   test('SITL learns its return port, emits setpoints and stops on release', async () => {
     const peer = await bindPeer()
-    const port = await unusedPort()
-    const adapter = await createUdpAdapter({ kind: 'sitl', listenPort: port })
-    const packets: Uint8Array[] = []
-    peer.on('message', packet => packets.push(packet))
+    let adapter: Awaited<ReturnType<typeof createUdpAdapter>> | undefined
     try {
+      adapter = await createUdpAdapter({ kind: 'sitl', listenPort: 0 })
+      const port = adapter.localPort
+      const packets: Uint8Array[] = []
+      peer.on('message', packet => packets.push(packet))
       for (const packet of dataFrames()) peer.send(packet, port, '127.0.0.1')
-      await waitUntil(() => Number.isFinite(adapter.read()?.receivedAtMs))
+      await waitUntil(() => Number.isFinite(adapter!.read()?.receivedAtMs))
       expect(adapter.read()?.armed).toBe(true)
       expect(adapter.read()?.mode).toBe('guided')
       adapter.send({ kind: 'velocity', velocity: { north: 1, east: 0, down: 0 }, reason: 'test' })
@@ -135,13 +130,14 @@ describe('real loopback UDP boundary', () => {
       await Bun.sleep(50)
       expect(packets.length).toBe(1)
     }
-    finally { adapter.close(); peer.close() }
+    finally { adapter?.close(); peer.close() }
   })
   test('partial streams and wrong systems cannot refresh all telemetry', async () => {
     const peer = await bindPeer()
-    const port = await unusedPort()
-    const adapter = await createUdpAdapter({ kind: 'sitl', listenPort: port })
+    let adapter: Awaited<ReturnType<typeof createUdpAdapter>> | undefined
     try {
+      adapter = await createUdpAdapter({ kind: 'sitl', listenPort: 0 })
+      const port = adapter.localPort
       peer.send(Buffer.from(fixtures.v1Heartbeat, 'hex'), port, '127.0.0.1')
       await Bun.sleep(20)
       expect(adapter.read()?.receivedAtMs).toBe(-Infinity)
@@ -151,17 +147,19 @@ describe('real loopback UDP boundary', () => {
       await Bun.sleep(20)
       expect(adapter.read()?.batteryPercent).toBe(-1)
     }
-    finally { adapter.close(); peer.close() }
+    finally { adapter?.close(); peer.close() }
   })
   test('one fresh field does not hide stale fields and a second peer is ignored', async () => {
     const peer = await bindPeer()
-    const other = await bindPeer()
-    const port = await unusedPort()
-    let now = 100
-    const adapter = await createUdpAdapter({ kind: 'sitl', listenPort: port, now: () => now })
+    let other: ReturnType<typeof createSocket> | undefined
+    let adapter: Awaited<ReturnType<typeof createUdpAdapter>> | undefined
     try {
+      other = await bindPeer()
+      let now = 100
+      adapter = await createUdpAdapter({ kind: 'sitl', listenPort: 0, now: () => now })
+      const port = adapter.localPort
       for (const packet of dataFrames()) peer.send(packet, port, '127.0.0.1')
-      await waitUntil(() => adapter.read()?.receivedAtMs === 100)
+      await waitUntil(() => adapter!.read()?.receivedAtMs === 100)
       now = 2000
       peer.send(Buffer.from(fixtures.v2Heartbeat, 'hex'), port, '127.0.0.1')
       const changed = new Uint8Array(31)
@@ -171,7 +169,7 @@ describe('real loopback UDP boundary', () => {
       expect(adapter.read()?.receivedAtMs).toBe(100)
       expect(adapter.read()?.batteryPercent).toBe(90)
     }
-    finally { adapter.close(); peer.close(); other.close() }
+    finally { adapter?.close(); peer.close(); other?.close() }
   })
 })
 

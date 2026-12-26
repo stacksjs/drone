@@ -250,8 +250,9 @@ try {
   assert.deepEqual(await as(token.plainTextToken, () => readPublicSafetyAudit(longAudit, { afterSequence: cursor })), { entries: [], cursor, hasMore: false })
 
   await writeFile(join(process.cwd(), 'durability.json'), JSON.stringify({ key: config.id, token: token.plainTextToken }), { mode: 0o600 })
-  const child = Bun.spawn([process.execPath, `--config=${join(process.cwd(), 'bunfig.toml')}`, '--no-env-file', import.meta.path], { cwd: process.cwd(), env: { ...process.env, INCIDENT_DURABILITY_READ: '1' }, stdout: 'pipe', stderr: 'pipe' })
-  const [exitCode, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+  const { runBoundedProcess } = await import('../../helpers/spawn-isolated')
+  const { code: exitCode, stdout, stderr, timedOut } = await runBoundedProcess(process.execPath, [`--config=${join(process.cwd(), 'bunfig.toml')}`, '--no-env-file', import.meta.path], { cwd: process.cwd(), env: { ...process.env, INCIDENT_DURABILITY_READ: '1' }, timeoutMs: 60_000 })
+  assert.equal(timedOut, false, `${stdout}\n${stderr}`)
   assert.equal(exitCode, 0, `${stdout}\n${stderr}`)
   assert(stdout.includes('PASS incident survives a fresh process'))
   console.log('PASS native incident creation, membership, audit and policy')

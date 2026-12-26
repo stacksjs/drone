@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
-import { reapPidGroup, runTestSpawnSync } from '../helpers/spawn-isolated'
-import { once } from 'node:events'
+import { reapPidGroup, runTestSpawnSync, waitForExit } from '../helpers/spawn-isolated'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -216,7 +215,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
     expect(compiled.stderr).toBe('')
     expect(compiled.status).toBe(0)
     peer = spawn(helper, { detached: true, stdio: ['pipe', 'pipe', 'inherit'] })
-    peerExit = once(peer, 'close')
+    peerExit = waitForExit(peer)
     peerLines = createInterface({ input: peer.stdout! })
     const peerOutput = peerLines[Symbol.asyncIterator]()
     deadline = setTimeout(() => reapPidGroup(peer?.pid, 'SIGKILL'), 30000)
@@ -233,7 +232,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       if (summary) stdinArgs.push('--summary')
       const command = process.env.DRONE_SERIAL_TEST_CLI
       const child = spawn(command ?? './buddy', stdinArgs, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-      const exited = once(child, 'close')
+      const exited = waitForExit(child)
       const lines = createInterface({ input: child.stdout })
       const output = lines[Symbol.asyncIterator]()
       let stderr = ''

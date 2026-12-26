@@ -52,7 +52,9 @@ const clock = { source: 'independent-file-fault-clock', read: () => new Date('20
 export async function qualifyFileFaults(directory: string) {
   await mkdir(directory, { mode: 0o700 })
   const scratch = join(directory, 'tmp'); await mkdir(scratch, { mode: 0o700 })
+  const previousTmpdir = process.env.TMPDIR
   process.env.TMPDIR = scratch
+  try {
   const source = join(directory, 'repository'), fixture = await repository(source, { custom: { releaseSequence: 9 } }), enrollmentDirectory = join(directory, 'enrollment')
   const { enrollmentSha256 } = enrollRuntimeTrust({ target, platform, trustedRootSha256: fixture.rootSha256, minimumReleaseSequence: 7, trustedRoot: fixture.rootPath, output: enrollmentDirectory })
   const template = join(directory, 'template'), { storeSha256 } = await createRuntimeTrustStore({ enrollmentDirectory, enrollmentSha256, output: template })
@@ -106,6 +108,11 @@ export async function qualifyFileFaults(directory: string) {
   }
   const count = (name: Operation) => operations.filter(item => item === name).length
   return { evidence: 'host-injected-file-errors', operations: { mkdir: count('mkdir'), write: count('write'), sync: count('sync') }, refused, completed, states, physicalDeploymentAllowed: false }
+  }
+  finally {
+    if (previousTmpdir === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = previousTmpdir
+  }
 }
 
 if (import.meta.main) {

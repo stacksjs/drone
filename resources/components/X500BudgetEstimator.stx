@@ -58,31 +58,31 @@ function resetBudgetDefaults() {
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mt-5 text-sm">
       <label class="block">
         <span class="text-neutral-400 text-xs">Airframe + Pixhawk (g)</span>
-        <input type="number" min="200" max="5000" step="10" x-model.number="airframeGrams" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="200" max="5000" step="10" x-model.number="airframeGrams" :aria-invalid="!!budgetResult().error" :aria-describedby="budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Battery weight (g)</span>
-        <input type="number" min="50" max="3000" step="10" x-model.number="batteryGrams" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="50" max="3000" step="10" x-model.number="batteryGrams" :aria-invalid="!!budgetResult().error" :aria-describedby="budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Battery capacity (mAh)</span>
-        <input type="number" min="500" max="30000" step="100" x-model.number="batteryMah" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="500" max="30000" step="100" x-model.number="batteryMah" :aria-invalid="!!budgetResult().error" :aria-describedby="budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">LiPo cells (4S for stock ESCs)</span>
-        <input type="number" min="2" max="12" step="1" x-model.number="batteryCells" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="2" max="12" step="1" x-model.number="batteryCells" :aria-invalid="!!budgetResult().error" :aria-describedby="budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Pi 5 + cooler + AI camera + mount (g)</span>
-        <input type="number" min="0" max="2000" step="5" x-model.number="companionGrams" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="0" max="2000" step="5" x-model.number="companionGrams" :aria-invalid="!!budgetResult().error" :aria-describedby="budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Extra payload (g)</span>
-        <input type="number" min="0" max="5000" step="10" x-model.number="extraPayloadGrams" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="0" max="5000" step="10" x-model.number="extraPayloadGrams" :aria-invalid="!!budgetResult().error" :aria-describedby="budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Battery reserve (%)</span>
-        <input type="number" min="10" max="60" step="5" x-model.number="reservePercent" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="10" max="60" step="5" x-model.number="reservePercent" :aria-invalid="!!budgetResult().error" :aria-describedby="budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Pi 5 power rail</span>
@@ -94,9 +94,10 @@ function resetBudgetDefaults() {
       </label>
     </div>
 
-    <p :if="budgetResult().error" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ budgetResult().error }}</p>
+    <p :if="budgetResult().error" id="budget-error" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ budgetResult().error }}</p>
 
-    <div :if="budgetResult().estimate" aria-live="polite" class="mt-5 p-5 space-y-4 bg-neutral-900 border border-neutral-700 rounded-lg">
+    <div :if="budgetResult().estimate" class="mt-5 p-5 space-y-4 bg-neutral-900 border border-neutral-700 rounded-lg">
+      <p class="sr-only" aria-live="polite">All-up weight {{ budgetResult().estimate?.mass.totalGrams }} g, thrust-to-weight {{ budgetResult().estimate?.propulsion.thrustToWeight }} to 1, estimated hover {{ budgetResult().estimate?.power.estimatedHoverMinutes }} minutes.</p>
       <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
         <div>
           <p class="text-neutral-400 text-xs">All-up weight (AUW)</p>

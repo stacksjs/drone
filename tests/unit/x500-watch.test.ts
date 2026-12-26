@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline'
 import type { Telemetry } from '../../resources/functions/drone/types'
 import type { LiveStatus } from '../../resources/functions/drone/x500/watch'
 import { explainOpenError, formatTelemetryLine } from '../../resources/functions/drone/x500/watch'
-import { reapPidGroup, runBoundedProcess } from '../helpers/spawn-isolated'
+import { reapPidGroup, runBoundedProcess, waitForClose } from '../helpers/spawn-isolated'
 
 function baseSample(overrides: Partial<Telemetry> = {}): Telemetry {
   return {
@@ -108,7 +108,7 @@ describe('x500:watch CLI flag validation and loopback UDP --port --json', () => 
     const iter = lines[Symbol.asyncIterator]()
     const stderrChunks: string[] = []
     child.stderr.on('data', chunk => stderrChunks.push(String(chunk)))
-    const closed = new Promise<number | null>(resolve => child.once('close', code => resolve(code)))
+    const closed = waitForClose(child)
     const timer = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 10_000)
     try {
       const first = await iter.next()

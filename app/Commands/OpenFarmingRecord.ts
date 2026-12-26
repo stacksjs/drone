@@ -37,9 +37,14 @@ export default defineCommand({
       if (serial !== undefined && portOption !== undefined || !/^\d{1,5}$/.test(port) || Number(port) > 65535) throw new Error('Select either a serial device or a loopback UDP port')
       process.once('SIGINT', interrupt)
       process.once('SIGTERM', interrupt)
-      link = serial === undefined
-        ? await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: Number(port) })
-        : openSerialTelemetry({ device: serial, driver })
+      if (serial === undefined) {
+        const udp = await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: Number(port) })
+        link = udp
+        if (Number(port) === 0) await printAsync(`Receive-only ${driver} telemetry on 127.0.0.1:${udp.localPort}`)
+      }
+      else {
+        link = openSerialTelemetry({ device: serial, driver })
+      }
       const result = await recordFlight({
         root: recordings,
         missionId: parsedMissionId,

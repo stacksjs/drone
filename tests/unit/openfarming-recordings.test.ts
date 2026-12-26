@@ -225,19 +225,28 @@ describe('sending recordings', () => {
 test('the command records a flight from a loopback link without sending the vehicle anything', async () => {
   const peer = createSocket('udp4')
   await new Promise<void>(resolve => peer.bind(0, '127.0.0.1', resolve))
-  const free = createSocket('udp4')
-  await new Promise<void>(resolve => free.bind(0, '127.0.0.1', resolve))
-  const port = free.address().port
-  await new Promise<void>(resolve => free.close(() => resolve()))
   let replies = 0
   peer.on('message', () => replies++)
-  const child = spawn('./buddy', ['openfarming:record', '12', root, '--port', String(port), '--origin=50,10', '--no-camera'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn('./buddy', ['openfarming:record', '12', root, '--port', '0', '--origin=50,10', '--no-camera'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
   const exited = waitForClose(child)
-  const stdoutPromise = collectStream(child.stdout)
   const stderrPromise = collectStream(child.stderr)
   let childExited = false
   void exited.then(() => { childExited = true })
   const guard = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 40_000)
+  let stdout = ''
+  let port = 0
+  let resolveBound!: (boundPort: number) => void
+  const boundPort = new Promise<number>(resolve => { resolveBound = resolve })
+  child.stdout.on('data', (chunk: Buffer) => {
+    stdout += chunk.toString('utf8')
+    if (port === 0) {
+      const match = /Receive-only px4 telemetry on 127\.0\.0\.1:(\d+)/.exec(stdout)
+      if (match) {
+        port = Number(match[1])
+        resolveBound(port)
+      }
+    }
+  })
   let sequence = 0, bootMs = 1000
   const send = (armed: boolean) => {
     const battery = new Uint8Array(31), position = new Uint8Array(28)
@@ -251,6 +260,10 @@ test('the command records a flight from a loopback link without sending the vehi
     peer.send(Buffer.concat(frames.map(([id, payload]) => encodeFrame(id, payload, sequence++ % 256, 1, 1))), port, '127.0.0.1')
   }
   try {
+    port = await Promise.race([
+      boundPort,
+      exited.then(async () => { throw new Error(`openfarming:record exited before binding: ${await stderrPromise}`) }),
+    ])
     while (!existsSync(join(root, 'flight-12', 'track.jsonl'))) {
       if (childExited) throw new Error(`openfarming:record exited early: ${await stderrPromise}`)
       send(true)
@@ -258,8 +271,8 @@ test('the command records a flight from a loopback link without sending the vehi
     }
     for (let i = 0; i < 10; i++) { send(true); await Bun.sleep(250) }
     while (!childExited) { send(false); await Bun.sleep(250) }
-    const [output] = await Promise.all([stdoutPromise, stderrPromise, exited])
-    expect(JSON.parse(output.trim().split('\n').at(-1)!)).toMatchObject({ camera: 'none', pictures: 0 })
+    await Promise.all([stderrPromise, exited])
+    expect(JSON.parse(stdout.trim().split('\n').at(-1)!)).toMatchObject({ camera: 'none', pictures: 0 })
     const flight = readRecording(join(root, 'flight-12'))
     expect(flight.ended).toBe(true)
     expect(flight.points.length).toBeGreaterThanOrEqual(3)

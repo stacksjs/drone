@@ -1,5 +1,5 @@
 import { isWgs84UtmCrs } from '../mapping/utm'
-import { parseJsonSafe, parseStrictUtcIso, readBoundedUtf8File } from '../shared/browser-files'
+import { createObjectUrl, parseJsonSafe, parseStrictUtcIso, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
 import { canopyByteLimit, id, invalid, numeric, record, time } from './canopy-input'
 import { soilCentre, soilDecimal, soilPosition, soilReading } from './soil-reading'
 import { teamWalkFiles } from './team-walk'
@@ -106,7 +106,7 @@ export function recordSoilSample(walk: SoilWalk, samples: SoilSample[], form: HT
 }
 
 export function releaseSoilDownload(url: string) {
-  URL.revokeObjectURL(url)
+  releaseObjectUrl(url)
 }
 
 export function soilDownload(walk: SoilWalk, samples: SoilSample[]) {
@@ -114,5 +114,5 @@ export function soilDownload(walk: SoilWalk, samples: SoilSample[]) {
     version: 1, planSha256: walk.planSha256, visitSha256: walk.visitSha256, readings: samplesFor(walk, samples),
   }) + '\n'], { type: 'application/json' })
   if (output.size > canopyByteLimit) invalid()
-  return URL.createObjectURL(output)
+  return createObjectUrl(output)
 }

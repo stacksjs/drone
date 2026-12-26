@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { reapPidGroup, waitForClose } from '../helpers/spawn-isolated'
+import { reapPidGroup, runTestSpawnSync, waitForClose } from '../helpers/spawn-isolated'
 import { Database } from 'bun:sqlite'
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -292,8 +292,8 @@ test('a stored key signs a live PX4 driver session and survives its reconnection
 test('the signing command manages a private store without printing the key', () => {
   const path = location(), exported = `${path}.export`
   const run = (...args: string[]) => {
-    const child = Bun.spawnSync([process.execPath, '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'drivers:signing', ...args], { cwd: join(import.meta.dir, '../..'), timeout: 30000 })
-    return { code: child.exitCode, text: child.stdout.toString() + child.stderr.toString() }
+    const child = runTestSpawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'drivers:signing', ...args], { cwd: join(import.meta.dir, '../..'), encoding: 'utf8', timeout: 30000 })
+    return { code: child.status, text: (child.stdout ?? '') + (child.stderr ?? '') }
   }
   const created = run('create', path)
   expect(created.code).toBe(0)

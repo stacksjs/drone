@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
 import { mkdir, symlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { reapPidGroup, runTestSpawnSync, waitForClose } from '../../helpers/spawn-isolated'
 import { actor, as, seed, database, root, retention, records, managed, access, status } from './managed-context'
 import { purgeAbilities, purgeCoverage, purgeExclusions, purgePolicy } from '../../../resources/functions/drone/public-safety/purge/types'
 const { publicSafetyPurgeGate } = await import('../../../resources/functions/drone/public-safety/purge/policy')
@@ -54,35 +56,48 @@ try {
     if (positive) {
       assert.equal(process.platform, 'linux')
       assert.equal(process.env.PUBLIC_SAFETY_PURGE_NAMESPACE_TEST, '1')
-      const reader = Bun.spawn([process.execPath, '-e', "const fs=require('node:fs');fs.openSync(process.argv[1],'r');process.stdout.write('READY');setInterval(()=>{},1000)", join(tree, 'recording.json')], { cwd: tree, stdout: 'pipe', stderr: 'pipe' })
+      const reader = spawn(process.execPath, ['-e', "const fs=require('node:fs');fs.openSync(process.argv[1],'r');process.stdout.write('READY');setInterval(()=>{},1000)", join(tree, 'recording.json')], { cwd: tree, detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
       try {
-        const ready = await reader.stdout.getReader().read(); assert.equal(new TextDecoder().decode(ready.value), 'READY')
+        await new Promise<void>((resolveReady, rejectReady) => {
+          const timer = setTimeout(() => rejectReady(new Error('reader READY timeout')), 15_000)
+          let buf = ''
+          reader.stdout!.on('data', (chunk: Buffer) => {
+            buf += chunk.toString('utf8')
+            if (buf.includes('READY')) { clearTimeout(timer); resolveReady() }
+          })
+          reader.once('error', err => { clearTimeout(timer); rejectReady(err) })
+          reader.once('close', code => { clearTimeout(timer); rejectReady(new Error(`reader exited early (${code})`)) })
+        })
         const held = inspectTemporaryWorkspace(tree); assert.equal(held.unused, false); assert.equal(held.reason, 'process-reference')
         let blocked = accepted.purge
         for (let n = 0; n < 20 && blocked.state !== 'blocked'; n++) { await job.dispatchNow({ purgeKey: blocked.purgeKey }); blocked = await purge.readPublicSafetyPurge('purge-tracer', blocked.purgeKey) }
         assert.equal(blocked.state, 'blocked'); assert.equal(blocked.completed.namesUnlinked, 0); assert(existsSync(join(tree, 'manifest.json')))
       }
-      finally { reader.kill('SIGTERM'); await reader.exited }
+      finally {
+        reader.stdout?.destroy()
+        reapPidGroup(reader.pid, 'SIGKILL')
+        await waitForClose(reader)
+      }
       let state = await purge.readPublicSafetyPurge('purge-tracer', accepted.purge.purgeKey)
       await purge.retryPublicSafetyPurge('purge-tracer', state.purgeKey, { expectedPurgeVersion: state.version, expectedRetentionVersion: state.retentionVersion, requestId: randomUUID() })
       const foreign = join(root, 'foreign-mount-sentinel'), target = join(tree, 'images')
       mkdirSync(foreign, { mode: 0o700 }); writeFileSync(join(foreign, 'sentinel'), 'foreign-mount-fragment')
-      const mounted = Bun.spawnSync(['mount', '--bind', target, target], { stdout: 'pipe', stderr: 'pipe' })
-      assert.equal(mounted.exitCode, 0, mounted.stderr.toString())
+      const mounted = runTestSpawnSync('mount', ['--bind', target, target], { encoding: 'utf8', timeout: 15_000 })
+      assert.equal(mounted.status, 0, mounted.stderr)
       try {
         assert.equal(inspectTemporaryWorkspace(tree).reason, 'mounted')
         await job.dispatchNow({ purgeKey: state.purgeKey }); state = await purge.readPublicSafetyPurge('purge-tracer', state.purgeKey)
         assert.equal(state.state, 'blocked'); assert.equal(state.outcomeCode, 'inspection-unavailable'); assert.equal(state.completed.namesUnlinked, 0)
         assert.equal(readFileSync(join(foreign, 'sentinel'), 'utf8'), 'foreign-mount-fragment')
       }
-      finally { const unmounted = Bun.spawnSync(['umount', target], { stdout: 'pipe', stderr: 'pipe' }); assert.equal(unmounted.exitCode, 0, unmounted.stderr.toString()) }
+      finally { const unmounted = runTestSpawnSync('umount', [target], { encoding: 'utf8', timeout: 15_000 }); assert.equal(unmounted.status, 0, unmounted.stderr) }
       await purge.retryPublicSafetyPurge('purge-tracer', state.purgeKey, { expectedPurgeVersion: state.version, expectedRetentionVersion: state.retentionVersion, requestId: randomUUID() })
       state = await purge.readPublicSafetyPurge('purge-tracer', state.purgeKey)
       const image = readdirSync(target).find(name => name.endsWith('.png'))!
       assert(image)
       const originalImage = readFileSync(join(target, image))
-      const foreignMounted = Bun.spawnSync(['mount', '--bind', foreign, target], { stdout: 'pipe', stderr: 'pipe' })
-      assert.equal(foreignMounted.exitCode, 0, foreignMounted.stderr.toString())
+      const foreignMounted = runTestSpawnSync('mount', ['--bind', foreign, target], { encoding: 'utf8', timeout: 15_000 })
+      assert.equal(foreignMounted.status, 0, foreignMounted.stderr)
       try {
         assert.equal(inspectTemporaryWorkspace(tree).reason, 'mounted')
         await job.dispatchNow({ purgeKey: state.purgeKey }); state = await purge.readPublicSafetyPurge('purge-tracer', state.purgeKey)
@@ -90,7 +105,7 @@ try {
         assert.equal(readFileSync(join(target, 'sentinel'), 'utf8'), 'foreign-mount-fragment')
         assert.equal(readFileSync(join(foreign, 'sentinel'), 'utf8'), 'foreign-mount-fragment')
       }
-      finally { const unmounted = Bun.spawnSync(['umount', target], { stdout: 'pipe', stderr: 'pipe' }); assert.equal(unmounted.exitCode, 0, unmounted.stderr.toString()) }
+      finally { const unmounted = runTestSpawnSync('umount', [target], { encoding: 'utf8', timeout: 15_000 }); assert.equal(unmounted.status, 0, unmounted.stderr) }
       assert.deepEqual(readFileSync(join(target, image)), originalImage)
       await purge.retryPublicSafetyPurge('purge-tracer', state.purgeKey, { expectedPurgeVersion: state.version, expectedRetentionVersion: state.retentionVersion, requestId: randomUUID() })
       console.log('PASS actual foreign bind mounted sentinel and registered image bytes preserved across refusal and unmount')

@@ -11,6 +11,7 @@ export default defineModel({
     { name: 'public_safety_purge_items_purge_kind_state_ordinal_idx', columns: ['purge_id', 'kind', 'state', 'ordinal'], unique: false },
     { name: 'public_safety_purge_items_db_unit_idx', columns: ['purge_id', 'kind', 'state', 'source_table', 'source_row_id'], unique: false },
     { name: 'public_safety_purge_items_parent_id_idx', columns: ['purge_id', 'parent_item_id', 'id'], unique: false },
+    { name: 'public_safety_purge_items_purge_id_id_idx', columns: ['purge_id', 'id'], unique: false },
   ],
   attributes: {
     purgeId: { required: true, fillable: true, foreignKey: { table: 'public_safety_purges', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(2147483647) } },

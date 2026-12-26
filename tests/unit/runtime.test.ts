@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { runBoundedProcess } from '../helpers/spawn-isolated'
+import { runBoundedProcess, runTestSpawnSync } from '../helpers/spawn-isolated'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -246,9 +246,9 @@ describe('actual native kernel process', () => {
   })
   test('the source CLI starts like the shipped one, without the application preloader', () => {
     const count = (...flags: string[]) => {
-      const child = Bun.spawnSync([process.execPath, '--no-install', ...flags, '--print', 'Object.keys(require.cache).length'], { cwd: import.meta.dir + '/../..', timeout: 30_000 })
-      expect(child.exitCode).toBe(0)
-      return Number(child.stdout.toString())
+      const child = runTestSpawnSync(process.execPath, ['--no-install', ...flags, '--print', 'Object.keys(require.cache).length'], { cwd: import.meta.dir + '/../..', encoding: 'utf8', timeout: 30_000 })
+      expect(child.status).toBe(0)
+      return Number(child.stdout)
     }
     expect(count('--config=bin/bunfig.toml')).toBeLessThan(20)
   })

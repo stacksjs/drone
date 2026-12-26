@@ -1,4 +1,4 @@
-import { parseJsonSafe, readBoundedBytes } from '../shared/browser-files'
+import { createObjectUrl, parseJsonSafe, readBoundedBytes } from '../shared/browser-files'
 import { digestPhoto, openHerdJpeg, releaseHerdFile } from './herd-client'
 import { checkHerdJpegSize } from './herd-jpeg'
 import { comparePhotoCounts } from './herd-photo-comparison'
@@ -25,7 +25,7 @@ export async function reviewPhotoCounts(form: HTMLFormElement) {
     const points = [report.observerA, report.observerB].flatMap((observer, i) =>
       observer.marks.map(mark => ({ ...mark, side: i ? 'B' : 'A' })))
     const queue = points.filter(p => p.status !== 'paired')
-    const download = URL.createObjectURL(new Blob([JSON.stringify(report) + '\n'], { type: 'application/json' }))
+    const download = createObjectUrl(new Blob([JSON.stringify(report) + '\n'], { type: 'application/json' }))
     return { image, download, report, points, queue, pairs: pairDetails(report) }
   }
   catch (error) {

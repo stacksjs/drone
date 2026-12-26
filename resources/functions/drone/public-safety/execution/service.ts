@@ -51,6 +51,7 @@ interface ExecutionSlot {
   candidate: Candidate | null
   finishedAck: boolean
   finalizing: boolean
+  terminalNotified: boolean
   wallTimer?: Timer
   consumerTimer?: Timer
   stopTimer?: Timer
@@ -181,8 +182,10 @@ async function deliver(slot: ExecutionSlot, subscriber: Subscriber): Promise<boo
   finally { clearTimeout(timer) }
 }
 function notifyTerminal(slot: ExecutionSlot): void {
+  if (slot.terminalNotified) return
   const subscriber = slot.subscriber
   if (!subscriber?.active) return
+  slot.terminalNotified = true
   const release = () => {
     if (slot.subscriber === subscriber) slot.subscriber = null
   }
@@ -263,7 +266,7 @@ function observe(slot: ExecutionSlot, input: unknown): void {
     if (message.kind === 'finished') {
       if (slot.phase === 'stopping') { finishStopped(slot); notifyTerminal(slot); return }
       if (message.outcome !== 'completed') { stop(slot, 'producer-failed', 'failed'); finishStopped(slot); notifyTerminal(slot); return }
-      if (!slot.resultSeen) { slot.finishedAck = true; stop(slot, 'protocol-refused', 'failed'); finishStopped(slot); notifyTerminal(slot); return }
+      if (!slot.resultSeen) { slot.finishedAck = true; stop(slot, 'protocol-refused', 'failed'); return }
       slot.finishedAck = true; void complete(slot); return
     }
     if (!active(slot)) return
@@ -332,7 +335,7 @@ export async function startIncidentExecution(context: ExecutionContext, input: E
     phase: 'waiting-for-consumer', reason: null, producer: 'pending', admission: 'unsubmitted',
     latestEvent: null, completion: null, recording: null, worker: null,
     control: new Int32Array(new SharedArrayBuffer(words.length * 4)), pendingEvent: null, lastSequence: 0,
-    stopTarget: 'canceled', generation: 1, ownerCheckBusy: false, subscriber: null, processing: false, pumpToken: 0, resultSeen: false, candidate: null, finishedAck: false, finalizing: false,
+    stopTarget: 'canceled', generation: 1, ownerCheckBusy: false, subscriber: null, processing: false, pumpToken: 0, resultSeen: false, candidate: null, finishedAck: false, finalizing: false, terminalNotified: false,
   }
   executionOwner().slot = slot
   let posted = false

@@ -10,6 +10,9 @@ export default new Job({
   async handle(payload?: { purgeKey?: string }) {
     requirePurgeEnabled()
     try { await runPublicSafetyPurgeBatch(payload?.purgeKey ? { purgeKey: payload.purgeKey } : {}) }
-    catch { throw new PublicSafetyAccessError(409, 'Local purge execution requires reconciliation') }
+    catch (error) {
+      if (error instanceof PublicSafetyAccessError) throw error
+      throw new PublicSafetyAccessError(409, 'Local purge execution requires reconciliation', { cause: error })
+    }
   },
 })

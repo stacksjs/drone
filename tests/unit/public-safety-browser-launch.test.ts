@@ -45,7 +45,8 @@ test.skipIf(process.platform === 'win32')('failed native launch retains startup 
       let gone = false
       try { process.kill(actualPid, 0) }
       catch (error) { gone = (error as NodeJS.ErrnoException).code === 'ESRCH' }
-      expect(gone).toBe(true)
+      if (!gone) { try { process.kill(actualPid, 'SIGKILL') } catch {} }
+      if (passed) expect(gone).toBe(true)
     }
     if (passed && !supplied) await rm(root, { recursive: true, force: true })
     else console.log(JSON.stringify({ evidence: 'controlled-native-launch', retainedRoot: root, passed }))
@@ -102,7 +103,8 @@ test.skipIf(process.platform === 'win32')('a live native launcher and child rema
       let gone = false
       try { process.kill(pid, 0) }
       catch (error) { gone = (error as NodeJS.ErrnoException).code === 'ESRCH' }
-      expect(gone).toBe(true)
+      if (!gone) { try { process.kill(pid, 'SIGKILL') } catch {} }
+      if (passed) expect(gone).toBe(true)
     }
     if (passed && !supplied) await rm(root, { recursive: true, force: true })
     else console.log(JSON.stringify({ evidence: 'controlled-live-native-launch', retainedRoot: root, passed }))

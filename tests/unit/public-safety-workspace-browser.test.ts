@@ -11,8 +11,8 @@ test.skipIf(process.env.WORKSPACE_BROWSER_QA !== 'true')('actual rendered worksp
   let owned: ReturnType<typeof spawnWorkspaceFixture> | undefined
   let passed = false
   try {
-    const config = join(directory, 'bunfig.toml'); await writeFile(config, 'preload=[]\n')
-    owned = spawnWorkspaceFixture([process.execPath, `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/public-safety-access/workspace-browser.ts`], directory, { ...process.env, APP_ENV: 'test', APP_DEBUG: 'false', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(directory, 'access.sqlite'), STX_DIR: join(directory, 'stx') })
+    const config = join(directory, 'bunfig.toml'); await writeFile(config, ISOLATED_BUNFIG)
+    owned = spawnWorkspaceFixture([process.execPath, `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/public-safety-access/workspace-browser.ts`], directory, { ...process.env, APP_ENV: 'test', APP_DEBUG: 'false', DEBUG: 'false', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(directory, 'access.sqlite'), STX_DIR: join(directory, 'stx') })
     const child = owned.child
     const current = owned, timeout = setTimeout(() => { void current.stop().catch(() => {}) }, 100000)
     try {
@@ -34,8 +34,8 @@ test('actual native browser fixture controls verify committed records without Ch
   const directory = await mkdtemp(join(tmpdir(), 'drone-incident-access-'))
   let owned: ReturnType<typeof spawnWorkspaceFixture> | undefined
   try {
-    const config = join(directory, 'bunfig.toml'); await writeFile(config, 'preload=[]\n')
-    owned = spawnWorkspaceFixture([process.execPath, `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/public-safety-access/workspace-browser.ts`], directory, { ...process.env, APP_ENV: 'test', APP_DEBUG: 'false', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(directory, 'access.sqlite'), STX_DIR: join(directory, 'stx'), WORKSPACE_BROWSER_CONTROL_ONLY: 'true' })
+    const config = join(directory, 'bunfig.toml'); await writeFile(config, ISOLATED_BUNFIG)
+    owned = spawnWorkspaceFixture([process.execPath, `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/public-safety-access/workspace-browser.ts`], directory, { ...process.env, APP_ENV: 'test', APP_DEBUG: 'false', DEBUG: 'false', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(directory, 'access.sqlite'), STX_DIR: join(directory, 'stx'), WORKSPACE_BROWSER_CONTROL_ONLY: 'true' })
     const child = owned.child
     const current = owned, timeout = setTimeout(() => { void current.stop().catch(() => {}) }, 25000)
     try {
@@ -71,7 +71,7 @@ test('fixture timeout cleanup terminates an owned descendant and resistant paren
   const directory = await mkdtemp(join(tmpdir(), 'drone-incident-access-'))
   let owned: ReturnType<typeof spawnWorkspaceFixture> | undefined
   try {
-    const config = join(directory, 'bunfig.toml'); await writeFile(config, 'preload=[]\n')
+    const config = join(directory, 'bunfig.toml'); await writeFile(config, ISOLATED_BUNFIG)
     await writeFile(join(directory, 'descendant.ts'), `import { writeFileSync } from 'node:fs'; process.on('SIGTERM', () => { writeFileSync('descendant-stopped', 'stopped'); process.exit(0) }); writeFileSync('descendant-ready', 'ready'); setInterval(() => {}, 1000)`)
     await writeFile(join(directory, 'parent.ts'), `import { writeFileSync } from 'node:fs'; const child = Bun.spawn([process.execPath, '--config=${config}', '--no-env-file', 'descendant.ts'], { stdout: 'ignore', stderr: 'ignore' }); process.on('SIGTERM', () => {}); writeFileSync('descendant.pid', String(child.pid)); setInterval(() => {}, 1000)`)
     owned = spawnWorkspaceFixture([process.execPath, `--config=${config}`, '--no-env-file', 'parent.ts'], directory, process.env)

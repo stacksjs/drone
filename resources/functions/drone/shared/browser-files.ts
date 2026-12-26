@@ -133,6 +133,11 @@ export function parseJsonSafe(text: string, onError: () => never): unknown {
   catch { onError() }
 }
 
+/** True when the user agent requests reduced motion. */
+export function prefersReducedMotion(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
 /** Combine an optional caller AbortSignal with a timeout, compatible with browsers lacking AbortSignal.any/timeout. */
 export function withTimeoutSignal(signal: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal, cleanup: () => void } {
   const controller = new AbortController()

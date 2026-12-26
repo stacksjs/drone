@@ -8,7 +8,7 @@ import { types } from 'node:util'
 import { asRow, asRows, db, lockRow, mutationCount, writeTransaction } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { PublicSafetyAccessError } from './errors'
-import { assertIncidentPayload } from './policy'
+import { activeFlagValue, assertIncidentPayload } from './policy'
 import { maximumVersion, projection, advance, pagination } from './mutations'
 import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult, minDeadline } from './deadline'
 import { queueIncidentWorkspaceRefresh } from '../workspace/updates'
@@ -35,7 +35,7 @@ async function memberFor(tx: HandoverReader, incidentId: number, userId: number)
   return asRow<IncidentMemberRow>(await tx.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', incidentId).where('user_id', '=', userId).executeTakeFirst())
 }
 async function currentAssignment(tx: HandoverReader, access: HandoverAccess): Promise<HandoverAssignment> {
-  const rows = asRows<IncidentMemberRow>(await tx.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', access.incident.id).where('role', '=', 'coordinator').where('active', '=', 1).limit(2).execute())
+  const rows = asRows<IncidentMemberRow>(await tx.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', access.incident.id).where('role', '=', 'coordinator').where('active', '=', activeFlagValue()).limit(2).execute())
   if (rows.length !== 1 || rows[0]!.user_id !== access.incident.coordinator_id || rows[0]!.version < 1 || rows[0]!.version > maximumVersion) handoverConflict()
   return { kind: 'incident-coordination', coordinatorId: rows[0]!.user_id, coordinatorMembershipVersion: rows[0]!.version }
 }
@@ -204,7 +204,7 @@ export async function decideIncidentHandover(key: string, input: unknown): Promi
     const at = new Date().toISOString(), accepted = body.decision === 'accept'
     if (accepted) {
       for (const [member, role] of [[outgoing, facts.outgoingRole], [incoming, 'coordinator']] as const) {
-        const changed = await tx.updateTable('public_safety_incident_members').set({ role, version: member.version + 1, active: true, granted_by: access.principal.userId, revoked_by: null, updated_at: at }).where('id', '=', member.id).where('version', '=', member.version).where('role', '=', member.role).where('active', '=', 1).executeTakeFirst()
+        const changed = await tx.updateTable('public_safety_incident_members').set({ role, version: member.version + 1, active: true, granted_by: access.principal.userId, revoked_by: null, updated_at: at }).where('id', '=', member.id).where('version', '=', member.version).where('role', '=', member.role).where('active', '=', activeFlagValue()).executeTakeFirst()
         if (mutationCount(changed) !== 1) handoverConflict()
       }
       const changed = await tx.updateTable('public_safety_incidents').set({ coordinator_id: facts.recipientUserId, version: access.incident.version + 1, updated_at: at }).where('id', '=', access.incident.id).where('version', '=', access.incident.version).where('coordinator_id', '=', facts.coordinatorId).executeTakeFirst()

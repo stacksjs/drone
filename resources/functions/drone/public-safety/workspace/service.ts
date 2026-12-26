@@ -4,7 +4,7 @@ import { asRows, db } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { PublicSafetyAccessError } from '../access/errors'
 import { authorizePublicSafetyIncident } from '../access/service'
-import { incidentPermission } from '../access/policy'
+import { activeFlagValue, incidentPermission } from '../access/policy'
 import { projection } from '../access/mutations'
 import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult, incidentDeadline } from '../access/deadline'
 import { projectIncidentSourceCatalog, sourceProjection } from '../access/records'
@@ -56,7 +56,7 @@ export async function readIncidentWorkspace(key: string, options: WorkspaceOptio
     const coordinator = access.member.role === 'coordinator' && access.member.user_id === incident.coordinator_id
     let recipients: WorkspaceSnapshot['recipients'] = null
     if (coordinator) {
-      const rows = asRows<IncidentMemberRow>(await tx.selectFrom('public_safety_incident_members').select(['user_id', 'role', 'version']).where('incident_id', '=', incident.id).where('active', '=', 1).where('role', '!=', 'coordinator').where('user_id', '!=', access.principal.userId).where('user_id', '>', input.membersAfter).orderBy('user_id', 'asc').limit(input.limit + 1).execute())
+      const rows = asRows<IncidentMemberRow>(await tx.selectFrom('public_safety_incident_members').select(['user_id', 'role', 'version']).where('incident_id', '=', incident.id).where('active', '=', activeFlagValue()).where('role', '!=', 'coordinator').where('user_id', '!=', access.principal.userId).where('user_id', '>', input.membersAfter).orderBy('user_id', 'asc').limit(input.limit + 1).execute())
       const entries = rows.slice(0, input.limit).map(row => ({ userId: row.user_id, role: row.role as WorkspaceRecipient['role'], membershipVersion: row.version }))
       recipients = { entries, cursor: entries.at(-1)?.userId ?? input.membersAfter, hasMore: rows.length > input.limit }
     }

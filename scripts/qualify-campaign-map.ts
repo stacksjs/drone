@@ -10,8 +10,11 @@ import strip from '../examples/survey-strip.json'
 import fixture from '../examples/survey-two-packs.json'
 
 const root = await mkdtemp(join(tmpdir(), 'campaign-browser-'))
-const { cdp, close } = await launch({ shared: false, viewport: { width: 800, height: 1054 } })
+let close: (() => Promise<void>) | undefined
 try {
+  const launched = await launch({ shared: false, viewport: { width: 800, height: 1054 } })
+  const { cdp } = launched
+  close = launched.close
   const short = { ...fixture, holes: [[[-.1, -.1], [.1, -.1], [.1, .1], [-.1, .1]]] }
   const rim = { ...fixture, holes: [[[-.1125, -.1125], [.1125, -.1125], [.1125, .1125], [-.1125, .1125]]] }
   await collectSurveyCampaign(rim, 100, undefined, join(root, 'rim'))
@@ -58,6 +61,6 @@ try {
   }
 }
 finally {
-  await close()
+  await close?.()
   await rm(root, { recursive: true, force: true })
 }

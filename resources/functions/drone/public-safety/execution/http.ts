@@ -1,10 +1,8 @@
 import type { IncidentRequest } from '../access/http'
 import type { ExecutionContext } from './policy'
 import type { ExecutionStartInput, ExecutionLocator, ExecutionAdmissionInput } from './types'
-import { readTextBody, RequestBodyError } from '@stacksjs/router'
-import { parseJsonText } from '@stacksjs/router/json'
 import { PublicSafetyAccessError } from '../access/errors'
-import { failure, privateHeaders } from '../access/http'
+import { failure, privateHeaders, readBody } from '../access/http'
 import { strictIncidentQuery } from '../access/query'
 import { associateIncidentDeadline, assertIncidentDeadline, incidentDeadline } from '../access/deadline'
 import { authorizePublicSafetyIncident } from '../access/service'
@@ -38,11 +36,8 @@ function execution(request: IncidentRequest): string {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)) throw new PublicSafetyAccessError(422, 'Invalid execution locator')
   return value
 }
-async function body(request: IncidentRequest): Promise<unknown> {
-  if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') throw new RequestBodyError('Content-Type must be application/json', 415)
-  const text = await readTextBody(new Request(request.url, { method: request.method, headers: request.headers, body: request.body ?? null }), 8192)
-  try { return parseJsonText(text, { rejectDuplicateKeys: true }) }
-  catch { throw new RequestBodyError('Send valid UTF-8 JSON', 400) }
+function body(request: IncidentRequest): Promise<unknown> {
+  return readBody(request, 8192)
 }
 function json(value: unknown, deadline: number, status = 200, head = false): Response {
   assertIncidentDeadline(value)

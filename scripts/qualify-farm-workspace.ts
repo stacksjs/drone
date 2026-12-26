@@ -4,8 +4,7 @@ import { checkFarmExit } from './farm-command-result'
 import { reapProcessGroup } from './reap-process'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { runSpawnSync as spawnSync } from './lib/bounded-spawn'
-import { once } from 'node:events'
+import { runSpawnSync as spawnSync, waitForClose } from './lib/bounded-spawn'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -17,7 +16,7 @@ async function withWorkspace<T>(binary: string, role: 'participant' | 'observer'
   const child = spawn(resolve(binary), ['farming:workspace', ...(role === 'participant' ? [] : ['--' + role])], {
     cwd: directory, stdio: ['ignore', 'pipe', 'inherit'], env: { HOME: directory }, detached: true,
   })
-  const closed = once(child, 'close')
+  const closed = waitForClose(child)
   const timeout = setTimeout(() => reapProcessGroup(child, 'SIGKILL'), 240000)
   let failed = false
   try {

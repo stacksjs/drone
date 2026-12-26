@@ -9,6 +9,8 @@ export interface FarmDemoBusState {
   detailMm: number
   resetCounter: number
   pauseCounter: number
+  debriefAnswers: number[]
+  revisitRequest: { index: number, nonce: number } | null
 }
 
 type Listener = (state: FarmDemoBusState) => void
@@ -20,19 +22,25 @@ interface BusStore {
 
 const busSymbol = Symbol.for('stacks.drone.farmDemoBus.v1')
 
+function initialBusState(): FarmDemoBusState {
+  return {
+    panel: 'tour',
+    lastTrigger: 'tour',
+    costScene: false,
+    detailMm: 25,
+    resetCounter: 0,
+    pauseCounter: 0,
+    debriefAnswers: [],
+    revisitRequest: null,
+  }
+}
+
 function getStore(): BusStore {
   const host = globalThis as Record<symbol, BusStore | undefined>
   let store = host[busSymbol]
   if (!store) {
     store = {
-      state: {
-        panel: 'tour',
-        lastTrigger: 'tour',
-        costScene: false,
-        detailMm: 25,
-        resetCounter: 0,
-        pauseCounter: 0,
-      },
+      state: initialBusState(),
       listeners: new Set(),
     }
     host[busSymbol] = store
@@ -82,4 +90,18 @@ export function triggerFarmDemoReset(): void {
 
 export function requestFarmDemoPause(): void {
   publish({ pauseCounter: getStore().state.pauseCounter + 1 })
+}
+
+export function setFarmDemoDebriefAnswers(debriefAnswers: number[]): void {
+  publish({ debriefAnswers })
+}
+
+export function requestFarmDemoRevisit(index: number): void {
+  const prev = getStore().state.revisitRequest?.nonce ?? 0
+  publish({ revisitRequest: { index, nonce: prev + 1 } })
+}
+
+export function resetFarmDemoBus(): void {
+  const store = getStore()
+  store.state = initialBusState()
 }

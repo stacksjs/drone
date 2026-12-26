@@ -14,6 +14,7 @@ test('a genuine accepted C purge survives the native handover audit migration un
     const env: NodeJS.ProcessEnv = {
       APP_ENV: 'test',
       APP_DEBUG: 'false',
+      DEBUG: 'false',
       NODE_ENV: 'test',
       DB_CONNECTION: 'sqlite',
       DB_DATABASE_PATH: join(root, 'access.sqlite'),

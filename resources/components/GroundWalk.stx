@@ -109,23 +109,12 @@ function clear() {
   busy.set(false)
 }
 function show(current: GroundWalk) {
+  const nextUrl = groundDownload(current)
   release()
+  fileUrl.set(nextUrl)
   walk.set(current)
   confirmClear.set(false)
   message.set('')
-}
-function prepareDownload(event: Event) {
-  const current = walk()
-  if (!current) { event.preventDefault(); return }
-  try {
-    const url = fileUrl() || groundDownload(current)
-    if (!fileUrl()) fileUrl.set(url)
-    ;(event.currentTarget as HTMLAnchorElement).href = url
-  }
-  catch (cause) {
-    event.preventDefault()
-    message.set(cause instanceof Error && cause.message ? cause.message : 'Unable to prepare checks download.')
-  }
 }
 function mark(finding: Finding, key: 'finding' | 'weeds' | 'damage' = 'finding') {
   const current = walk()
@@ -135,8 +124,8 @@ function mark(finding: Finding, key: 'finding' | 'weeds' | 'damage' = 'finding')
     message.set('Discard any draft and remove the measured gaps before changing the finding.')
     return
   }
-  if (key === 'finding' && site()?.count && finding !== site()?.finding) {
-    message.set('Remove the count before changing the pest finding.')
+  if (key === 'finding' && finding !== site()?.finding && (site()?.count || checked() || pests())) {
+    message.set('Discard any count draft and remove the saved count before changing the pest finding.')
     return
   }
   show({ ...current, detailed: current.detailed || key !== 'finding', sites: current.sites.map((s, i) => i === index() ? { ...s, [key]: finding } : s) })
@@ -201,18 +190,19 @@ async function loadFiles(event: Event) {
 onDestroy(() => { generation++; release() })
 </script>
 <template>
-  <section aria-labelledby="ground-title" class="max-w-2xl">
+  <section aria-labelledby="ground-title" :aria-busy="busy()" class="max-w-2xl">
     <p class="font-mono text-emerald-200 text-xs">FIELD OBSERVATIONS / GROUND CHECKS</p>
     <h1 id="ground-title" class="mt-3 font-semibold text-3xl">Check crops or fences</h1>
     <p class="mt-3 text-neutral-300">Choose locations.geojson and checks.csv from the blind folder. To resume, use your last saved CSV with the original map. Files stay in this tab.</p>
     <div :if="!walk()" class="mt-6">
       <details class="mb-4 text-neutral-300 text-sm">
-        <summary class="py-2 font-semibold cursor-pointer">Combine walks from several phones</summary>
+        <summary class="py-2.5 min-h-11 font-semibold cursor-pointer">Combine walks from several phones</summary>
         <p>Use different sites for each team. Keep the full roster on each phone. Name copies checks-a.csv, checks-b.csv and so on.</p>
         <p class="mt-2">Select locations.geojson and 2 to 32 team copies together. Use the same survey and counting unit. Leave unvisited sites unchecked.</p>
       </details>
       <label for="ground-files" class="block mb-2 text-sm">Map and checks</label>
       <input id="ground-files" type="file" multiple accept=".csv,.geojson" @change="loadFiles($event)" :disabled="busy()" class="w-full text-sm">
+      <p :if="busy()" role="status" class="mt-3 text-emerald-200 text-sm">Checking locations and ground checks...</p>
     </div>
     <div :if="walk() && teams().length" data-ground-teams class="mt-6 break-words">
       <p class="font-mono text-emerald-200 text-sm">{{ site()?.source }} / {{ site()?.task }}</p>
@@ -234,7 +224,7 @@ onDestroy(() => { generation++; release() })
         <p class="mt-1 text-neutral-300">Each answer covers a whole span. Leave it unchecked if you could only inspect part of it.</p>
       </div>
       <details class="mt-4 p-3 border border-neutral-700 rounded">
-        <summary class="font-semibold cursor-pointer">Draw sites for a shorter walk</summary>
+        <summary class="py-2.5 min-h-11 font-semibold cursor-pointer">Draw sites for a shorter walk</summary>
         <p class="mt-2 text-neutral-300 text-sm">Agree on both numbers before opening the map. Save them separately and enter them again to resume. The CSV keeps all sites.</p>
         <div class="grid gap-3 grid-cols-2 mt-3">
           <label>Walk number<input id="ground-number" x-model="walkNumber" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
@@ -251,13 +241,13 @@ onDestroy(() => { generation++; release() })
       <form @submit.prevent="choose()" class="mt-5">
         <label for="ground-query" class="block mb-2 text-sm">Find a sample by ID</label>
         <div class="flex gap-2">
-          <input id="ground-query" x-model="query" autocapitalize="none" autocomplete="off" spellcheck="false" class="p-3 min-w-0 w-full bg-neutral-900 border border-neutral-600 rounded">
+          <input id="ground-query" x-model="query" autocapitalize="none" autocomplete="off" spellcheck="false" :aria-invalid="!!message() && !!query().trim()" :aria-describedby="message() ? 'ground-error' : undefined" class="p-3 min-w-0 w-full bg-neutral-900 border border-neutral-600 rounded">
           <button type="submit" class="px-4 py-3 border border-neutral-600 rounded">Find</button>
         </div>
       </form>
       <p :if="query().trim()" class="mt-2 text-amber-200 text-sm">Find the sample or clear the search before recording.</p>
-      <button type="button" id="ground-overview" :aria-expanded="showMap()" @click="showMap.set(!showMap())" class="mt-3 px-4 py-3 border border-neutral-600 rounded">{{ showMap() ? 'Hide sample map' : 'Show sample map' }}</button>
-      <figure :if="showMap()" class="mt-3 max-w-sm">
+      <button type="button" id="ground-overview" :aria-expanded="showMap()" aria-controls="ground-map-panel" @click="showMap.set(!showMap())" class="mt-3 px-4 py-3 border border-neutral-600 rounded">{{ showMap() ? 'Hide sample map' : 'Show sample map' }}</button>
+      <figure :if="showMap()" id="ground-map-panel" class="mt-3 max-w-sm">
         <p class="flex justify-between text-emerald-200 text-sm"><span>Sample locations</span><span>North ↑</span></p>
         <svg data-ground-map viewBox="0 0 320 320" role="img" aria-label="North-up sample locations. Use Find by ID to select a sample." @click="pick($event)" class="block mt-2 w-full bg-neutral-900 rounded cursor-pointer">
           <path :d="outlines()" stroke="#a3a3a3" stroke-dasharray="4 5" fill="none" stroke-linecap="round" stroke-width="7" />
@@ -287,8 +277,8 @@ onDestroy(() => { generation++; release() })
           <p class="mt-1 text-sm">Optional. Measure both ends from the first coordinate, from 0 to {{ site()?.lengthMm }} mm. Work in order and combine touching gaps.</p>
           <p :for="gap in site()?.gaps ?? []" :key="gap.fromMm + '-' + gap.toMm" data-rail-measure class="mt-2 text-emerald-200">{{ gap.fromMm }} to {{ gap.toMm }} mm</p>
           <div class="grid gap-3 grid-cols-2 mt-3">
-            <label>Start in mm<input id="rail-from" x-model="gapFrom" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
-            <label>End in mm<input id="rail-to" x-model="gapTo" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+            <label>Start in mm<input id="rail-from" x-model="gapFrom" inputmode="numeric" :aria-invalid="!!message() && gapDraft()" :aria-describedby="message() ? 'ground-error' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+            <label>End in mm<input id="rail-to" x-model="gapTo" inputmode="numeric" :aria-invalid="!!message() && gapDraft()" :aria-describedby="message() ? 'ground-error' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
           </div>
           <div :if="gapDraft()" class="mt-2">
             <button type="button" :disabled="!!query().trim()" @click="recordGap(false)" class="px-3 py-3 border border-neutral-600 rounded">Record gap</button>
@@ -322,8 +312,8 @@ onDestroy(() => { generation++; release() })
           <p data-ground-count role="status" class="text-emerald-200">{{ site()?.count ? site()?.count?.pests + ' pests on ' + site()?.count?.checked + ' ' + site()?.count?.unit : 'No count recorded' }}</p>
           <p class="mt-1 text-sm">Optional. Mark presence first. Only enter zero if you checked the entire sample and found none.</p>
           <div class="grid gap-3 grid-cols-2 mt-3">
-            <label>{{ unit() === 'tillers' ? 'Tillers checked' : 'Plants checked' }}<input id="ground-plants" x-model="checked" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
-            <label>Pests found<input id="ground-pests" x-model="pests" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+            <label>{{ unit() === 'tillers' ? 'Tillers checked' : 'Plants checked' }}<input id="ground-plants" x-model="checked" inputmode="numeric" :aria-invalid="!!message() && (!!checked() || !!pests())" :aria-describedby="message() ? 'ground-error' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+            <label>Pests found<input id="ground-pests" x-model="pests" inputmode="numeric" :aria-invalid="!!message() && (!!checked() || !!pests())" :aria-describedby="message() ? 'ground-error' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
           </div>
           <div :if="draft()" class="mt-2">
             <button type="button" :disabled="!!query().trim()" @click="saveCount(false)" class="px-3 py-3 border border-neutral-600 rounded">Record count</button>
@@ -334,11 +324,11 @@ onDestroy(() => { generation++; release() })
         <button type="button" @click="next()" class="mt-3 py-3 text-emerald-200 underline">Next unchecked site</button>
       </div>
     </div>
-    <p :if="message()" role="alert" data-ground-error class="mt-4 text-amber-200">{{ message() }}</p>
+    <p :if="message()" id="ground-error" role="alert" data-ground-error class="mt-4 text-amber-200">{{ message() }}</p>
     <div :if="walk()" class="mt-5">
       <p class="text-neutral-300 text-sm">Download after each stop. Closing this tab loses unsaved changes.</p>
       <p :if="draft()" class="mt-2 text-amber-200">Record or discard the entry to download.</p>
-      <a :if="!draft()" :href="fileUrl() || '#'" @click="prepareDownload($event)" download="ground-checks.csv" data-ground-save class="inline-block mt-3 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Download checks</a>
+      <a :if="!draft() && fileUrl()" :href="fileUrl()" download="ground-checks.csv" data-ground-save class="inline-block mt-3 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Download checks</a>
       <button :if="!confirmClear()" type="button" @click="confirmClear.set(true)" class="ml-3 py-3 text-sm underline">Clear walk</button>
       <div :if="confirmClear()" class="mt-3">
         <button type="button" @click="clear()" class="py-3 text-amber-200 underline">Discard this walk</button>

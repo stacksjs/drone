@@ -28,7 +28,7 @@ for (const mode of ['source', 'bundles']) test(`native production execution boot
       ['--no-install', `--config=${config}`, '--no-env-file', entry, mode],
       {
         cwd: root,
-        env: { APP_ENV: 'test', APP_DEBUG: 'false', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite'), DRONE_EXECUTION_BOOTSTRAP_MARKER: 'nonsecret-native-parent-marker' },
+        env: { APP_ENV: 'test', APP_DEBUG: 'false', DEBUG: 'false', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite'), DRONE_EXECUTION_BOOTSTRAP_MARKER: 'nonsecret-native-parent-marker' },
         timeoutMs: 45_000,
       },
     )

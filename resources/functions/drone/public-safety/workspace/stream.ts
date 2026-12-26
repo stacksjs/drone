@@ -70,10 +70,15 @@ export async function openIncidentWorkspaceStream(check: ReturnType<typeof captu
       else map.delete(id)
     }
   }
+  const releaseResources = () => {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', finish)
+    releaseSlot()
+  }
   const finish = () => {
     if (ended) return
-    ended = true; clearTimeout(timer); signal.removeEventListener('abort', finish); abort.abort()
-    releaseSlot()
+    ended = true; abort.abort()
+    releaseResources()
     void reader?.cancel().catch(() => {})
   }
   signal.addEventListener('abort', finish, { once: true })
@@ -90,7 +95,7 @@ export async function openIncidentWorkspaceStream(check: ReturnType<typeof captu
       if (ended) return false
       try { const current = await check(); return !ended && Date.now() < Math.min(deadline, current.deadline) }
       catch { finish(); return false }
-    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, reauthorizeIntervalMs: 0, maxPending: limits.nativePending, onClose: releaseSlot })
+    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, reauthorizeIntervalMs: 0, maxPending: limits.nativePending, onClose: releaseResources })
     if (!native.ok || !native.body || ended) {
       void native.body?.cancel().catch(() => {})
       finish()

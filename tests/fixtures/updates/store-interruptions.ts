@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { collectStream, reapPidGroup, runTestSpawnSync, waitForExit } from '../../helpers/spawn-isolated'
 import { enrollRuntimeTrust } from '../../../resources/functions/drone/updates/enrollment'
 import { createRuntimeTrustStore, inspectRuntimeFirmwareCandidates, inspectRuntimeTrustStore, prepareRuntimeFirmwareUpdate, recoverRuntimeTrustStore, refreshRuntimeTrustStore, reserveRuntimeFirmwareCandidate, retireRuntimeFirmwareCandidate } from '../../../resources/functions/drone/updates/store'
 import type { RuntimeUpdateProgress } from '../../../resources/functions/drone/updates/store'
@@ -53,24 +54,43 @@ async function qualifyInterruptions(directory: string, operation: 'refresh' | 'p
     const file = join(root, 'worker.json')
     let output = prior?.candidate?.directory ?? (!managed && preparation ? join(root, 'candidate') : undefined)
     await writeFile(file, JSON.stringify({ reference, repository: source, cut, output: managed ? undefined : output, managed, candidateId: prior?.candidate?.id } satisfies WorkerInput), { mode: 0o600 })
-    const child = Bun.spawn([process.execPath, import.meta.path, 'hold', file], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
-    const timer = setTimeout(() => child.kill('SIGKILL'), 15000)
-    const reader = child.stdout.getReader(), decoder = new TextDecoder()
+    const child = spawn(process.execPath, [import.meta.path, 'hold', file], { detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    const exited = waitForExit(child)
+    const stderrPromise = collectStream(child.stderr)
+    const timer = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 15000)
     let stdout = ''
     try {
-      while (!stdout.includes('\n')) {
-        const part = await reader.read()
-        if (part.done) throw new Error('Interruption worker exited before readiness')
-        stdout += decoder.decode(part.value, { stream: true })
-        if (stdout.length > 4096) throw new Error('Interruption worker output exceeded its bound')
-      }
+      await new Promise<void>((resolveReady, rejectReady) => {
+        const onData = (chunk: Buffer) => {
+          stdout += chunk.toString('utf8')
+          if (stdout.length > 4096) {
+            cleanup()
+            rejectReady(new Error('Interruption worker output exceeded its bound'))
+            return
+          }
+          if (stdout.includes('\n')) {
+            cleanup()
+            resolveReady()
+          }
+        }
+        const onClose = () => { cleanup(); rejectReady(new Error('Interruption worker exited before readiness')) }
+        const onError = (err: Error) => { cleanup(); rejectReady(err) }
+        const cleanup = () => {
+          child.stdout.off('data', onData)
+          child.off('close', onClose)
+          child.off('error', onError)
+        }
+        child.stdout.on('data', onData)
+        child.once('close', onClose)
+        child.once('error', onError)
+      })
       const ready = JSON.parse(stdout.trim())
       assert.equal(ready.ready, true); assert.equal(ready.phase, cut)
-      const contender = spawnSync(process.execPath, [import.meta.path, 'contend', file], { encoding: 'utf8', timeout: 10000 })
+      const contender = runTestSpawnSync(process.execPath, [import.meta.path, 'contend', file], { encoding: 'utf8', timeout: 10000 })
       assert.equal(contender.status, 17)
       assert.equal(JSON.parse(contender.stdout).blocked, true)
-      child.kill('SIGKILL')
-      const exit = await child.exited, signal = child.signalCode
+      reapPidGroup(child.pid, 'SIGKILL')
+      const [exit, signal] = await exited
       assert.equal(signal, 'SIGKILL'); assert.notEqual(exit, 0)
       const interrupted = await inspectRuntimeTrustStore(reference)
       assert.equal(interrupted.attempt?.phase, cut === 'candidate-retired' ? 'verified' : 'pending')
@@ -112,11 +132,11 @@ async function qualifyInterruptions(directory: string, operation: 'refresh' | 'p
     }
     finally {
       clearTimeout(timer)
-      if (child.exitCode === null) child.kill('SIGKILL')
-      await child.exited
-      reader.releaseLock()
+      child.stdout.destroy()
+      reapPidGroup(child.pid, 'SIGKILL')
+      await exited
       await writeFile(join(root, 'worker.stdout'), stdout)
-      await writeFile(join(root, 'worker.stderr'), await new Response(child.stderr).text())
+      await writeFile(join(root, 'worker.stderr'), await stderrPromise)
       await writeFile(join(directory, 'qualification.json'), JSON.stringify({ evidence: 'host-process-interruption-only', operation, results, physicalDeploymentAllowed: false }, null, 2))
     }
   }

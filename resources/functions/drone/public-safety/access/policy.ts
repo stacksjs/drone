@@ -46,6 +46,16 @@ export function incidentPermission(member: IncidentMemberRow, incident: Incident
 }
 
 const verifiedIncidentAccess = new WeakMap<object, { userId: number, key: string, ability: IncidentAbility }>()
+const verifiedCreateAccess = new WeakMap<object, number>()
+
+export function activeFlagValue(): boolean | number {
+  const connection = (process.env.DB_CONNECTION ?? 'sqlite').toLowerCase()
+  return connection === 'postgres' || connection === 'postgresql' || connection === 'pgsql' ? true : 1
+}
+
+export function tagVerifiedCreatePrincipal(principal: { userId: number }): void {
+  verifiedCreateAccess.set(principal, principal.userId)
+}
 
 /** Recheck current token, platform grant, retention and membership on the actual native connection. */
 export async function requireIncidentAccess(key: string, ability: IncidentAbility, handle: Pick<TransactionHandle, 'selectFrom'> = db.primary, locked?: IncidentRow) {
@@ -75,7 +85,13 @@ export async function publicSafetyIncidentGate(user: unknown, key: string, abili
   const access = await requireIncidentAccess(key, ability)
   return !!user && typeof user === 'object' && 'id' in user && user.id === access.principal.userId
 }
-export async function publicSafetyCreateGate(user: unknown): Promise<boolean> {
+export async function publicSafetyCreateGate(user: unknown, preVerified?: object): Promise<boolean> {
+  if (preVerified && typeof preVerified === 'object') {
+    const taggedUserId = verifiedCreateAccess.get(preVerified)
+    if (taggedUserId !== undefined) {
+      return !!user && typeof user === 'object' && 'id' in user && user.id === taggedUserId
+    }
+  }
   const principal = await requirePublicSafetyPrincipal('coordinate', true)
   return !!user && typeof user === 'object' && 'id' in user && user.id === principal.userId
 }

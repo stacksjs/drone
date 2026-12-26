@@ -1,0 +1,142 @@
+<script client>
+import { isValidBearerToken, withTimeoutSignal } from '../functions/drone/shared/browser-files'
+import { overallTextClass, statusBadgeClass, statusLabel } from '../functions/drone/x500/status-ui'
+
+interface ReadinessCheck {
+  id: string
+  category: string
+  title: string
+  status: 'pass' | 'warn' | 'fail' | 'skip'
+  summary: string
+  fix?: string
+}
+
+interface ReadinessPayload {
+  kind: string
+  overall: 'ready' | 'review' | 'action-required'
+  host: { platform: string, arch: string, kernel: string, bunVersion: string, isPi5: boolean, boardModel: string | null }
+  counts: { pass: number, warn: number, fail: number, skip: number }
+  checks: ReadinessCheck[]
+  nextSteps: string[]
+  physicalFlightEnabled: false
+}
+
+const readiness = state<ReadinessPayload | null>(null)
+const loading = state(false)
+const loadError = state('')
+const operatorToken = state('')
+
+let activeAbort: AbortController | null = null
+let readinessEpoch = 0
+
+async function refreshReadiness() {
+  if (loading()) return
+  loading.set(true)
+  loadError.set('')
+  activeAbort?.abort()
+  const epoch = ++readinessEpoch
+  const abort = new AbortController()
+  activeAbort = abort
+  const timeout = withTimeoutSignal(abort.signal, 10000)
+  const headers: Record<string, string> = {}
+  const token = operatorToken().trim()
+  if (token) {
+    if (!isValidBearerToken(token)) {
+      timeout.cleanup()
+      activeAbort = null
+      loading.set(false)
+      loadError.set('Operator token contains invalid characters.')
+      return
+    }
+    headers.authorization = `Bearer ${token}`
+  }
+  try {
+    const response = await fetch('/api/x500/readiness', { cache: 'no-store', headers, signal: timeout.signal })
+    if (response.status === 401) {
+      throw new Error('Operator token required. Enter DRONE_CAMERA_TOKEN above or run ./buddy x500:doctor locally.')
+    }
+    if (!response.ok) throw new Error(`Readiness check failed (${response.status})`)
+    const data = await response.json() as ReadinessPayload
+    if (abort.signal.aborted || epoch !== readinessEpoch) return
+    readiness.set(data)
+  }
+  catch (failure) {
+    if (abort.signal.aborted || epoch !== readinessEpoch) return
+    if (failure instanceof Error && (failure.name === 'TimeoutError' || failure.name === 'AbortError')) {
+      loadError.set('Readiness check timed out. Try re-running checks.')
+      return
+    }
+    loadError.set(failure instanceof Error ? failure.message : 'Unable to load host readiness')
+  }
+  finally {
+    timeout.cleanup()
+    if (activeAbort === abort) {
+      activeAbort = null
+      loading.set(false)
+    }
+  }
+}
+
+onDestroy(() => {
+  readinessEpoch++
+  activeAbort?.abort()
+  activeAbort = null
+  operatorToken.set('')
+})
+</script>
+
+<template>
+  <section aria-labelledby="live-readiness-title" :aria-busy="loading()" class="pt-8 border-neutral-700 border-t">
+    <div class="flex flex-wrap gap-4 items-center justify-between">
+      <div>
+        <h2 id="live-readiness-title" class="font-semibold text-xl">1. Live host readiness</h2>
+        <p class="mt-1 text-neutral-400 text-sm">Read-only check from this machine. Run on your Raspberry Pi 5 to inspect 5 V power, temperature, storage, IMX500 packages and Pixhawk USB.</p>
+      </div>
+      <button type="button" @click="refreshReadiness()" :disabled="loading()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">
+        {{ loading() ? 'Checking...' : 'Run readiness checks' }}
+      </button>
+    </div>
+
+    <form @submit.prevent="refreshReadiness()" class="flex flex-wrap gap-3 items-end mt-4 max-w-xl">
+      <div class="flex-1 min-w-[14rem]">
+        <label for="readiness-token" class="block mb-1 text-neutral-400 text-xs">Operator token (DRONE_CAMERA_TOKEN)</label>
+        <input id="readiness-token" x-model="operatorToken" type="password" autocomplete="off" maxlength="4096" :aria-invalid="!!loadError()" :aria-describedby="loadError() ? 'readiness-error' : undefined" placeholder="Paste bearer token from .env" class="px-3 py-2.5 min-h-11 w-full text-sm bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+      </div>
+    </form>
+
+    <p :if="loadError()" id="readiness-error" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ loadError() }}</p>
+    <p :if="loading()" role="status" class="mt-4 p-3 text-neutral-300 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">Inspecting host power, camera, USB, and environment readiness...</p>
+
+    <div :if="readiness()" class="mt-6 space-y-5">
+      <div class="grid gap-4 sm:grid-cols-4 p-4 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">
+        <div>
+          <p class="text-neutral-400 text-xs">Host</p>
+          <p class="mt-1 font-mono">{{ readiness()?.host.boardModel ?? (readiness()?.host.platform + '/' + readiness()?.host.arch) }}</p>
+        </div>
+        <div>
+          <p class="text-neutral-400 text-xs">Bun runtime</p>
+          <p class="mt-1 font-mono">{{ readiness()?.host.bunVersion }}</p>
+        </div>
+        <div>
+          <p class="text-neutral-400 text-xs">Overall status</p>
+          <p aria-live="polite" :class="`mt-1 font-mono uppercase ${overallTextClass(readiness()?.overall)}`" data-readiness-overall>{{ readiness()?.overall }}</p>
+        </div>
+        <div>
+          <p class="text-neutral-400 text-xs">Tally</p>
+          <p class="mt-1 font-mono">{{ readiness()?.counts.pass }} ok / {{ readiness()?.counts.warn }} review / {{ readiness()?.counts.fail }} fix</p>
+        </div>
+      </div>
+
+      <ul class="border border-neutral-700 divide-neutral-800 divide-y rounded-lg">
+        <li :for="check in readiness()?.checks || []" :key="check.id" class="p-4">
+          <div class="flex flex-wrap gap-3 items-baseline justify-between">
+            <span class="font-medium text-sm">{{ check.title }}</span>
+            <span :class="`px-2 py-0.5 font-mono text-xs border rounded ${statusBadgeClass(check.status)}`">{{ statusLabel(check.status) }}</span>
+          </div>
+          <p class="mt-1 text-neutral-400 text-sm">{{ check.summary }}</p>
+          <p :if="check.fix" class="mt-2 font-mono text-emerald-200 text-xs">Fix: {{ check.fix }}</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+</template>

@@ -7,6 +7,7 @@ import { overallTextClass, severityLabel, statusBadgeClass } from '../functions/
 const receiptText = state('')
 const receiptReview = state<SerialReceiptReview | null>(null)
 const receiptError = state('')
+const loadingReceipt = state(false)
 const receiptFile = useRef<HTMLInputElement>('receiptFile')
 
 function runReceiptCheck() {
@@ -28,9 +29,13 @@ function runReceiptCheck() {
 
 let receiptReadEpoch = 0
 async function openReceiptFile(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0]
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
   if (!file) return
   const epoch = ++receiptReadEpoch
+  loadingReceipt.set(true)
+  receiptError.set('')
   try {
     const text = await readBoundedUtf8File(file, 2 * 1024 * 1024, 'Receipt file')
     if (epoch !== receiptReadEpoch) return
@@ -45,7 +50,7 @@ async function openReceiptFile(event: Event) {
     }
   }
   finally {
-    if (receiptFile.current) receiptFile.current.value = ''
+    if (epoch === receiptReadEpoch) loadingReceipt.set(false)
   }
 }
 
@@ -55,6 +60,7 @@ function invalidateReceipt() {
 }
 function clearReceipt() {
   receiptReadEpoch++
+  loadingReceipt.set(false)
   receiptText.set('')
   receiptReview.set(null)
   receiptError.set('')
@@ -63,30 +69,31 @@ onDestroy(() => { receiptReadEpoch++ })
 </script>
 
 <template>
-  <section aria-labelledby="receipt-checker-title" class="pt-8 border-neutral-700 border-t">
+  <section aria-labelledby="receipt-checker-title" :aria-busy="loadingReceipt()" class="pt-8 border-neutral-700 border-t">
     <h2 id="receipt-checker-title" class="font-semibold text-xl">6. Analyze a Pi 5 serial telemetry receipt</h2>
     <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Open or paste a JSON/JSONL receipt from <code class="font-mono text-emerald-200">./buddy telemetry:receive px4 --serial ... --summary</code> or <code class="font-mono text-emerald-200">./buddy x500:bench</code> to diagnose missing heartbeats, gaps and baud bottlenecks locally.</p>
 
     <div class="mt-4 space-y-3">
       <div>
         <label for="serial-receipt-file" class="block mb-2 text-sm">Open serial-receipt.json / .jsonl</label>
-        <input id="serial-receipt-file" ref="receiptFile" type="file" accept=".json,.jsonl,.txt" @change="openReceiptFile($event)" class="block max-w-full text-neutral-300 text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">
+        <input id="serial-receipt-file" ref="receiptFile" type="file" accept=".json,.jsonl,.txt" :disabled="loadingReceipt()" @change="openReceiptFile($event)" class="block max-w-full text-neutral-300 text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
       </div>
       <label for="serial-receipt-text" class="block text-neutral-400 text-xs">Or paste receipt JSON</label>
-      <textarea id="serial-receipt-text" x-model="receiptText" @input="invalidateReceipt()" rows="4" placeholder='{"kind":"serial-receipt-v1","driver":"px4",...}' class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
+      <textarea id="serial-receipt-text" x-model="receiptText" @input="invalidateReceipt()" :aria-invalid="!!receiptError()" :aria-describedby="receiptError() ? 'serial-receipt-error' : undefined" rows="4" placeholder='{"kind":"serial-receipt-v1","driver":"px4",...}' class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
       <div class="flex flex-wrap gap-3">
-        <button type="button" @click="runReceiptCheck()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Analyze receipt</button>
+        <button type="button" @click="runReceiptCheck()" :disabled="loadingReceipt()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ loadingReceipt() ? 'Reading receipt...' : 'Analyze receipt' }}</button>
         <button :if="receiptText() || receiptReview()" type="button" @click="clearReceipt()" class="px-4 py-2.5 min-h-11 text-neutral-400 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear</button>
       </div>
     </div>
 
-    <p :if="receiptError()" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ receiptError() }}</p>
+    <p :if="loadingReceipt()" role="status" class="mt-4 text-emerald-200 text-sm">Reading and analyzing serial telemetry receipt...</p>
+    <p :if="receiptError()" id="serial-receipt-error" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ receiptError() }}</p>
 
-    <div :if="receiptReview()" aria-live="polite" class="mt-5 p-5 space-y-4 bg-neutral-900 border border-neutral-700 rounded-lg">
+    <div :if="receiptReview()" class="mt-5 p-5 space-y-4 bg-neutral-900 border border-neutral-700 rounded-lg">
       <div class="flex flex-wrap gap-4 items-baseline justify-between">
         <div>
           <p class="text-neutral-400 text-xs">Link verdict</p>
-          <p :class="`mt-1 font-mono text-lg uppercase ${overallTextClass(receiptReview()?.verdict)}`">{{ receiptReview()?.verdict }}</p>
+          <p aria-live="polite" :class="`mt-1 font-mono text-lg uppercase ${overallTextClass(receiptReview()?.verdict)}`">{{ receiptReview()?.verdict }}</p>
         </div>
         <p class="font-mono text-neutral-300 text-xs">{{ receiptReview()?.driver }} | {{ receiptReview()?.durationSeconds }} s | {{ receiptReview()?.freshness.overallPercent }}% fresh | {{ receiptReview()?.counts.heartbeats }} HB / {{ receiptReview()?.counts.knownBatteries }} batt / {{ receiptReview()?.counts.positions }} pos</p>
       </div>

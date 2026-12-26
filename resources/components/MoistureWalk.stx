@@ -30,7 +30,7 @@ function clearWalk() {
 }
 onDestroy(() => { generation++; releaseFile() })
 
-async function update(next: Promise<MoistureWalk>, error: string, form?: HTMLFormElement) {
+async function update(next: Promise<MoistureWalk>, error: string, form?: HTMLFormElement, onSuccess?: () => void) {
   const token = ++generation
   busy.set(true)
   message.set('')
@@ -41,6 +41,7 @@ async function update(next: Promise<MoistureWalk>, error: string, form?: HTMLFor
     releaseFile()
     walk.set(result)
     download.set(url)
+    onSuccess?.()
     form?.reset()
     if (form) zone.set('')
   }
@@ -64,21 +65,18 @@ function loadWalk(event: Event) {
 function record(event: Event) {
   const current = walk(), form = event.target as HTMLFormElement
   if (!current || busy()) return
-  lastRemoved.set(null)
-  update(addMoisture(current, new FormData(form)), 'Sample not saved. Check the ID, zone, site separation, errors, time and precision.', form)
+  update(addMoisture(current, new FormData(form)), 'Sample not saved. Check the ID, zone, site separation, errors, time and precision.', form, () => lastRemoved.set(null))
 }
 function remove(sample: string) {
   const current = walk()
   if (!current || busy()) return
   const csvRow = current.csv.split('\n').slice(2).find(row => row.startsWith(sample + ',')) ?? null
-  lastRemoved.set(csvRow ? { sample, csvRow } : null)
-  update(removeMoisture(current, sample), 'Could not remove that sample.')
+  update(removeMoisture(current, sample), 'Could not remove that sample.', undefined, () => lastRemoved.set(csvRow ? { sample, csvRow } : null))
 }
 function undoRemove() {
   const current = walk(), removed = lastRemoved()
   if (!current || !removed || busy()) return
-  lastRemoved.set(null)
-  update(restoreMoistureRow(current, removed.csvRow), 'Could not restore the removed sample.')
+  update(restoreMoistureRow(current, removed.csvRow), 'Could not restore the removed sample.', undefined, () => lastRemoved.set(null))
 }
 </script>
 
@@ -89,11 +87,11 @@ function undoRemove() {
     <p class="mt-3 max-w-2xl text-neutral-300">Use the agreed sites and method. Keep readings private until the original harvest review is frozen. Files stay on this device.</p>
     <div :if="!walk()" class="mt-6 max-w-xl">
       <label for="moisture-cutoff">Assessment cutoff (UTC)</label>
-      <input id="moisture-cutoff" x-model="cutoff" :disabled="busy()" type="text" placeholder="2026-09-02T11:00:00Z" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+      <input id="moisture-cutoff" x-model="cutoff" :disabled="busy()" :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-error' : undefined" type="text" placeholder="2026-09-02T11:00:00Z" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
       <label for="moisture-files" class="block mb-2 mt-5">Open plan.csv</label>
       <p id="moisture-files-help" class="mb-3 text-neutral-300 text-sm">{{ !cutoff().trim() ? 'Enter the UTC assessment cutoff first to enable file selection. ' : '' }}To resume, select your independent.csv with the same plan and enter the same cutoff. Never load the original samples.</p>
       <details class="mb-4 text-neutral-300 text-sm">
-        <summary class="py-2 font-semibold cursor-pointer">Combine walks from several phones</summary>
+        <summary class="py-2.5 min-h-11 font-semibold cursor-pointer">Combine walks from several phones</summary>
         <p>Agree on one cutoff, distinct sites and unique sample IDs. Keep the original downloads. Name copies independent-a.csv, independent-b.csv and so on.</p>
         <p class="mt-2">Select plan.csv and 2 to 32 team copies together, up to 1 MiB of readings. Check every team count before downloading the combined CSV.</p>
       </details>
@@ -113,7 +111,7 @@ function undoRemove() {
       <p class="mt-2 text-neutral-300 text-sm">Each zone needs at least {{ walk()?.minSites }} distinct sites. Every reading must be within {{ walk()?.maxAgeMinutes }} minutes of the cutoff. The operator checks independence later.</p>
       <p :if="walk()?.older" data-moisture-older role="status" class="mt-2 text-amber-200">Outside the time window · {{ walk()?.older }}. Keep these readings in the download and discuss them with the operator.</p>
       <details :if="walk()?.pending.length" class="mt-3 px-3 py-2 bg-neutral-900 rounded">
-        <summary data-moisture-pending class="py-2 font-semibold cursor-pointer">Zones to check · {{ walk()?.pending.length }}</summary>
+        <summary data-moisture-pending class="py-2.5 min-h-11 font-semibold cursor-pointer">Zones to check · {{ walk()?.pending.length }}</summary>
         <ul data-moisture-zones class="divide-neutral-700 divide-y">
           <li :for="plot in walk()?.pending" :key="plot.name" class="py-2 break-words text-sm">
             <p class="font-semibold">{{ plot.name }}</p>
@@ -143,7 +141,7 @@ function undoRemove() {
         <button type="submit" :disabled="busy()" class="mt-4 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Record sample</button>
       </form>
     </div>
-    <p :if="message()" data-moisture-error role="alert" class="mt-4 text-red-200">{{ message() }}</p>
+    <p :if="message()" id="moisture-error" data-moisture-error role="alert" class="mt-4 text-red-200">{{ message() }}</p>
     <div :if="walk()" class="mt-5">
       <div :if="lastRemoved() && !walk()?.teams.length" role="status" class="flex flex-wrap gap-3 items-center mb-3 p-3 text-sm bg-neutral-900 border border-amber-300/60 rounded">
         <span>Removed sample {{ lastRemoved()?.sample }}.</span>

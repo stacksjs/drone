@@ -1,4 +1,5 @@
 <script client>
+import { prefersReducedMotion } from '../functions/drone/shared/browser-files'
 import { createSimulator } from '../functions/drone/simulator'
 
 const simulation = createSimulator()
@@ -23,12 +24,13 @@ function applySettings() {
     error.set(failure instanceof Error ? failure.message : 'Unable to apply settings')
   }
 }
-const simulationTimer = useInterval(() => { if (snapshot().running) snapshot.set(simulation.step(200)) }, 200, { whileVisible: true, immediate: false })
+const simulationTimer = useInterval(() => { if (snapshot().running) snapshot.set(simulation.step(200)) }, prefersReducedMotion() ? 600 : 200, { whileVisible: true, immediate: false })
 simulationTimer.pause()
 effect(() => {
   if (snapshot().running) simulationTimer.resume()
   else simulationTimer.pause()
 })
+onDestroy(() => simulationTimer.pause())
 </script>
 
 <template>
@@ -49,7 +51,7 @@ effect(() => {
           <circle :cx="200 + snapshot().telemetry.position.east * 3" :cy="200 - snapshot().telemetry.position.north * 3" r="7" fill="#91c5a8" stroke="#161a18" stroke-width="2" />
           <text x="18" y="381" fill="#b8bdbf" font-size="10" font-family="monospace">RING: 60 M / FENCE: 80 M</text>
         </svg>
-        <div class="flex absolute left-4 top-4 gap-2 items-center font-mono text-neutral-300 text-xs"><span class="size-2 rounded-full" :class="snapshot().running ? 'bg-emerald-300' : 'bg-neutral-500'"></span><span>{{ snapshot().running ? 'SIMULATION RUNNING' : 'SIMULATION PAUSED' }}</span></div>
+        <div class="flex absolute left-4 top-4 gap-2 items-center font-mono text-neutral-300 text-xs"><span aria-hidden="true" class="size-2 rounded-full" :class="snapshot().running ? 'bg-emerald-300' : 'bg-neutral-500'"></span><span>{{ snapshot().running ? 'SIMULATION RUNNING' : 'SIMULATION PAUSED' }}</span></div>
       </div>
       <div class="flex flex-wrap gap-5 mt-4 text-neutral-400 text-xs"><span><span class="text-emerald-200">Aircraft</span> / green</span><span>Selected target / white</span><span>Origin / crosshair</span></div>
       <dl class="grid gap-5 grid-cols-2 sm:grid-cols-4 mt-7 pt-6 border-neutral-700 border-t">
@@ -62,11 +64,11 @@ effect(() => {
     <div class="lg:pl-8 min-w-0 lg:border-l lg:border-neutral-700">
       <h2 class="font-semibold text-xl">Follow behavior</h2><p class="mb-6 mt-2 text-neutral-400 text-sm">A selected target, a fixed launch origin, and your own logic.</p>
       <form @submit.prevent="applySettings()" class="space-y-5">
-        <div><label for="distance" class="block mb-2 text-sm">Following distance <span class="text-neutral-400">/ metres</span></label><input id="distance" x-model.number="distance" @input="savedNotice.set('')" type="number" min="8" max="25" required class="px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
-        <div><label for="altitude" class="block mb-2 text-sm">Flight altitude <span class="text-neutral-400">/ metres above origin</span></label><input id="altitude" x-model.number="altitude" @input="savedNotice.set('')" type="number" min="8" max="25" required class="px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+        <div><label for="distance" class="block mb-2 text-sm">Following distance <span class="text-neutral-400">/ metres</span></label><input id="distance" x-model.number="distance" @input="savedNotice.set('')" type="number" min="8" max="25" required :aria-invalid="!!error()" :aria-describedby="error() ? 'mission-error' : undefined" class="px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+        <div><label for="altitude" class="block mb-2 text-sm">Flight altitude <span class="text-neutral-400">/ metres above origin</span></label><input id="altitude" x-model.number="altitude" @input="savedNotice.set('')" type="number" min="8" max="25" required :aria-invalid="!!error()" :aria-describedby="error() ? 'mission-error' : undefined" class="px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
         <button type="submit" class="px-4 py-2.5 w-full font-medium text-sm hover:bg-neutral-800 border border-neutral-600 rounded focus-visible:outline-emerald-200">Apply simulation settings</button>
         <p :if="savedNotice()" role="status" class="text-emerald-200 text-xs">{{ savedNotice() }}</p>
-        <p :if="error()" role="alert" class="p-3 text-red-200 text-sm border border-red-400 rounded">{{ error() }}</p>
+        <p :if="error()" id="mission-error" role="alert" class="p-3 text-red-200 text-sm border border-red-400 rounded">{{ error() }}</p>
       </form>
       <div class="grid gap-3 grid-cols-2 mt-6"><button type="button" @click="command('start')" :disabled="snapshot().running" class="px-3 py-3 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-white disabled:opacity-40">Run simulation</button><button type="button" @click="command('pause')" :disabled="!snapshot().running" class="px-3 py-3 text-sm hover:bg-neutral-800 border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Pause</button></div>
       <div class="mt-7 pt-6 border-neutral-700 border-t"><h3 class="mb-3 font-medium text-sm">Test a failure</h3><div class="flex flex-wrap gap-2"><button type="button" @click="command(snapshot().targetLost ? 'restore-target' : 'lose-target')" class="px-3 py-2.5 min-h-11 text-xs hover:bg-neutral-800 border border-neutral-600 rounded focus-visible:outline-emerald-200">{{ snapshot().targetLost ? 'Restore target' : 'Lose target' }}</button><button type="button" @click="command(snapshot().telemetry.batteryPercent < 25 ? 'restore-battery' : 'low-battery')" class="px-3 py-2.5 min-h-11 text-xs hover:bg-neutral-800 border border-neutral-600 rounded focus-visible:outline-emerald-200">{{ snapshot().telemetry.batteryPercent < 25 ? 'Restore battery' : 'Low battery' }}</button></div></div>

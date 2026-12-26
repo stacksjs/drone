@@ -19,14 +19,16 @@ function clearGroup() {
 onDestroy(() => clearGroup())
 async function loadGroup(event: Event) {
   const input = event.target as HTMLInputElement
-  if (busy() || !input.files?.length) return
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (busy() || !files.length) return
   clearGroup()
   const token = selection
   busy.set(true)
   groupError.set(false)
   groupMessage.set('Reading private reports...')
   try {
-    const result = await readTrialGroup(input)
+    const result = await readTrialGroup(files)
     if (token !== selection) return
     groupUrl.set(checkpointUrl(JSON.stringify(result, null, 2) + '\n'))
     group.set(result)
@@ -39,7 +41,6 @@ async function loadGroup(event: Event) {
     }
   }
   finally {
-    input.value = ''
     if (token === selection) busy.set(false)
   }
 }

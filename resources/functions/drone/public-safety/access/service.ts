@@ -8,7 +8,7 @@ import { publicSafetyRecordingData } from '../evidence'
 import { PublicSafetyAccessError } from './errors'
 import { queueIncidentWorkspaceRefresh } from '../workspace/updates'
 import { requirePublicSafetyPrincipal } from './principal'
-import { requireIncidentAccess, validateIncidentKey } from './policy'
+import { requireIncidentAccess, tagVerifiedCreatePrincipal, validateIncidentKey } from './policy'
 import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult, minDeadline } from './deadline'
 
 import { maximumVersion, exactRecord, expectedVersion, projection, audit, mutation, advance, pagination } from './mutations'
@@ -16,7 +16,8 @@ import { maximumVersion, exactRecord, expectedVersion, projection, audit, mutati
 export { PublicSafetyAccessError } from './errors'
 export async function authorizePublicSafetyCreate(): Promise<void> {
   const principal = await requirePublicSafetyPrincipal('coordinate', true)
-  if (!await Gate.allows('public-safety:create', principal.user)) throw new PublicSafetyAccessError(403, 'Incident creation is not permitted')
+  tagVerifiedCreatePrincipal(principal)
+  if (!await Gate.allows('public-safety:create', principal.user, principal)) throw new PublicSafetyAccessError(403, 'Incident creation is not permitted')
 }
 export async function authorizePublicSafetyIncident(key: string, ability: IncidentAbility): Promise<void> {
   const access = await requireIncidentAccess(key, ability)

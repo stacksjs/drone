@@ -274,8 +274,9 @@ try {
 
     const saved = { token: credential.plainTextToken, key: config.id, digest: registered.source.digest, observation: appended.observation, reviews: await records.listPublicSafetyReviews(config.id, appended.observation.id), audit: await access.readPublicSafetyAudit(config.id) }
     await writeFile(join(process.cwd(), 'record-durability.json'), JSON.stringify(saved), { mode: 0o600 })
-    const child = Bun.spawn([process.execPath, `--config=${join(process.cwd(), 'bunfig.toml')}`, '--no-env-file', import.meta.path], { cwd: process.cwd(), env: { ...process.env, RECORD_DURABILITY_READ: '1' }, stdout: 'pipe', stderr: 'pipe' })
-    const [exitCode, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+    const { runBoundedProcess } = await import('../../helpers/spawn-isolated')
+    const { code: exitCode, stdout, stderr, timedOut } = await runBoundedProcess(process.execPath, [`--config=${join(process.cwd(), 'bunfig.toml')}`, '--no-env-file', import.meta.path], { cwd: process.cwd(), env: { ...process.env, RECORD_DURABILITY_READ: '1' }, timeoutMs: 60_000 })
+    assert.equal(timedOut, false, `${stdout}\n${stderr}`)
     assert.equal(exitCode, 0, `${stdout}\n${stderr}`)
     assert(stdout.includes('PASS source observation and review survive a fresh process'))
     const beforeClose = await currentVersion()

@@ -64,7 +64,7 @@ async function lockedScope(tx: TransactionHandle, incidentId: number): Promise<S
 async function replay(tx: Reader, scope: ScopeRow, access: Access, id: string, fingerprint: string): Promise<RetentionReceipt | undefined> {
   const event = asRow<EventRow>(await tx.selectFrom('public_safety_retention_events').selectAll().where('scope_id', '=', scope.id).where('request_id', '=', id).executeTakeFirst())
   if (!event) return
-  if (event.request_digest !== fingerprint) conflict()
+  if (event.actor_user_id !== access.principal.userId || event.request_digest !== fingerprint) conflict()
   const result = associateIncidentDeadline({ scope: scopeProjection(scope, access), event: eventProjection(event), replayed: true }, access.principal.tokenDeadline)
   assertIncidentDeadline(result)
   return result
@@ -147,7 +147,7 @@ export async function enrollPublicSafetyRetention(key: string, input: unknown): 
   await authorizePublicSafetyRetention(key, 'manage')
   return checkedIncidentResult(writeTransaction(async tx => {
     const access = await lockedAccess(tx, key, 'manage')
-    const fingerprint = hash(JSON.stringify(['enroll', key, body]))
+    const fingerprint = hash(JSON.stringify(['enroll', key, access.principal.userId, body]))
     const existing = asRow<ScopeRow>(await lockRow(tx, 'public_safety_retention_scopes', { incident_id: access.incident.id }))
     if (existing) {
       if (existing.freeze_state !== 'retained') conflict()
@@ -179,7 +179,7 @@ export async function reviewPublicSafetyRetentionHold(key: string, input: unknow
   return checkedIncidentResult(writeTransaction(async tx => {
     const access = await lockedAccess(tx, key, 'manage'), scope = await lockedScope(tx, access.incident.id)
     if (scope.freeze_state !== 'retained') conflict()
-    const fingerprint = hash(JSON.stringify(['hold', key, body]))
+    const fingerprint = hash(JSON.stringify(['hold', key, access.principal.userId, body]))
     const existing = await replay(tx, scope, access, body.requestId as string, fingerprint)
     if (existing) return existing
     if (scope.version !== expected) conflict()
@@ -210,13 +210,14 @@ export async function revokePublicSafetyCustodyMember(key: string, input: unknow
   return checkedIncidentResult(writeTransaction(async tx => {
     const access = await lockedAccess(tx, key, 'revoke'), scope = await lockedScope(tx, access.incident.id)
     if (scope.freeze_state !== 'retained') return revokeFrozen(tx, scope, access, body, expected, userId)
-    const fingerprint = hash(JSON.stringify(['revoke', key, body]))
+    const fingerprint = hash(JSON.stringify(['revoke', key, access.principal.userId, body]))
     const existing = await replay(tx, scope, access, body.requestId as string, fingerprint)
     if (existing) return existing
     if (scope.version !== expected || userId === access.incident.coordinator_id || userId === access.principal.userId) conflict()
     const member = asRow<{ id: number, role: string, active: boolean | number, version: number }>(await tx.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', access.incident.id).where('user_id', '=', userId).executeTakeFirst())
     if (!member || member.active !== true && member.active !== 1 || member.role === 'coordinator' || member.version >= maximumVersion) conflict()
-    await tx.updateTable('public_safety_incident_members').set({ active: false, version: member.version + 1, revoked_by: access.principal.userId, updated_at: new Date().toISOString() }).where('id', '=', member.id).execute()
+    const changed = await tx.updateTable('public_safety_incident_members').set({ active: false, version: member.version + 1, revoked_by: access.principal.userId, updated_at: new Date().toISOString() }).where('id', '=', member.id).where('version', '=', member.version).executeTakeFirst()
+    if (mutationCount(changed) !== 1) conflict()
     const next = await nextScope(tx, scope)
     access.incident = await advance(tx, access.incident)
     return appendEvent(tx, next, access, { action: 'member-revoked', requestId: body.requestId as string, fingerprint, targetUserId: userId })
@@ -242,7 +243,8 @@ async function revokeFrozen(tx: TransactionHandle, scope: ScopeRow, access: Acce
   if (scope.version !== expected || userId === access.incident.coordinator_id || userId === access.principal.userId) conflict()
   const member = asRow<{ id: number, role: string, active: boolean | number, version: number }>(await tx.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', access.incident.id).where('user_id', '=', userId).executeTakeFirst())
   if (!member || member.active !== true && member.active !== 1 || member.role === 'coordinator' || member.version >= maximumVersion) conflict()
-  await tx.updateTable('public_safety_incident_members').set({ active: false, version: member.version + 1, revoked_by: access.principal.userId, updated_at: new Date().toISOString() }).where('id', '=', member.id).execute()
+  const changed = await tx.updateTable('public_safety_incident_members').set({ active: false, version: member.version + 1, revoked_by: access.principal.userId, updated_at: new Date().toISOString() }).where('id', '=', member.id).where('version', '=', member.version).executeTakeFirst()
+  if (mutationCount(changed) !== 1) conflict()
   const nextScopeRow = await nextScope(tx, scope), next = await transitionPurge(tx, row, access.incident)
   const result = tagPurgeReceipt({ purge: purgeStatus(next.row, next.incident, nextScopeRow as PurgeScopeRow, access.principal.tokenDeadline), event: await appendPurgeEvent(tx, next.row, next.incident, nextScopeRow as PurgeScopeRow, { kind: 'human', userId: access.principal.userId }, 'member-revoked', zeroPurgeProgress(), body.requestId as string, fingerprint), replayed: false }, access.principal.tokenDeadline)
   assertIncidentDeadline(result)

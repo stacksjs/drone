@@ -82,7 +82,7 @@ async function openFiles(event: Event) {
     <div class="grid gap-6 sm:grid-cols-2 mt-8 pb-6 border-b border-neutral-700">
       <div>
         <label for="harvest-time" class="block text-sm">Assessment time in UTC</label>
-        <input id="harvest-time" type="text" autocomplete="off" spellcheck="false" placeholder="2026-09-02T11:00:00Z" x-model="cutoff" :disabled="busy()" @input="forgetVisit()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+        <input id="harvest-time" type="text" autocomplete="off" spellcheck="false" placeholder="2026-09-02T11:00:00Z" x-model="cutoff" :disabled="busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'harvest-error' : undefined" @input="forgetVisit()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
         <p class="mt-2 text-neutral-400 text-sm">Use the original cutoff. Changing it clears the review.</p>
       </div>
       <div class="min-w-0">
@@ -95,7 +95,7 @@ async function openFiles(event: Event) {
     <p :if="previous()" data-harvest-previous class="mt-2 break-words text-sm">Comparing with {{ previous()?.field }} / {{ previous()?.visit }} at {{ previous()?.asOfUtc }}. Enter the later cutoff and select the later files including review.csv. All new readings, including independent checks, must follow the earlier cutoff. Clear harvest review removes both visits.</p>
     <p :if="previous() && error()" class="mt-2 text-sm">Check that the visit is later and uses the same field, zones, grower and moisture rules.</p>
     <p :if="busy()" role="status">Checking field evidence...</p>
-    <p :if="error()" data-harvest-error role="alert" class="text-red-200">Review unavailable. {{ error() }}</p>
+    <p :if="error()" id="harvest-error" data-harvest-error role="alert" class="text-red-200">Review unavailable. {{ error() }}</p>
     <div :if="visit()" class="mt-4 break-words">
       <p data-harvest-source class="font-mono text-emerald-200 text-sm">{{ visit()?.source }} / {{ visit()?.field }} / {{ visit()?.revision }} / {{ visit()?.visit }}</p>
       <button :if="visit()?.reviewSha256" type="button" @click="keepVisit()" class="py-3 text-sm underline underline-offset-4">Keep this visit for comparison</button>
@@ -168,8 +168,8 @@ async function openFiles(event: Event) {
             <p :if="repeat()?.requiresHarvestCheck" class="mt-2 text-sm">Purple marks a recorded harvest requiring verification.</p>
             <p class="mt-2 text-neutral-400 text-sm">Only selected samples are shown. Markers can overlap. Use the zone list for small plots.</p>
           </div>
-          <div class="min-w-0 text-sm" data-harvest-detail aria-live="polite">
-            <h4 class="font-semibold text-lg">{{ map()?.focus.id }} · {{ map()?.focus.status }}</h4>
+          <div class="min-w-0 text-sm" data-harvest-detail>
+            <h4 aria-live="polite" class="font-semibold text-lg">{{ map()?.focus.id }} · {{ map()?.focus.status }}</h4>
             <p :if="map()?.focus.verifyRecordedUtc" data-prior-cut class="mt-2 text-amber-200">Harvest recorded {{ map()?.focus.verifyRecordedUtc }}. Confirm the standing crop and boundary before using these samples. Moisture comparison · {{ map()?.focus.assessment }}</p>
             <p class="mt-2 font-mono text-neutral-300 text-xs">{{ map()?.area }} · {{ map()?.bounds }} (m)</p>
             <p class="mt-4">Moisture {{ map()?.moisture }} · Range {{ map()?.range }}</p>

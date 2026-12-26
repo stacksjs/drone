@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { encodeFrameV2 } from '../resources/functions/drone/mavlink'
 import { defaultLimits } from '../resources/functions/drone/safety'
-import { runSpawnSync } from './lib/bounded-spawn'
+import { runSpawnSync, waitForClose } from './lib/bounded-spawn'
 import { reapProcessGroup } from './reap-process'
 
 // The PTY and camera API are synthetic. Both processes use the installed
@@ -16,7 +15,7 @@ export async function qualifySerialScout(installed: string, root: string) {
   const build = runSpawnSync('cc', ['-std=c17', '-Wall', '-Wextra', '-Werror', '-o', helper, 'tests/fixtures/serial-telemetry-peer.c', '-lutil'], { timeout: 60000 })
   assert.equal(build.status, 0, build.stderr)
   const peer = spawn(helper, { stdio: ['pipe', 'pipe', 'inherit'], detached: true })
-  const finished = once(peer, 'close')
+  const finished = waitForClose(peer)
   const lines = createInterface({ input: peer.stdout })[Symbol.asyncIterator]()
   const timeout = setTimeout(() => reapProcessGroup(peer, 'SIGKILL'), 180000)
   async function command(input: string, expected: string) {
@@ -29,7 +28,7 @@ export async function qualifySerialScout(installed: string, root: string) {
     assert.match(device, /^\/dev\/pts\/\d+$/)
     const receiver = spawn(executable, ['telemetry:receive', 'px4', '--serial', device, '--summary'],
       { cwd: installed, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
-    const ended = once(receiver, 'close')
+    const ended = waitForClose(receiver)
     const receiverTimeout = setTimeout(() => reapProcessGroup(receiver, 'SIGKILL'), 180000)
     const output = createInterface({ input: receiver.stdout })[Symbol.asyncIterator]()
     let errors = ''
@@ -64,7 +63,7 @@ export async function qualifySerialScout(installed: string, root: string) {
       { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
         env: { HOME: root, DRONE_CAMERA_PYTHON: resolve('tests/fixtures/camera/still.py'), FIXTURE_CAMERA_COUNT: '1',
           FIXTURE_JPEG: join(root, 'scene.jpg'), FIXTURE_SYNC_DELAY: '1' } })
-      const captured = once(camera, 'close')
+      const captured = waitForClose(camera)
       const cameraTimeout = setTimeout(() => reapProcessGroup(camera, 'SIGKILL'), 150000)
       let receipt = '', failure = ''
       camera.stdout.on('data', data => { receipt += data })

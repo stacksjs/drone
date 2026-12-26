@@ -44,3 +44,48 @@ export function stepPixelKey(
   }
   return null
 }
+
+/** Step a normalized [0, 1] cursor via Arrow keys (Shift = 5% jump, default = 1%). */
+export function stepNormalizedCursorKey(
+  event: KeyboardEvent,
+  current: { x: number, y: number },
+): { x: number, y: number } | null {
+  const step = event.shiftKey ? 0.05 : 0.01
+  if (event.key === 'ArrowLeft') { event.preventDefault(); return { x: Math.max(0, Number((current.x - step).toFixed(4))), y: current.y } }
+  if (event.key === 'ArrowRight') { event.preventDefault(); return { x: Math.min(1, Number((current.x + step).toFixed(4))), y: current.y } }
+  if (event.key === 'ArrowUp') { event.preventDefault(); return { x: current.x, y: Math.max(0, Number((current.y - step).toFixed(4))) } }
+  if (event.key === 'ArrowDown') { event.preventDefault(); return { x: current.x, y: Math.min(1, Number((current.y + step).toFixed(4))) } }
+  return null
+}
+
+/** Dispatch a synthetic click at the normalized cursor position on an image element. */
+export function dispatchNormalizedImageClick(
+  event: KeyboardEvent,
+  cursor: { x: number, y: number },
+  handler: (mouse: MouseEvent) => void,
+): boolean {
+  if (event.key !== 'Enter' && event.key !== ' ') return false
+  event.preventDefault()
+  const target = event.currentTarget as HTMLImageElement
+  const rect = target.getBoundingClientRect()
+  const clamp = (size: number, ratio: number) => Math.min(Math.max(0, size * ratio), Math.max(0, size - 0.5))
+  handler({
+    target,
+    clientX: rect.left + clamp(rect.width, cursor.x),
+    clientY: rect.top + clamp(rect.height, cursor.y),
+  } as unknown as MouseEvent)
+  return true
+}
+
+/** Keep the keyboard cursor within the visible viewport of an enlarged scroll container. */
+export function scrollNormalizedCursorIntoView(container: HTMLElement | null | undefined, cursor: { x: number, y: number }): void {
+  if (!container) return
+  const targetX = cursor.x * container.scrollWidth
+  const targetY = cursor.y * container.scrollHeight
+  const padX = Math.min(48, container.clientWidth * 0.2)
+  const padY = Math.min(48, container.clientHeight * 0.2)
+  if (targetX < container.scrollLeft + padX) container.scrollLeft = Math.max(0, targetX - padX)
+  else if (targetX > container.scrollLeft + container.clientWidth - padX) container.scrollLeft = Math.max(0, targetX - container.clientWidth + padX)
+  if (targetY < container.scrollTop + padY) container.scrollTop = Math.max(0, targetY - padY)
+  else if (targetY > container.scrollTop + container.clientHeight - padY) container.scrollTop = Math.max(0, targetY - container.clientHeight + padY)
+}

@@ -125,21 +125,15 @@ async function main() {
       assert.equal(complete.scheduleVersion, 5)
       assert.equal(complete.audit.length, 5)
       assert.deepEqual(complete.occurrences.map((o: { state: string }) => o.state), ['consumed', 'consumed'])
-      const child = Bun.spawn([process.execPath, `--config=${join(root, 'bunfig.toml')}`, '--no-env-file', join(import.meta.dir, 'restart-read.ts')], { cwd: root, env: { ...process.env }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
-      child.stdin.write(JSON.stringify({ credential: token.plainTextToken, schedule: complete, requests }))
-      child.stdin.end()
-      let timedOut = false
-      const guard = setTimeout(() => {
-        timedOut = true
-        child.kill()
-      }, 15000)
-      try {
-        const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
-        assert.equal(timedOut, false)
-        assert.equal(code, 0, stderr)
-        assert(stdout.includes('PASS fresh native process reads durable five-audit ledger'))
-      }
-      finally { clearTimeout(guard) }
+      const { runBoundedProcess } = await import('../../helpers/spawn-isolated')
+      const { code, stdout, stderr, timedOut } = await runBoundedProcess(
+        process.execPath,
+        [`--config=${join(root, 'bunfig.toml')}`, '--no-env-file', join(import.meta.dir, 'restart-read.ts')],
+        { cwd: root, env: { ...process.env }, stdin: JSON.stringify({ credential: token.plainTextToken, schedule: complete, requests }), timeoutMs: 15_000 },
+      )
+      assert.equal(timedOut, false)
+      assert.equal(code, 0, stderr)
+      assert(stdout.includes('PASS fresh native process reads durable five-audit ledger'))
       assert.deepEqual((await request('GET', path, token.plainTextToken)).data, complete)
       console.log('PASS fresh native process reconstructs both consumed tuples and historical receipts from retained SQLite')
     }
