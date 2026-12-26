@@ -185,8 +185,10 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
     if (!options.force && cacheMatches && (await Promise.all(expectedArtifacts.map(file => Bun.file(file).exists()))).every(Boolean)) {
       return
     }
-    // Remove stale CMake cache when forcing a rebuild or when toolchain/source digest changed.
-    if (options.force || !cacheMatches) {
+    // Remove stale CMake cache only when toolchain/source digest actually changed.
+    // Preserving valid CMakeFiles under options.force lets incremental builds verify artifacts
+    // without re-linking unchanged binaries (e.g. under RLIMIT_FSIZE host-slot write tests).
+    if (!cacheMatches) {
       await rm(join(directory, 'CMakeCache.txt'), { force: true }).catch(() => {})
       await rm(join(directory, 'CMakeFiles'), { recursive: true, force: true }).catch(() => {})
     }

@@ -52,7 +52,7 @@ export function openRuntimeHarness(artifact: string) {
   const bootId = freshBootId()
   const input = runtimeInputPipe()
   let child: Bun.Subprocess<number, 'pipe', 'pipe'>
-  try { child = Bun.spawn([artifact, '--stdio', '--boot-id', bootId.toString(16).padStart(16, '0')], { stdin: input.reader, stdout: 'pipe', stderr: 'pipe' }) }
+  try { child = Bun.spawn([artifact, '--stdio', '--boot-id', bootId.toString(16).padStart(16, '0')], { stdin: input.reader, stdout: 'pipe', stderr: 'pipe', detached: true }) }
   catch (error) {
     const failures = [error]
     for (const fd of [input.reader, input.writer]) {
@@ -62,9 +62,17 @@ export function openRuntimeHarness(artifact: string) {
     if (failures.length > 1) throw new AggregateError(failures, 'Native harness spawn and input cleanup failed')
     throw error
   }
+  function reapChildGroup() {
+    if (child.pid > 0) {
+      try { process.kill(-child.pid, 'SIGKILL') }
+      catch { /* process group already exited or unsupported */ }
+    }
+    try { child.kill('SIGKILL') }
+    catch { /* already exited */ }
+  }
   try { closeSync(input.reader) }
   catch (error) {
-    child.kill('SIGKILL')
+    reapChildGroup()
     try { closeSync(input.writer) }
     catch (cleanup) { throw new AggregateError([error, cleanup], 'Native harness reader close and input cleanup failed') }
     throw error
@@ -81,7 +89,7 @@ export function openRuntimeHarness(artifact: string) {
   let stderrFinished = false
   // A process that closed its output had already ended before any kill of ours could reach it.
   let killSent = false, outputEnded = false
-  function kill() { killSent = killSent || !outputEnded; child.kill('SIGKILL') }
+  function kill() { killSent = killSent || !outputEnded; reapChildGroup() }
   const inputFailures: unknown[] = []
   function stopInput() {
     if (inputFd < 0) return
