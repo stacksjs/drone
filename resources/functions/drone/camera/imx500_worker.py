@@ -390,6 +390,7 @@ def run_inference(camera, imx500, intrinsics, tensor_info, cv2, started=None, ma
             counter = info.frameCount
             if counter == last_counter:
                 continue  # Never refresh a target using repeated inference metadata.
+            last_counter = counter  # Before any drop below, so a dropped inference cannot return with a newer time.
             with contextlib.redirect_stdout(sys.stderr):
                 outputs = imx500.get_outputs(metadata, add_batch=True)
                 if outputs is None:
@@ -403,7 +404,6 @@ def run_inference(camera, imx500, intrinsics, tensor_info, cv2, started=None, ma
             post_age_ns = time.clock_gettime_ns(time.CLOCK_BOOTTIME) - sensor_timestamp
             if post_age_ns < 0 or post_age_ns > 450_000_000:
                 continue  # Drop borderline frames after encoding rather than failing the live Bun worker.
-            last_counter = counter
             sequence += 1
             packet = {"version": 2, "sequence": sequence, "sensorBootNs": str(sensor_timestamp), "inferenceCounter": counter, "detections": detections}
             if len(jpeg) <= 375000:

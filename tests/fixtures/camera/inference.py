@@ -33,7 +33,9 @@ class Request:
 
 class Camera:
     def __init__(self, number):
-        self.requests = iter(enumerate([254, 254, 255, 255, 0, 1, 250]))
+        # In "slow-once" only the first frame is late, and the next one repeats its inference.
+        counters = [7, 7, 8] if sys.argv[1] == "slow-once" else [254, 254, 255, 255, 0, 1, 250]
+        self.requests = iter(enumerate(counters))
         self.previous = None
         self.pending = None
         self.slow = True
@@ -64,6 +66,8 @@ class Camera:
         if sys.argv[1] == "stall" and index == 1:
             time.sleep(2)
             os._exit(6)
+        if index is None and sys.argv[1].startswith("slow"):
+            raise RuntimeError("Out of late frames")
         if index is None:
             time.sleep(5)
             raise RuntimeError("Reader did not terminate after counter regression")
@@ -108,7 +112,7 @@ class Sensor:
     def get_outputs(self, metadata, add_batch):
         index = metadata["index"]
         assert index not in (1, 3)  # repeated counter, including after absent tensors
-        if index == 2:
+        if index == 2 and sys.argv[1] != "slow-once":
             return None
         return [[[[0.1, 0.2, 0.5, 0.6]]], [[0.2 if index == 4 else 0.95]], [[0]]]
 
@@ -117,7 +121,7 @@ class Sensor:
 
 
 def encode(extension, index, params):
-    if sys.argv[1] == "slow":
+    if sys.argv[1] == "slow" or (sys.argv[1] == "slow-once" and index == 0):
         time.sleep(.55)
     return True, b"\xff\xd8\xff\xd9"
 

@@ -29,12 +29,12 @@ test('worker sequence, original sensor timestamp and modulo inference progress a
   expect(read(packet(2, 0, boot), 610, boot).frame.sequence).toBe(2)
 })
 
-test.skipIf(process.platform !== 'linux')('Linux boot clock and real Python acquisition pipe reject replay and delayed encoding', async () => {
+test.skipIf(process.platform !== 'linux')('Linux boot clock and real Python acquisition pipe reject replay and drop delayed encoding', async () => {
   const clock = openCameraBootClock()
   expect(clock.nowNs()).toBeGreaterThan(0n)
   clock.close()
   expect(() => clock.nowNs()).toThrow()
-  for (const mode of ['normal', 'slow', 'normal']) {
+  for (const mode of ['normal', 'slow', 'slow-once', 'normal']) {
     const frames: CameraFrame[] = []
     const terminal = Promise.withResolvers<string>()
     const source = startCameraProcess({
@@ -43,8 +43,9 @@ test.skipIf(process.platform !== 'linux')('Linux boot clock and real Python acqu
     }, ['/usr/bin/python3', '-u', 'tests/fixtures/camera/inference.py', mode])
     const timer = setTimeout(() => terminal.reject(new Error('Camera test expired')), 5000)
     try {
-      expect(await terminal.promise).toContain('invalid/stale inference')
-      expect(frames.map(f => [f.sequence, f.detections.length])).toEqual(mode === 'slow' ? [] : [[1, 1], [2, 0], [3, 1]])
+      // A late frame is dropped without stopping the camera, and its inference never returns with a newer time.
+      expect(await terminal.promise).toContain(mode === 'normal' ? 'invalid/stale inference' : 'Out of late frames')
+      expect(frames.map(f => [f.sequence, f.detections.length])).toEqual(mode === 'slow' ? [] : mode === 'slow-once' ? [[1, 1]] : [[1, 1], [2, 0], [3, 1]])
       for (const frame of frames) {
         expect(frame.receivedAtMs - frame.capturedAtMs).toBeGreaterThanOrEqual(20)
         expect(frame.receivedAtMs - frame.capturedAtMs).toBeLessThanOrEqual(500)
