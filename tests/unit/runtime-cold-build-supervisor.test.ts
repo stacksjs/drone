@@ -4,7 +4,7 @@ import process from 'node:process'
 import { captureColdBuild, coldBuildCaptureBytes, coldBuildQualificationTimeout } from '../helpers/runtime-cold-build-supervisor'
 
 const options = { cwd: process.cwd(), env: process.env, timeoutMs: 15000 }
-const run = (source: string, timeoutMs = options.timeoutMs) => captureColdBuild([process.execPath, '-e', source], { ...options, timeoutMs })
+const run = (source: string, timeoutMs = options.timeoutMs) => captureColdBuild([process.execPath, '--no-install', '--config=bin/bunfig.toml', '--no-env-file', '-e', source], { ...options, timeoutMs })
 function groupExists(pid: number): boolean {
   try { process.kill(-pid, 0); return true }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false; throw error }

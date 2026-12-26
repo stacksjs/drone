@@ -4,6 +4,8 @@ import { createMavlinkStreamDecoder, decodeDatagram, encodeFrame, encodeFrameV2 
 import { commandFrame, decodeRuntimeFrame, encodeRuntimeFrame, runtimeProtocol } from '../../resources/functions/drone/runtime/protocol'
 import { importGeoTiffSurface } from '../../resources/functions/drone/volumes/geotiff'
 import { importLasSurface } from '../../resources/functions/drone/volumes/las'
+import { primaryGeoTiffBytes, primaryGeoTiffMetadata } from '../fixtures/volumes/geotiff'
+import { primaryLasBytes, primaryLasDeclaration } from '../fixtures/volumes/las'
 
 function mulberry32(seed: number) {
   let state = seed >>> 0
@@ -87,33 +89,56 @@ describe('deterministic protocol and binary decoder fuzzing', () => {
 
   test('LAS and GeoTIFF binary importers fail closed on mutated/random inputs without hangs', async () => {
     const rng = mulberry32(0x1A571FF)
+    const baseLas = primaryLasBytes()
+    const baseLasDecl = JSON.parse(primaryLasDeclaration()) as { metadata: { provenance: { sourceSha256: string } } }
+    const baseTiff = primaryGeoTiffBytes()
+
+    const lasDeclFor = (bytes: Uint8Array) => {
+      const decl = structuredClone(baseLasDecl)
+      decl.metadata.provenance.sourceSha256 = createHash('sha256').update(bytes).digest('hex')
+      return JSON.stringify(decl)
+    }
+    const tiffDeclFor = (bytes: Uint8Array) => JSON.stringify({
+      version: 1,
+      profile: 'classic-le-f32-utm-area-v1',
+      sampleMeaning: 'cell-elevation-metres-up',
+      interpretation: 'piecewise-constant-cell-elevation',
+      metadata: primaryGeoTiffMetadata(createHash('sha256').update(bytes).digest('hex')),
+    })
+
+    // 1. Arbitrary bytes with valid LAS / GeoTIFF declarations hit the binary parsers (not schema validation).
     for (let i = 0; i < 40; i++) {
       const bytes = randomBytes(rng, 16 + Math.floor(rng() * 320))
       if (i % 2 === 0 && bytes.length >= 4) bytes.set([0x4C, 0x41, 0x53, 0x46], 0) // 'LASF'
-      const sha256 = createHash('sha256').update(bytes).digest('hex')
-      const lasDecl = JSON.stringify({
-        version: 1,
-        name: 'fuzz-las',
-        sourceSha256: sha256,
-        cellSizeM: 1,
-        reference: { crs: 'EPSG:32610', horizontalUnits: 'metres', verticalUnits: 'metres', verticalDatum: 'WGS84-ellipsoid', elevationSign: 'up' },
-        provenance: { evidence: 'synthetic', capturedAtIso: '2026-01-01T00:00:00Z', instrument: 'fuzz', verticalUncertaintyM: 0.05 },
-        classes: [2],
-        returns: 'all',
-        syntheticPoints: 'exclude',
-      })
-      await expect(importLasSurface(bytes, lasDecl)).rejects.toThrow()
+      await expect(importLasSurface(bytes, lasDeclFor(bytes))).rejects.toThrow(/^las-surface-/)
 
       if (bytes.length >= 4) bytes.set(i % 2 === 0 ? [0x49, 0x49, 0x2A, 0x00] : [0x4D, 0x4D, 0x00, 0x2A], 0)
-      const tiffSha = createHash('sha256').update(bytes).digest('hex')
-      const tiffDecl = JSON.stringify({
-        version: 1,
-        name: 'fuzz-geotiff',
-        sourceSha256: tiffSha,
-        reference: { crs: 'EPSG:32610', horizontalUnits: 'metres', verticalUnits: 'metres', verticalDatum: 'WGS84-ellipsoid', elevationSign: 'up' },
-        provenance: { evidence: 'synthetic', capturedAtIso: '2026-01-01T00:00:00Z', instrument: 'fuzz', verticalUncertaintyM: 0.05 },
-      })
-      await expect(importGeoTiffSurface(bytes, tiffDecl)).rejects.toThrow()
+      await expect(importGeoTiffSurface(bytes, tiffDeclFor(bytes))).rejects.toThrow(/^geotiff-surface-/)
+    }
+
+    // 2. Bit-mutated valid LAS header/point bytes and GeoTIFF header/IFD bytes either fail closed or return valid finite surfaces.
+    for (let i = 0; i < 30; i++) {
+      const lasMut = new Uint8Array(baseLas)
+      const lasPos = Math.floor(rng() * Math.min(lasMut.length, 227)) // header region
+      lasMut[lasPos] = lasMut[lasPos]! ^ (1 << (i % 8))
+      try {
+        const parsed = await importLasSurface(lasMut, lasDeclFor(lasMut))
+        expect(parsed.surface.geometry.rows.length).toBeGreaterThan(0)
+      }
+      catch (err) {
+        expect(err instanceof Error && /^las-surface-/.test(err.message)).toBe(true)
+      }
+
+      const tiffMut = new Uint8Array(baseTiff)
+      const tiffPos = Math.floor(rng() * Math.min(tiffMut.length, 240)) // header/IFD region
+      tiffMut[tiffPos] = tiffMut[tiffPos]! ^ (1 << (i % 8))
+      try {
+        const parsed = await importGeoTiffSurface(tiffMut, tiffDeclFor(tiffMut))
+        expect(parsed.geometry.rows.length).toBeGreaterThan(0)
+      }
+      catch (err) {
+        expect(err instanceof Error && /^geotiff-surface-/.test(err.message)).toBe(true)
+      }
     }
   })
 })

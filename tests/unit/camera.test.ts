@@ -195,7 +195,7 @@ describe('session lifecycle and operator API', () => {
   test('camera initialization preserves default signal termination', async () => {
     const { spawn } = await import('node:child_process')
     const { reapPidGroup } = await import('../helpers/spawn-isolated')
-    const child = spawn(process.execPath, ['-e', `import { cameraSession } from './resources/functions/drone/camera/session'; cameraSession(); Bun.serve({ port: 0, fetch: () => new Response('ok') }); console.log('ready')`], { cwd: process.cwd(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', '--no-env-file', '-e', `import { cameraSession } from './resources/functions/drone/camera/session'; cameraSession(); Bun.serve({ port: 0, fetch: () => new Response('ok') }); console.log('ready')`], { cwd: process.cwd(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const exited = new Promise<number | null>(resolve => {
       if (child.exitCode !== null || child.signalCode !== null) resolve(child.exitCode)
       else child.once('close', code => resolve(code))
@@ -204,6 +204,7 @@ describe('session lifecycle and operator API', () => {
     try {
       await new Promise<void>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Camera init fixture timed out')), 10_000)
+        child.once('error', error => { clearTimeout(timeout); reject(error) })
         child.stdout.once('data', () => { clearTimeout(timeout); resolve() })
         child.once('close', () => { clearTimeout(timeout); reject(new Error('Camera init fixture exited early')) })
       })

@@ -118,6 +118,90 @@ describe('app/Actions contract and safety boundaries', () => {
         physicalFlightEnabled: false,
       })
       expect(['ready', 'review', 'action-required']).toContain(String(payload.overall))
+      expect(Object.keys(payload.host as Record<string, unknown>).sort()).toEqual(['arch', 'boardModel', 'bunVersion', 'isPi5', 'kernel', 'platform'])
+    }
+    finally {
+      if (previous === undefined) delete process.env.DRONE_CAMERA_TOKEN
+      else process.env.DRONE_CAMERA_TOKEN = previous
+    }
+  })
+
+  test('x500ReadinessAsyncResponse coalesces concurrent probes, honors TTL, and fails closed with 503', async () => {
+    const { x500ReadinessAsyncResponse } = await import('../../resources/functions/drone/x500/http')
+    const previous = process.env.DRONE_CAMERA_TOKEN
+    try {
+      const token = 'action-contract-readiness-singleflight-token-1234567890'
+      process.env.DRONE_CAMERA_TOKEN = token
+      const req = () => new Request('http://localhost/api/x500/readiness', { headers: { Authorization: `Bearer ${token}` } })
+      const stubReport = {
+        kind: 'x500-doctor-v1' as const,
+        overall: 'ready' as const,
+        host: { platform: 'linux', arch: 'arm64', kernel: '6.6.0', bunVersion: '1.4.4', isPi5: true, boardModel: 'Raspberry Pi 5' },
+        counts: { pass: 1, warn: 0, fail: 0, skip: 0 },
+        checks: [{ id: 'env-file', category: 'config' as const, title: 'env', status: 'pass' as const, summary: 'ok' }],
+        nextSteps: [],
+        usb: {
+          kind: 'x500-usb-discovery-v1' as const,
+          platform: 'linux',
+          supported: true,
+          devices: [],
+          controllers: [],
+          usbUartAdapters: [],
+          uniqueController: null,
+          ambiguous: false,
+          duplicateSerialZero: false,
+          modemManagerActive: false,
+          dialoutMember: true,
+          warnings: [],
+        },
+        env: {
+          path: '.env',
+          exists: true,
+          worldReadable: false,
+          groupReadable: false,
+          cameraTokenPresent: true,
+          cameraTokenStrong: true,
+          cameraTokenValid: true,
+          cameraTokenLength: 64,
+          appKeyPresent: true,
+          missingRecommended: [],
+        },
+        physicalFlightEnabled: false as const,
+      }
+
+      let now = 10_000
+      let calls = 0
+      let releaseProbe!: () => void
+      const firstProbe = () => new Promise<typeof stubReport>((resolve) => {
+        calls++
+        releaseProbe = () => resolve(stubReport)
+      })
+
+      // First call resets cache and starts probe; second concurrent call coalesces onto the same in-flight promise.
+      const p1 = x500ReadinessAsyncResponse(req(), { resetCache: true, probe: firstProbe, now: () => now })
+      const p2 = x500ReadinessAsyncResponse(req(), { probe: firstProbe, now: () => now })
+      expect(calls).toBe(1)
+      releaseProbe()
+      const [r1, r2] = await Promise.all([p1, p2])
+      expect(r1.status).toBe(200)
+      expect(r2.status).toBe(200)
+
+      // Within 5000 ms TTL, cached response is returned without re-invoking probe.
+      now += 2500
+      const r3 = await x500ReadinessAsyncResponse(req(), { probe: async () => { calls++; return stubReport }, now: () => now })
+      expect(r3.status).toBe(200)
+      expect(calls).toBe(1)
+
+      // Past 5000 ms TTL, probe refreshes; if probe rejects, endpoint returns 503 with security headers.
+      now += 6000
+      const r4 = await x500ReadinessAsyncResponse(req(), {
+        probe: async () => { calls++; throw new Error('probe failed') },
+        now: () => now,
+      })
+      expect(calls).toBe(2)
+      expect(r4.status).toBe(503)
+      expect(r4.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(r4.headers.get('Vary')).toContain('Authorization')
     }
     finally {
       if (previous === undefined) delete process.env.DRONE_CAMERA_TOKEN

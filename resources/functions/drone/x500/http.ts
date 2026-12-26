@@ -58,21 +58,33 @@ export function x500ReadinessResponse(options: { fresh?: boolean } = {}): Respon
  */
 export async function x500ReadinessAsyncResponse(
   request?: { url?: string, headers: Headers },
-  options: { fresh?: boolean } = {},
+  options: {
+    fresh?: boolean
+    probe?: () => Promise<ReturnType<typeof runX500Doctor>>
+    now?: () => number
+    resetCache?: boolean
+  } = {},
 ): Promise<Response> {
   const denied = authorizeCamera(request ?? { headers: new Headers() }) ?? rejectQuery(request?.url)
   if (denied) return denied
   try {
     const state = readinessState()
-    const now = performance.now()
+    if (options.resetCache) {
+      state.cachedAtMs = -Infinity
+      state.cachedPayload = null
+      state.inFlight = null
+    }
+    const clock = options.now ?? (() => performance.now())
+    const runProbe = options.probe ?? runX500DoctorAsync
+    const now = clock()
     if (!options.fresh && state.cachedPayload && now - state.cachedAtMs <= cacheTtlMs) {
       return Response.json(state.cachedPayload, { headers })
     }
     if (!state.inFlight) {
-      state.inFlight = runX500DoctorAsync().then((report) => {
+      state.inFlight = runProbe().then((report) => {
         const next = publicX500Readiness(report)
         state.cachedPayload = next
-        state.cachedAtMs = performance.now()
+        state.cachedAtMs = clock()
         return next
       }).finally(() => { state.inFlight = null })
     }
