@@ -1,0 +1,311 @@
+<script server>
+declare const current: string | undefined
+declare const theme: string | undefined
+
+interface NavLink {
+  href: string
+  label: string
+  external?: boolean
+  accent?: boolean
+  current?: boolean
+}
+
+const activePath = typeof current === 'undefined' ? '/' : current
+const isLight = typeof theme !== 'undefined' && theme === 'light'
+
+const routeLinks: Record<string, NavLink[]> = {
+  '/': [
+    { href: '/setup', label: 'X500 + Pi 5 Setup', accent: true },
+    { href: '#simulation', label: 'Simulator' },
+    { href: '#workflows', label: 'Workflows' },
+    { href: '/camera', label: 'Camera' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/docs', label: 'Docs' },
+    { href: '#hardware', label: 'Hardware' },
+    { href: 'https://github.com/stacksjs/drone', label: 'Source', external: true },
+  ],
+  '/setup': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/setup', label: 'X500 + Pi 5 Setup', current: true },
+    { href: '/camera', label: 'Camera tracking' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/diagnostics', label: 'Diagnostics' },
+    { href: '/docs/x500-quickstart', label: 'Quick Start' },
+  ],
+  '/camera': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/setup', label: 'X500 + Pi 5 Setup' },
+    { href: '/camera', label: 'Camera tracking', current: true },
+    { href: '/vision', label: 'Target fusion' },
+    { href: '/diagnostics', label: 'Diagnostics' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues', label: 'Roadmap', external: true },
+  ],
+  '/vision': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/camera', label: 'Camera tracking' },
+    { href: '/vision', label: 'Target fusion', current: true },
+    { href: '/missions', label: 'Missions' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/17', label: 'Roadmap', external: true },
+  ],
+  '/diagnostics': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/camera', label: 'Camera tracking' },
+    { href: '/diagnostics', label: 'Diagnostics', current: true },
+    { href: '/missions', label: 'Missions' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/9', label: 'Roadmap', external: true },
+  ],
+  '/missions': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/camera', label: 'Camera tracking' },
+    { href: '/vision', label: 'Target fusion' },
+    { href: '/diagnostics', label: 'Diagnostics' },
+    { href: '/missions', label: 'Missions', current: true },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/30', label: 'Roadmap', external: true },
+  ],
+  '/mapping': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/vision', label: 'Target fusion' },
+    { href: '/mapping', label: 'Aerial mapping', current: true },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/18', label: 'Roadmap', external: true },
+  ],
+  '/volumes': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/mapping', label: 'Aerial mapping' },
+    { href: '/volumes', label: 'Stockpile volumes', current: true },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/19', label: 'Roadmap', external: true },
+  ],
+  '/inspection': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/inspection', label: 'Asset inspection', current: true },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/20', label: 'Roadmap', external: true },
+  ],
+  '/incidents': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/incidents', label: 'Incidents', current: true },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/23', label: 'Scope and remaining acceptance', external: true },
+  ],
+  '/patrols': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/patrols', label: 'Patrol reviews', current: true },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/24', label: 'Scope and remaining work', external: true },
+  ],
+  '/farm': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/setup', label: 'X500 + Pi 5 Setup' },
+    { href: '/farm', label: 'Farm workspace', current: true },
+    { href: '/marking', label: 'Survey marks' },
+    { href: '/demo', label: 'Farm tour' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/21', label: 'Roadmap', external: true },
+  ],
+  '/marking': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/farm', label: 'Farm workspace' },
+    { href: '/mapping', label: 'Aerial mapping' },
+    { href: '/marking', label: 'Survey marks', current: true },
+    { href: '/docs', label: 'Docs' },
+  ],
+  '/demo': [
+    { href: '/', label: 'stacks / drone', accent: true },
+    { href: '/farm', label: 'Farm field kit' },
+    { href: '/agriculture', label: 'Crop survey' },
+    { href: '/mapping', label: 'Aerial mapping' },
+    { href: '/demo', label: 'Farm tour', current: true },
+  ],
+  '/agriculture': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/inspection', label: 'Asset inspection' },
+    { href: '/agriculture', label: 'Field observations', current: true },
+    { href: '/harvest', label: 'Harvest review' },
+    { href: '/moisture', label: 'Moisture walk' },
+    { href: '/soil', label: 'Soil walk' },
+    { href: '/irrigation', label: 'Irrigation review' },
+    { href: '/ground', label: 'Ground checks' },
+    { href: '/scouting', label: 'Scout review' },
+    { href: '/herd', label: 'Herd count' },
+    { href: '/application', label: 'Application' },
+    { href: '/trial', label: 'Grower walkthrough' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/21', label: 'Roadmap', external: true },
+  ],
+  '/application': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/agriculture', label: 'Field observations' },
+    { href: '/application', label: 'Application', current: true },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/22', label: 'Roadmap', external: true },
+  ],
+  '/harvest': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/inspection', label: 'Asset inspection' },
+    { href: '/agriculture', label: 'Field observations' },
+    { href: '/harvest', label: 'Harvest review', current: true },
+    { href: '/moisture', label: 'Moisture walk' },
+    { href: '/soil', label: 'Soil walk' },
+    { href: '/ground', label: 'Ground checks' },
+    { href: '/application', label: 'Application' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/21', label: 'Roadmap', external: true },
+  ],
+  '/moisture': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/inspection', label: 'Asset inspection' },
+    { href: '/agriculture', label: 'Field observations' },
+    { href: '/harvest', label: 'Harvest review' },
+    { href: '/moisture', label: 'Moisture walk', current: true },
+    { href: '/irrigation', label: 'Irrigation review' },
+    { href: '/ground', label: 'Ground checks' },
+    { href: '/application', label: 'Application' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/21', label: 'Roadmap', external: true },
+  ],
+  '/soil': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/inspection', label: 'Asset inspection' },
+    { href: '/agriculture', label: 'Field observations' },
+    { href: '/harvest', label: 'Harvest review' },
+    { href: '/soil', label: 'Soil walk', current: true },
+    { href: '/irrigation', label: 'Irrigation review' },
+    { href: '/ground', label: 'Ground checks' },
+    { href: '/application', label: 'Application' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/21', label: 'Roadmap', external: true },
+  ],
+  '/irrigation': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/inspection', label: 'Asset inspection' },
+    { href: '/agriculture', label: 'Field observations' },
+    { href: '/harvest', label: 'Harvest review' },
+    { href: '/soil', label: 'Soil walk' },
+    { href: '/irrigation', label: 'Irrigation review', current: true },
+    { href: '/ground', label: 'Ground checks' },
+    { href: '/application', label: 'Application' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/21', label: 'Roadmap', external: true },
+  ],
+  '/ground': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/inspection', label: 'Asset inspection' },
+    { href: '/agriculture', label: 'Field observations' },
+    { href: '/harvest', label: 'Harvest review' },
+    { href: '/soil', label: 'Soil walk' },
+    { href: '/ground', label: 'Ground checks', current: true },
+    { href: '/scouting', label: 'Scout review' },
+    { href: '/herd', label: 'Herd count' },
+    { href: '/application', label: 'Application' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/21', label: 'Roadmap', external: true },
+  ],
+  '/scouting': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/inspection', label: 'Asset inspection' },
+    { href: '/agriculture', label: 'Field observations' },
+    { href: '/harvest', label: 'Harvest review' },
+    { href: '/soil', label: 'Soil walk' },
+    { href: '/ground', label: 'Ground checks' },
+    { href: '/scouting', label: 'Scout review', current: true },
+    { href: '/herd', label: 'Herd count' },
+    { href: '/application', label: 'Application' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/21', label: 'Roadmap', external: true },
+  ],
+  '/herd': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/inspection', label: 'Asset inspection' },
+    { href: '/agriculture', label: 'Field observations' },
+    { href: '/harvest', label: 'Harvest review' },
+    { href: '/soil', label: 'Soil walk' },
+    { href: '/ground', label: 'Ground checks' },
+    { href: '/herd', label: 'Herd count', current: true },
+    { href: '/application', label: 'Application' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/21', label: 'Roadmap', external: true },
+  ],
+  '/trial': [
+    { href: '/', label: 'stacks / drone' },
+    { href: '/missions', label: 'Missions' },
+    { href: '/inspection', label: 'Asset inspection' },
+    { href: '/agriculture', label: 'Field observations' },
+    { href: '/harvest', label: 'Harvest review' },
+    { href: '/soil', label: 'Soil walk' },
+    { href: '/ground', label: 'Ground checks' },
+    { href: '/trial', label: 'Grower walkthrough', current: true },
+    { href: '/application', label: 'Application' },
+    { href: '/docs', label: 'Docs' },
+    { href: 'https://github.com/stacksjs/drone/issues/21', label: 'Roadmap', external: true },
+  ],
+}
+
+const links = routeLinks[activePath] ?? routeLinks['/']!
+const isHome = activePath === '/'
+</script>
+<template>
+  @if(isHome)
+    <header data-site-nav class="flex flex-wrap gap-4 items-center justify-between py-6 border-b border-neutral-700">
+      <a href="/" aria-current="page" class="inline-flex items-center py-2 min-h-11 font-semibold text-lg tracking-tight rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>stacks<span class="mx-2 text-neutral-500">/</span>drone</a>
+      <nav aria-label="Main navigation" class="flex flex-wrap gap-x-5 gap-y-1 items-center text-neutral-300 text-sm">
+        @foreach(links as link)
+          @if(link.external)
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ link.label }} <span aria-hidden="true" class="ml-1">↗</span></a>
+          @elseif(link.href.startsWith('#'))
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ link.label }}</a>
+          @elseif(link.accent)
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 text-emerald-200 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+          @else
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+          @endif
+        @endforeach
+      </nav>
+    </header>
+  @elseif(isLight)
+    <header data-site-nav class="mx-auto px-4 py-4 sm:px-8 max-w-6xl border-b border-stone-300">
+      <nav aria-label="Main navigation" class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        @foreach(links as link)
+          @if(link.current)
+            <a href="{{ link.href }}" aria-current="page" class="inline-flex items-center py-2 min-h-11 font-semibold text-emerald-900 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+          @elseif(link.accent)
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 font-semibold underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+          @else
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+          @endif
+        @endforeach
+      </nav>
+    </header>
+  @else
+    <header data-site-nav class="py-4 border-b border-neutral-700">
+      <nav aria-label="Main navigation" class="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+        @foreach(links as link)
+          @if(link.current)
+            <a href="{{ link.href }}" aria-current="page" class="inline-flex items-center py-2 min-h-11 text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+          @elseif(link.external)
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ link.label }}</a>
+          @else
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+          @endif
+        @endforeach
+      </nav>
+    </header>
+  @endif
+</template>

@@ -8,7 +8,7 @@ const pageDescription = 'Inspect an owned inert-material application mission, me
 @if(farmBuild)
   <FarmNavigation current="/application" />
 @else
-<header class="py-4 border-b border-neutral-700"><nav aria-label="Main navigation" class="flex flex-wrap gap-x-6 gap-y-1 text-sm"><a href="/" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>stacks / drone</a><a href="/missions" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Missions</a><a href="/agriculture" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Field observations</a><a href="/application" aria-current="page" class="inline-block py-2 text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Application</a><a href="/docs" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Docs</a><a href="https://github.com/stacksjs/drone/issues/22" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Roadmap</a></nav></header>
+<SiteHeader current="/application" />
 @endif
 @endsection
 @section('content')

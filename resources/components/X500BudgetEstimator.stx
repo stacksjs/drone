@@ -1,6 +1,7 @@
 <script client>
 import type { PiPowerOption } from '../functions/drone/x500/budget'
 import { defaultX500BudgetInput, estimateX500Budget } from '../functions/drone/x500/budget'
+import { severityLabel, statusBadgeClass } from '../functions/drone/x500/status-ui'
 
 const airframeGrams = state(defaultX500BudgetInput.airframeGrams)
 const batteryGrams = state(defaultX500BudgetInput.batteryGrams)
@@ -122,8 +123,8 @@ function resetBudgetDefaults() {
       <p class="text-neutral-300 text-xs">{{ budgetResult().estimate?.power.piSupplyNote }}</p>
 
       <ul :if="(budgetResult().estimate?.warnings.length ?? 0) > 0" class="space-y-2">
-        <li :for="w in budgetResult().estimate?.warnings || []" :key="w.code" :class="`p-3 text-xs border rounded ${w.severity === 'fail' ? 'text-red-200 border-red-400/60 bg-neutral-950' : 'text-amber-200 border-amber-400/50 bg-neutral-950'}`">
-          {{ w.message }}
+        <li :for="w in budgetResult().estimate?.warnings || []" :key="w.code" :class="`p-3 text-xs border rounded bg-neutral-950 ${statusBadgeClass(w.severity)}`">
+          <span :class="`inline-block mr-2 px-1.5 py-0.5 font-mono text-[11px] border rounded ${statusBadgeClass(w.severity)}`">{{ severityLabel(w.severity) }}</span>{{ w.message }}
         </li>
       </ul>
     </div>

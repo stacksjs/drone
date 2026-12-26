@@ -112,13 +112,109 @@ export async function reviewGround(files: File[], expected: string) {
 
 export type GroundReview = Awaited<ReturnType<typeof reviewGround>>
 
+type GroundReviewSite = GroundReview['sites'][number]
+interface IndexedGroup { id: string, label: string, samples: string[], positions: Map<string, number> }
+interface ReviewIndex {
+  bySample: Map<string, GroundReviewSite>
+  pending: Record<'clear' | 'flagged' | 'unknown', { samples: string[], positions: Map<string, number> }>
+  shortcuts: IndexedGroup[]
+}
+
+const reviewIndexCache = new WeakMap<GroundReview, ReviewIndex>()
+
+function buildPositions(samples: string[]) {
+  const positions = new Map<string, number>()
+  for (let i = 0; i < samples.length; i++) positions.set(samples[i]!, i)
+  return { samples, positions }
+}
+
+function getReviewIndex(review: GroundReview): ReviewIndex {
+  const cached = reviewIndexCache.get(review)
+  if (cached) return cached
+  const bySample = new Map<string, GroundReviewSite>()
+  const clearPending: string[] = []
+  const flaggedPending: string[] = []
+  const unknownPending: string[] = []
+  const pests: string[] = []
+  const weeds: string[] = []
+  const damage: string[] = []
+  const context: string[] = []
+  const zero: string[] = []
+  const uncounted: string[] = []
+  const unchecked: string[] = []
+  const unknown: string[] = []
+
+  for (const site of review.sites) {
+    bySample.set(site.sample, site)
+    if (site.finding === 'unchecked') {
+      if (site.prediction === 'clear') clearPending.push(site.sample)
+      else if (site.prediction === 'flagged') flaggedPending.push(site.sample)
+      else unknownPending.push(site.sample)
+    }
+    if (review.crop) {
+      if (site.finding === 'present') pests.push(site.sample)
+      if (review.detailed) {
+        if (site.weeds === 'present') weeds.push(site.sample)
+        if (site.damage === 'present') damage.push(site.sample)
+        if (site.weeds === 'unchecked' || site.damage === 'unchecked') context.push(site.sample)
+      }
+      if (review.counts) {
+        if (site.count?.pests === 0) zero.push(site.sample)
+        if (site.finding !== 'unchecked' && !site.count) uncounted.push(site.sample)
+      }
+      if (site.finding === 'unchecked') unchecked.push(site.sample)
+      if (site.prediction === 'unknown') unknown.push(site.sample)
+    }
+  }
+
+  const shortcuts: IndexedGroup[] = []
+  if (review.crop) {
+    shortcuts.push({ id: 'pests', label: 'Pest present', ...buildPositions(pests) })
+    if (review.detailed) {
+      shortcuts.push(
+        { id: 'weeds', label: 'Weeds present', ...buildPositions(weeds) },
+        { id: 'damage', label: 'Damage present', ...buildPositions(damage) },
+        { id: 'context', label: 'Weeds or damage unchecked', ...buildPositions(context) },
+      )
+    }
+    if (review.counts) {
+      shortcuts.push(
+        { id: 'zero', label: 'Recorded zero pests', ...buildPositions(zero) },
+        { id: 'uncounted', label: 'Finding without count', ...buildPositions(uncounted) },
+      )
+    }
+    shortcuts.push(
+      { id: 'unchecked', label: 'Pest unchecked', ...buildPositions(unchecked) },
+      { id: 'unknown', label: 'Survey unknown', ...buildPositions(unknown) },
+    )
+  }
+
+  const index: ReviewIndex = {
+    bySample,
+    pending: {
+      clear: buildPositions(clearPending),
+      flagged: buildPositions(flaggedPending),
+      unknown: buildPositions(unknownPending),
+    },
+    shortcuts,
+  }
+  reviewIndexCache.set(review, index)
+  return index
+}
+
+export function findReviewSite(review: GroundReview | null, selected: string) {
+  return review ? getReviewIndex(review).bySample.get(selected) : undefined
+}
+
 export function surveyFollowUp(review: GroundReview | null, selected: string) {
   if (!review) return []
-  const { totals, sites } = review
+  const { totals } = review
+  const { pending } = getReviewIndex(review)
   return (['clear', 'flagged', 'unknown'] as const).map((prediction) => {
-    const pending = sites.filter(site => site.prediction === prediction && site.finding === 'unchecked')
-    const position = pending.findIndex(site => site.sample === selected) + 1
-    const next = pending[position] ?? pending[0]
+    const group = pending[prediction]
+    const idx = group.positions.get(selected)
+    const position = idx === undefined ? 0 : idx + 1
+    const next = group.samples[position] ?? group.samples[0]
     const label = { clear: 'Clear', flagged: 'Flagged', unknown: 'Unknown' }[prediction]
     const bound = prediction === 'clear' ? totals.errorBounds.misses : totals.errorBounds.falseAlarms
     let detail = 'No predictions in this group'
@@ -129,7 +225,7 @@ export function surveyFollowUp(review: GroundReview | null, selected: string) {
       const quantity = bound.min === bound.max ? String(bound.min) : bound.min + ' to ' + bound.max
       detail = (prediction === 'clear' ? 'Misses' : 'False alarms') + ' · ' + quantity + ' of ' + bound.samples
     }
-    return { prediction, label, detail, position, pending: pending.length, next: next?.sample ?? '' }
+    return { prediction, label, detail, position, pending: group.samples.length, next: next ?? '' }
   })
 }
 
@@ -163,25 +259,12 @@ export function pestCountRows(review: GroundReview | null) {
 
 export function cropShortcuts(review: GroundReview | null, selected: string) {
   if (!review?.crop) return []
-  const { sites } = review
-  function group(id: string, label: string, matches: (site: GroundReview['sites'][number]) => boolean) {
-    const members = sites.filter(matches)
-    const position = members.findIndex(site => site.sample === selected) + 1
-    const next = members[position] ?? members[0]
-    return { id, label, position, total: members.length, next: next?.sample ?? '' }
-  }
-  const groups = [group('pests', 'Pest present', site => site.finding === 'present')]
-  if (review.detailed) {
-    groups.push(group('weeds', 'Weeds present', site => site.weeds === 'present'),
-      group('damage', 'Damage present', site => site.damage === 'present'),
-      group('context', 'Weeds or damage unchecked', site => site.weeds === 'unchecked' || site.damage === 'unchecked'))
-  }
-  if (review.counts)
-    groups.push(group('zero', 'Recorded zero pests', site => site.count?.pests === 0),
-      group('uncounted', 'Finding without count', site => site.finding !== 'unchecked' && !site.count))
-  groups.push(group('unchecked', 'Pest unchecked', site => site.finding === 'unchecked'),
-    group('unknown', 'Survey unknown', site => site.prediction === 'unknown'))
-  return groups
+  return getReviewIndex(review).shortcuts.map((group) => {
+    const idx = group.positions.get(selected)
+    const position = idx === undefined ? 0 : idx + 1
+    const next = group.samples[position] ?? group.samples[0]
+    return { id: group.id, label: group.label, position, total: group.samples.length, next: next ?? '' }
+  })
 }
 
 export function reviewDraw(report: GroundReview | null, seed: string, size: string) {

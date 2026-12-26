@@ -8,38 +8,38 @@
       <div>
         <h3 class="font-medium">Local workspaces</h3>
         <p class="mt-2 text-neutral-400">Synthetic workflows and explicit operator review. Camera hardware requires separate on-device validation.</p>
-        <nav aria-label="Local workspaces" class="grid gap-3 sm:grid-cols-2 mt-4 text-emerald-200">
-          <a href="/setup" class="underline underline-offset-4 hover:text-white" data-no-router>X500 + Pi 5 setup hub</a>
-          <a href="/missions" class="underline underline-offset-4 hover:text-white" data-no-router>Vehicle missions</a>
-          <a href="/camera" class="underline underline-offset-4 hover:text-white" data-no-router>Camera tracking</a>
-          <a href="/vision" class="underline underline-offset-4 hover:text-white" data-no-router>Target fusion</a>
-          <a href="/diagnostics" class="underline underline-offset-4 hover:text-white" data-no-router>Diagnostics and replay</a>
-          <a href="/mapping" class="underline underline-offset-4 hover:text-white" data-no-router>Aerial survey collection</a>
-          <a href="/volumes" class="underline underline-offset-4 hover:text-white" data-no-router>Stockpile volumes</a>
-          <a href="/inspection" class="underline underline-offset-4 hover:text-white" data-no-router>Asset inspection</a>
-          <a href="/agriculture" class="underline underline-offset-4 hover:text-white" data-no-router>Crop and livestock observations</a>
-          <a href="/application" class="underline underline-offset-4 hover:text-white" data-no-router>Inert-material application</a>
-          <a href="/incidents" class="underline underline-offset-4 hover:text-white" data-no-router>Authorized incident workspace</a>
-          <a href="/patrols" class="underline underline-offset-4 hover:text-white" data-no-router>Patrol reviews</a>
-          <a href="/farm" class="underline underline-offset-4 hover:text-white" data-no-router>Farm field kit</a>
-          <a href="/demo" class="underline underline-offset-4 hover:text-white" data-no-router>Farm demo walkthrough</a>
-          <a href="/marking" class="underline underline-offset-4 hover:text-white" data-no-router>Survey marker worksheet</a>
+        <nav aria-label="Local workspaces" class="grid gap-x-3 gap-y-1 sm:grid-cols-2 mt-4 text-emerald-200">
+          <a href="/setup" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>X500 + Pi 5 setup hub</a>
+          <a href="/missions" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Vehicle missions</a>
+          <a href="/camera" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Camera tracking</a>
+          <a href="/vision" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Target fusion</a>
+          <a href="/diagnostics" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Diagnostics and replay</a>
+          <a href="/mapping" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Aerial survey collection</a>
+          <a href="/volumes" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Stockpile volumes</a>
+          <a href="/inspection" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Asset inspection</a>
+          <a href="/agriculture" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Crop and livestock observations</a>
+          <a href="/application" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Inert-material application</a>
+          <a href="/incidents" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Authorized incident workspace</a>
+          <a href="/patrols" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Patrol reviews</a>
+          <a href="/farm" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Farm field kit</a>
+          <a href="/demo" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Farm demo walkthrough</a>
+          <a href="/marking" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Survey marker worksheet</a>
         </nav>
       </div>
       <div>
         <h3 class="font-medium">Development guides</h3>
         <p class="mt-2 text-neutral-400">Build on the owned runtime, examine modeled operations and follow the remaining implementation work.</p>
-        <nav aria-label="Development guides" class="grid gap-3 sm:grid-cols-2 mt-4 text-emerald-200">
-          <a href="/docs/runtime" class="underline underline-offset-4 hover:text-white" data-no-router>Owned runtime bench</a>
-          <a href="/docs/vehicles" class="underline underline-offset-4 hover:text-white" data-no-router>Air, ground and marine profiles</a>
-          <a href="/docs/open-farming" class="underline underline-offset-4 hover:text-white" data-no-router>Open Farming integration</a>
-          <a href="/docs/patrol-cli" class="underline underline-offset-4 hover:text-white" data-no-router>Patrol and docking model</a>
-          <a href="/docs/cargo-delivery" class="underline underline-offset-4 hover:text-white" data-no-router>Cargo delivery model</a>
-          <a href="/docs/cinema" class="underline underline-offset-4 hover:text-white" data-no-router>Camera reframe model</a>
-          <a href="/docs/environment" class="underline underline-offset-4 hover:text-white" data-no-router>Environmental sampling</a>
-          <a href="/docs/antenna" class="underline underline-offset-4 hover:text-white" data-no-router>Antenna pointing model</a>
-          <a href="/docs/roadmap/feature-coverage" class="underline underline-offset-4 hover:text-white" data-no-router>Feature coverage and roadmap</a>
-          <a href="/docs/validation" class="underline underline-offset-4 hover:text-white" data-no-router>Validation evidence</a>
+        <nav aria-label="Development guides" class="grid gap-x-3 gap-y-1 sm:grid-cols-2 mt-4 text-emerald-200">
+          <a href="/docs/runtime" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Owned runtime bench</a>
+          <a href="/docs/vehicles" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Air, ground and marine profiles</a>
+          <a href="/docs/open-farming" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Open Farming integration</a>
+          <a href="/docs/patrol-cli" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Patrol and docking model</a>
+          <a href="/docs/cargo-delivery" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Cargo delivery model</a>
+          <a href="/docs/cinema" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Camera reframe model</a>
+          <a href="/docs/environment" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Environmental sampling</a>
+          <a href="/docs/antenna" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Antenna pointing model</a>
+          <a href="/docs/roadmap/feature-coverage" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Feature coverage and roadmap</a>
+          <a href="/docs/validation" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 hover:text-white" data-no-router>Validation evidence</a>
         </nav>
       </div>
     </div>

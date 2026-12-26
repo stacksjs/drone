@@ -93,8 +93,8 @@ function utc(value: string | number | null) { return value === null ? '' : `${ne
       <button type="submit" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4">Continue</button>
     </form>
     <div :if="connected()" class="flex flex-wrap gap-4 items-center mt-6">
-      <button type="button" @click="disconnect()" class="px-4 py-2 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200">Disconnect and clear</button>
-      <button type="button" @click="model.refresh()" :disabled="review().busy" class="px-4 py-2 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Refresh</button>
+      <button type="button" @click="disconnect()" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200">Disconnect and clear</button>
+      <button type="button" @click="model.refresh()" :disabled="review().busy" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Refresh</button>
       <span class="text-neutral-400 text-sm">{{ review().scheduleKey }}</span>
     </div>
     <p :if="review().error" role="alert" class="mt-5 p-4 leading-relaxed text-red-200 border border-red-400 rounded">{{ review().error }}</p>

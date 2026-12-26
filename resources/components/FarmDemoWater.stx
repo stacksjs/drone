@@ -1,0 +1,103 @@
+<script client>
+import { firstStripStep, lastWaterStep, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
+import { closeFarmDemoPanel, getFarmDemoBus, subscribeFarmDemoBus } from '../functions/drone/agriculture/demo-panel-bus'
+
+const bus = state(getFarmDemoBus())
+const unsubscribe = subscribeFarmDemoBus(next => bus.set(next))
+const open = derived(() => bus().panel === 'water')
+const runningWater = state(false)
+const waterStep = state(lastWaterStep)
+const readings = derived(() => waterFrames(waterStep()))
+const headingRef = useRef<HTMLHeadingElement>('waterHeading')
+
+function playWater() {
+  if (waterStep() === lastWaterStep) waterStep.set(0)
+  runningWater.set(!runningWater())
+}
+
+function inspectStrip() {
+  runningWater.set(false)
+  waterStep.set(firstStripStep)
+}
+
+function seekWater(event: Event) {
+  runningWater.set(false)
+  waterStep.set(Number((event.target as HTMLInputElement).value))
+}
+
+const waterTimer = useInterval(() => {
+  if (!open() || !runningWater()) return
+  waterStep.set(Math.min(waterStep() + 5, lastWaterStep))
+  if (waterStep() === lastWaterStep) runningWater.set(false)
+}, 50, { whileVisible: true, immediate: false })
+
+let wasOpen = false
+effect(() => {
+  const isOpen = open()
+  if (isOpen && !wasOpen) {
+    runningWater.set(false)
+    waterStep.set(lastWaterStep)
+    void nextTick(() => headingRef.current?.focus())
+  }
+  else if (!isOpen && wasOpen) {
+    runningWater.set(false)
+  }
+  wasOpen = isOpen
+})
+
+effect(() => {
+  if (open() && runningWater()) waterTimer.resume()
+  else waterTimer.pause()
+})
+
+onDestroy(() => { waterTimer.pause(); unsubscribe() })
+</script>
+
+<template>
+  <section :if="open()" aria-label="Water shutoff replay">
+    <button type="button" id="back-water" @click="closeFarmDemoPanel()" class="inline-flex items-center mt-4 py-2 min-h-11 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
+    <h2 ref="waterHeading" tabindex="-1" class="mt-4 font-semibold text-3xl tracking-tight sm:text-5xl focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Did the water stop?</h2>
+    <p class="mt-3 leading-relaxed">The aircraft landed in all three simulations. Replay the sensor readings to see which run ended with water still flowing.</p>
+    <div class="mt-5 p-5 text-white bg-emerald-950 rounded-xl">
+      <div class="flex gap-3 items-center">
+        <button id="water-play" type="button" @click="playWater()" class="px-4 py-3 min-h-11 font-semibold text-emerald-950 bg-lime-300 rounded-lg">{{ runningWater() ? 'Pause' : waterStep() === lastWaterStep ? 'Replay' : 'Play' }}</button>
+        <input id="water-seek" aria-label="Time since simulated stop requests" type="range" min="0" :max="lastWaterStep" :value="waterStep()" @input="seekWater($event)" class="min-w-0 w-full">
+      </div>
+      <p aria-live="polite" class="mt-3 text-emerald-100 text-sm">2× playback · Step {{ waterStep() }} / {{ lastWaterStep }} · Additional water after each stop request · Scale 0 to 50 mL</p>
+      <button id="water-strip" type="button" @click="inspectStrip()" class="inline-flex items-center mt-2 py-2 min-h-11 font-semibold underline">Jump to first modeled water inside the protected strip</button>
+      <div data-water-row :for="reading in readings()" :key="reading.name" class="mt-4">
+        <div class="flex flex-wrap gap-2 items-center justify-between">
+          <h3 class="font-semibold">{{ reading.name }}</h3>
+          <span class="font-mono text-lime-200" data-after>{{ reading.amount }} mL</span>
+        </div>
+        <svg class="my-2 w-full" height="10" aria-hidden="true">
+          <rect width="100%" height="10" rx="5" fill="#346356"/>
+          <rect :width="reading.width + '%'" height="10" rx="5" :fill="reading.verified ? '#8fd6f4' : '#ffab62'"/>
+        </svg>
+        <p class="font-mono text-emerald-100 text-sm">{{ reading.time }} s · {{ reading.flow }} mL/s {{ reading.ended ? '· Last reading' : '' }}</p>
+        <p data-strip :class="reading.reached ? 'text-orange-200 font-bold' : 'text-emerald-100'">{{ reading.strip }} mL inside strip so far</p>
+      </div>
+    </div>
+    <h3 class="mb-3 mt-6 font-semibold text-xl">Full run results</h3>
+    <p class="mb-4 leading-relaxed">North is up. Each square spans 0.5 m. Yellow cells touch the protected strip. A blue mark means water landed outside the strip in that cell. A red cross means water reached the strip. Both can occur in one cell. Symbols show presence only.</p>
+    <div class="grid gap-3 lg:grid-cols-3" id="water-results">
+      <article :for="run in waterMaps" :key="run.name" class="p-5 bg-white rounded-xl">
+        <h4 class="font-semibold">{{ run.name }}</h4>
+        <p :class="run.verified ? 'text-emerald-800 font-bold' : 'text-red-800 font-bold'">{{ run.verified ? 'Closure verified' : 'Blocked · Still flowing' }}</p>
+        <svg data-water-map class="block mx-auto my-4" width="160" height="280" viewBox="0 0 160 280" role="img" :aria-label="run.name + ' simulated deposits, ' + run.hits + ' cells with water inside the exclusion'">
+          <path :d="run.field" fill="#eef4f0" stroke="#b3c6be"/>
+          <path :d="run.protectedCells" fill="#ffdf85" stroke="#94712d"/>
+          <path data-wet :d="run.wet" fill="#07589f"/>
+          <path data-breach :d="run.breaches" stroke="#a51919" stroke-width="3"/>
+        </svg>
+        <p class="font-semibold">{{ run.hits }} cells with water inside the exclusion</p>
+        <p class="mt-3">{{ run.emittedMl }} mL released in total</p>
+        <p>{{ run.excludedMl }} mL inside exclusion</p>
+        <p>{{ run.outsideMl }} mL outside field</p>
+        <p class="mt-3">{{ run.covered }} m² covered</p>
+        <p>{{ run.missed }} m² missed</p>
+      </article>
+    </div>
+    <p class="mt-4 leading-relaxed text-sm">Coverage uses the full 27.52 m² outside the exclusion. A wet patch does not establish a correct dose. Only the two wet simulations had a separate water grant. In the failed run, water reached the protected area and flow was still present at the last reading. Stop and investigate before any further use.</p>
+  </section>
+</template>

@@ -17,6 +17,14 @@ const areas = derived(() => repeat()?.reviewAreaHa ?? visit()?.areaHa)
 const checks = derived(() => visit()?.validation)
 const trial = derived(() => checks()?.trial)
 const criteria = derived(() => visit()?.criteria)
+function plotPattern(status: string): string {
+  const lower = status.toLowerCase()
+  if (lower.includes('false') || lower.includes('missed') || lower.includes('disagree')) return 'url(#harv-pat-disagree)'
+  if (lower.includes('verify')) return 'url(#harv-pat-verify)'
+  if (lower.includes('unknown')) return 'url(#harv-pat-unknown)'
+  if (lower.includes('unconfirmed') || lower.includes('unchecked') || lower.includes('pending')) return 'url(#harv-pat-pending)'
+  return ''
+}
 let generation = 0
 
 function selectNext(id: string | undefined) {
@@ -140,8 +148,15 @@ async function openFiles(event: Event) {
               <button type="button" :aria-pressed="zoom()" @click="zoom.set(!zoom())" class="py-3 text-emerald-200 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ zoom() ? 'Show whole field' : 'Fit selected zone' }}</button>
             </div>
             <svg data-harvest-map viewBox="0 0 320 320" role="img" aria-label="Harvest comparison by zone. Selected samples are circles and independent checks are squares." class="block w-full bg-neutral-900 rounded">
+              <defs>
+                <pattern id="harv-pat-disagree" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#ffffff" stroke-opacity="0.32" stroke-width="2" /></pattern>
+                <pattern id="harv-pat-verify" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#ffffff" stroke-opacity="0.32" stroke-width="2" /></pattern>
+                <pattern id="harv-pat-pending" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.4" fill="#ffffff" fill-opacity="0.32" /></pattern>
+                <pattern id="harv-pat-unknown" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 3H6" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1" /></pattern>
+              </defs>
               <g :for="plot in map()?.visible ?? []" :key="plot.id">
                 <rect data-harvest-plot :x="plot.x" :y="plot.y" :width="plot.width" :height="plot.height" :fill="plot.fill" stroke="#171717" stroke-width="1" @click="selected.set(plot.id)" class="cursor-pointer" />
+                <rect :if="plotPattern(plot.status)" :x="plot.x" :y="plot.y" :width="plot.width" :height="plot.height" :fill="plotPattern(plot.status)" class="pointer-events-none" />
                 <text :x="plot.x + 7" :y="plot.y + 17" fill="white" font-size="12" class="pointer-events-none" x-text="plot.label"></text>
               </g>
               <rect data-harvest-focus :x="map()?.focus.x" :y="map()?.focus.y" :width="map()?.focus.width" :height="map()?.focus.height" fill="none" stroke="white" stroke-width="2" class="pointer-events-none" />
@@ -149,7 +164,7 @@ async function openFiles(event: Event) {
               <rect :for="site in map()?.independent ?? []" :key="site.location + '-' + site.text + '-' + site.evidence" data-harvest-independent :x="site.x - 4" :y="site.y - 4" width="8" height="8" fill="#fde68a" stroke="#171717" class="pointer-events-none" />
             </svg>
             <p data-harvest-size class="mt-2 font-mono text-xs">{{ visit()?.crs }} · {{ map()?.widthM }} m × {{ map()?.heightM }} m</p>
-            <p class="mt-3 text-neutral-300 text-sm">Red marks disagreement. Grey means unknown. Amber means unconfirmed. Green and blue show agreement on ready and hold respectively.</p>
+            <p class="mt-3 text-neutral-300 text-sm">Red (diagonal hatch) marks disagreement. Grey (horizontal lines) means unknown. Amber (dotted) means unconfirmed. Green and blue (solid) show agreement on ready and hold respectively.</p>
             <p :if="repeat()?.requiresHarvestCheck" class="mt-2 text-sm">Purple marks a recorded harvest requiring verification.</p>
             <p class="mt-2 text-neutral-400 text-sm">Only selected samples are shown. Markers can overlap. Use the zone list for small plots.</p>
           </div>

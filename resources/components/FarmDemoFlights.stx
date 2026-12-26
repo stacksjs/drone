@@ -1,0 +1,103 @@
+<script client>
+import { closeFarmDemoPanel, getFarmDemoBus, subscribeFarmDemoBus } from '../functions/drone/agriculture/demo-panel-bus'
+import seed from '../functions/drone/agriculture/demo-seed.json'
+
+const bus = state(getFarmDemoBus())
+const unsubscribe = subscribeFarmDemoBus(next => bus.set(next))
+const open = derived(() => bus().panel === 'flights')
+const flight = state(0)
+const recording = derived(() => seed.flights[flight()]!)
+const lastFlightStep = derived(() => Math.max(0, recording().samples.length - 1))
+const step = state(Math.max(0, seed.flights[0]!.samples.length - 1))
+const playing = state(false)
+const sample = derived(() => recording().samples[Math.min(step(), lastFlightStep())]!)
+const line = derived(() => recording().samples.slice(0, Math.min(step(), lastFlightStep()) + 1).map(p => p[0] + ',' + p[1]).join(' '))
+const headingRef = useRef<HTMLHeadingElement>('flightsHeading')
+
+function selectFlight(index: number) {
+  playing.set(false)
+  flight.set(index)
+  step.set(Math.max(0, seed.flights[index]!.samples.length - 1))
+}
+
+function playFlight() {
+  if (step() >= lastFlightStep()) step.set(0)
+  playing.set(!playing())
+}
+
+function seek(event: Event) {
+  playing.set(false)
+  step.set(Number((event.target as HTMLInputElement).value))
+}
+
+const flightTimer = useInterval(() => {
+  if (!open() || !playing()) return
+  const next = Math.min(step() + 1, lastFlightStep())
+  step.set(next)
+  if (next >= lastFlightStep()) playing.set(false)
+}, 50, { whileVisible: true, immediate: false })
+
+let wasOpen = false
+effect(() => {
+  const isOpen = open()
+  if (isOpen && !wasOpen) {
+    selectFlight(0)
+    void nextTick(() => headingRef.current?.focus())
+  }
+  else if (!isOpen && wasOpen) {
+    playing.set(false)
+  }
+  wasOpen = isOpen
+})
+
+effect(() => {
+  if (open() && playing()) flightTimer.resume()
+  else flightTimer.pause()
+})
+
+onDestroy(() => { flightTimer.pause(); unsubscribe() })
+</script>
+
+<template>
+  <section :if="open()" aria-label="PX4 flight replay">
+    <button type="button" id="back-tour" @click="closeFarmDemoPanel()" class="inline-flex items-center mt-4 py-2 min-h-11 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
+    <h2 ref="flightsHeading" tabindex="-1" class="mt-6 font-semibold text-3xl tracking-tight sm:text-5xl focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">One field, two flights</h2>
+    <p class="mt-3 text-stone-600">One simulated flight fell to 29% charge on the way home. Splitting the same route kept both flights above the 30% reserve.</p>
+    <div class="grid gap-6 lg:grid-cols-2 mt-7">
+      <section>
+        <div class="flex gap-2 mb-3">
+          <button id="one" type="button" :aria-pressed="flight() === 0" @click="selectFlight(0)" :class="flight() === 0 ? 'px-4 py-3 min-h-11 bg-emerald-950 text-white rounded-lg' : 'px-4 py-3 min-h-11 bg-white rounded-lg'">Flight 1 · {{ seed.flights[0].lanes }} lanes</button>
+          <button id="two" type="button" :aria-pressed="flight() === 1" @click="selectFlight(1)" :class="flight() === 1 ? 'px-4 py-3 min-h-11 bg-emerald-950 text-white rounded-lg' : 'px-4 py-3 min-h-11 bg-white rounded-lg'">Flight 2 · {{ seed.flights[1].lanes }} lanes</button>
+        </div>
+        <div class="p-3 bg-emerald-950 rounded-xl">
+          <svg viewBox="0 0 380 470" width="100%" class="max-h-[46vh]" role="img" aria-label="Recorded simulated flight track over a 24 by 40 metre field. North is up.">
+            <rect x="70" y="35" width="240" height="400" fill="#19483b" stroke="#5c8376"/>
+            <path d="M70 235H310M190 35V435" stroke="#638077" stroke-dasharray="3 4"/>
+            <text x="190" y="21" fill="#e1efe7" font-size="12" text-anchor="middle">NORTH ↑</text>
+            <text x="190" y="457" fill="#c5dbce" font-size="12" text-anchor="middle">24 m</text>
+            <text x="321" y="235" fill="#c5dbce" font-size="12">40 m</text>
+            <polyline id="route" :points="line()" fill="none" stroke="#b8ed9a" stroke-width="2.1" stroke-linejoin="round"/>
+            <circle cx="190" cy="235" r="5" fill="#fff"/>
+            <g :if="flight() === 0"><rect x="180" y="85" width="20" height="10" fill="#ffab62"/><circle cx="190" cy="90" r="16" stroke="#ffab62" fill="none" stroke-width="2"/></g>
+            <circle :cx="sample()[0]" :cy="sample()[1]" r="6" fill="#d3fc70" stroke="#09291d" stroke-width="2"/>
+          </svg>
+        </div>
+        <div class="flex gap-4 items-center mt-4">
+          <button id="play" type="button" @click="playFlight()" class="px-5 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg">{{ playing() ? 'Pause' : step() >= lastFlightStep() ? 'Replay' : 'Play' }}</button>
+          <input id="seek" aria-label="Recording progress" type="range" min="0" :max="lastFlightStep()" :value="step()" @input="seek($event)" class="w-full">
+        </div>
+        <p aria-live="polite" class="mt-2 font-mono text-xs">Step {{ step() }} / {{ lastFlightStep() }} · 25 s playback · Time scaled to fit · North up</p>
+      </section>
+      <section class="p-6 bg-white rounded-xl">
+        <p class="font-mono text-xs">SIMULATED CHARGE &nbsp; / &nbsp; {{ step() >= lastFlightStep() ? 'AFTER LANDING' : sample()[3] }}</p>
+        <strong id="battery" aria-live="polite" class="block mt-2 text-5xl">{{ sample()[2] }}%</strong>
+        <div role="progressbar" aria-label="Simulated battery charge" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="sample()[2]" class="relative my-4 h-3 bg-stone-200 rounded-full"><div :style="'width:' + sample()[2] + '%'" class="h-3 bg-emerald-700 rounded-full"></div><div class="absolute left-[30%] top-0 h-3 w-1 bg-orange-400"></div></div>
+        <p class="text-sm text-stone-600">30% reserve · Minimum {{ recording().minimum + '%' }} on this flight</p>
+        <h3 class="mt-7 font-semibold text-2xl">{{ recording().supported + ' of ' + recording().planned + ' metres' }}</h3>
+        <p class="mt-2 leading-relaxed">{{ flight() === 0 ? 'The orange box marks a gap 34 to 35 metres along lane 5. The recorded positions fell more than one metre west of the line. Inspect this section again.' : 'All eight perpendicular passes had recorded positions within tolerance for every metre. The first flight covered the other 16 lanes.' }}</p>
+        <p class="mt-5 pt-5 leading-relaxed text-sm border-stone-200 border-t">Green traces show sampled position estimates. A metre counts when a sample falls within one metre of both the planned line and altitude. This checks the route only. No photos were taken.</p>
+        <p class="mt-5 text-stone-500 text-xs">Synthetic field · 960 m² · 12 m planned altitude · 150 Wh modeled pack · PX4 1.18.0</p>
+      </section>
+    </div>
+  </section>
+</template>

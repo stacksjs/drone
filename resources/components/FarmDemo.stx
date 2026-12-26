@@ -1,15 +1,34 @@
 <script client>
-import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
-import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, firstStripStep, harvestReveal, lastWaterStep, mapReplay, perimeterReplay, pestVisits, seasons, shortWalk, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
-import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
-import { demoFieldRepeat } from '../functions/drone/agriculture/field-repeat'
-import { markerCosts, modeledPackSeconds, priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
-import { defaultPrices, plotComparison } from '../functions/drone/agriculture/demo-costs'
+import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, mapReplay, perimeterReplay, pestVisits, seasons, shortWalk, spreadingLoss, startDemo } from '../functions/drone/agriculture/demo'
+import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
+import type { FarmDemoPanel } from '../functions/drone/agriculture/demo-panel-bus'
+import { closeFarmDemoPanel, getFarmDemoBus, openFarmDemoPanel, setFarmDemoCostScene, subscribeFarmDemoBus, triggerFarmDemoReset } from '../functions/drone/agriculture/demo-panel-bus'
 import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
 import seed from '../functions/drone/agriculture/demo-seed.json'
 
+const bus = state(getFarmDemoBus())
+const unsubscribe = subscribeFarmDemoBus(next => bus.set(next))
+const panel = derived(() => bus().panel)
+const discussing = derived(() => panel() === 'debrief')
+const maizeOpen = derived(() => panel() === 'maize')
+const checking = derived(() => panel() === 'alignment')
+const inTour = derived(() => panel() === 'tour')
+
+const farmStart = useRef<HTMLElement>('farmStart')
+const toggleBtn = useRef<HTMLButtonElement>('toggleBtn')
+const flightsBtn = useRef<HTMLButtonElement>('flightsBtn')
+const alignmentBtn = useRef<HTMLButtonElement>('alignmentBtn')
+const maizeBtn = useRef<HTMLButtonElement>('maizeBtn')
+const waterBtn = useRef<HTMLButtonElement>('waterBtn')
+const debriefBtn = useRef<HTMLButtonElement>('debriefBtn')
+const debriefBackBtn = useRef<HTMLButtonElement>('debriefBackBtn')
+
+/** Each view replaces the one below the header, so a reader who had scrolled down starts it from the top. */
+function toStart() {
+  void nextTick(() => farmStart.current?.scrollIntoView())
+}
+
 const player = state(startDemo())
-const discussing = state(false)
 const pendingChoice = state(-1)
 const answers = state<number[]>([])
 const confirmingResetDiscussion = state(false)
@@ -17,20 +36,11 @@ const promptItem = derived(() => prompts[answers().length])
 const report = derived(() => partnerReview(answers()))
 const topicIndex = state(-1)
 const topic = derived(() => report()?.revisit[topicIndex()])
+
 function saveTour() {
   return { frame: player(), map: mapOpen(), profile: profileOpen(), walk: walking(), pests: pestMode(), shared: sharing(), repeat: loop() }
 }
 const pausedTour = state<ReturnType<typeof saveTour> | null>(null)
-const farmStart = useRef<HTMLElement>('farmStart')
-/** Each view replaces the one below the header, so a reader who had scrolled down starts it from the top. */
-function toStart() {
-  void nextTick(() => farmStart.current?.scrollIntoView())
-}
-function closeDiscussion() {
-  confirmingResetDiscussion.set(false)
-  discussing.set(false)
-  toStart()
-}
 function revisitTopic(position: number) {
   const item = report()?.revisit[position]
   if (!item) return
@@ -44,7 +54,7 @@ function revisitTopic(position: number) {
   loop.set(false)
   topicIndex.set(position)
   player.set(startDemo(item.index, false, true))
-  discussing.set(false)
+  closeFarmDemoPanel()
 }
 function openDiscussion() {
   toStart()
@@ -61,7 +71,13 @@ function openDiscussion() {
   }
   else player.set({ ...player(), playing: false })
   topicIndex.set(-1)
-  discussing.set(true)
+  openFarmDemoPanel('debrief')
+  void nextTick(() => debriefBackBtn.current?.focus({ preventScroll: true }))
+}
+function closeDiscussion() {
+  confirmingResetDiscussion.set(false)
+  closeFarmDemoPanel()
+  toStart()
 }
 function resetDiscussion() {
   answers.set([])
@@ -79,6 +95,12 @@ function recordAnswer() {
   pendingChoice.set(-1)
   if (promptItem()) answers.set([...answers(), choice])
 }
+function openSubView(target: Exclude<FarmDemoPanel, 'tour' | 'debrief'>) {
+  player.set({ ...player(), playing: false })
+  openFarmDemoPanel(target)
+  toStart()
+}
+
 const workload = state(10)
 const costScene = derived(() => player().index === chapters.length - 1)
 const pestScene = derived(() => chapters[player().index]!.tab === 'Pests')
@@ -111,128 +133,6 @@ function selectGap(index: number) {
 const later = derived(() => player().tick >= duration / 2)
 const edgeFrame = derived(() => perimeterReplay[later() ? 1 : 0]!)
 const mapFrame = derived(() => mapReplay[later() ? 1 : 0]!)
-const detailMm = state(25)
-const detailLimit = derived(() => seed.capacity.detail.find(row => row.detailMm === detailMm())!)
-const moveMinutes = state(0)
-const fieldWindow = state('120')
-const chargedPacks = state('2')
-const packSeconds = state(modeledPackSeconds)
-const sharedAccess = state(false)
-const sevenAccess = state(false)
-const twelveAccess = state(false)
-const twelveMarkers = state(false)
-const missingFlight = state(0)
-const joinFrame = derived(() => seed.capacity.joins.frames[missingFlight()]!)
-function changeFlight(event: Event) {
-  missingFlight.set(Number((event.target as HTMLInputElement).value))
-}
-const layouts = derived(() => [
-  seed.capacity.split, seed.capacity.dense,
-  ...(sharedAccess() ? [seed.capacity.sharedHome] : []),
-  ...(sevenAccess() ? [seed.capacity.seven] : []),
-  ...(twelveAccess() ? [seed.capacity.twelve] : []),
-])
-const shortfalls = derived(() => siteShortfalls(layouts(),
-  moveMinutes(), fieldWindow(), chargedPacks(), packSeconds()))
-const driveTime = state('0')
-const setupTime = state('0')
-const processingTime = state('0')
-const trip = derived(() => priceSiteVisits(seed.sharedLedger, layouts(),
-  moveMinutes(), driveTime(), setupTime(), processingTime(), fieldWindow(), chargedPacks(), packSeconds()))
-const reviewSeconds = state('60')
-const lostRun = state(16)
-const recovery = derived(() => demoFieldRepeat(seed.sharedLedger, { ...seed.capacity.twelve, ...seed.capacity.recovery },
-  trip(), moveMinutes(), fieldWindow(), chargedPacks(), packSeconds(), reviewSeconds(), lostRun()))
-function chooseLoss(event: Event) {
-  pausePlot()
-  lostRun.set(Number((event.target as HTMLInputElement).value))
-}
-function loadRecovery(spare: boolean) {
-  loadMarkerExample(true)
-  chargedPacks.set(spare ? '25' : '24')
-}
-const markSeconds = state('5')
-const placeSeconds = state('0')
-const outsideMarkers = state(false)
-const markerReady = derived(() => trip()?.plans.some(p => p.sites === (twelveMarkers() ? 12 : 7)) ?? false)
-const markerBid = derived(() => markerCosts(seed.sharedLedger, trip(), twelveMarkers() ? seed.twelveMarkerPlans : seed.markerPlans,
-  markSeconds(), placeSeconds(), outsideMarkers(), twelveMarkers() ? 12 : 7))
-function toggleSeven() {
-  outsideMarkers.set(false)
-  sevenAccess.set(!sevenAccess())
-  twelveMarkers.set(!sevenAccess() && twelveAccess())
-}
-function toggleTwelve() {
-  outsideMarkers.set(false)
-  twelveAccess.set(!twelveAccess())
-  twelveMarkers.set(twelveAccess())
-}
-const blockedVisit = derived(() => shortfalls()?.every(gap => gap.extraMinutes > 0 || gap.extraPacks > 0 || gap.extraSeconds > 0))
-const onePack = state(false)
-const delayedDrive = state(false)
-const plotRetry = state(false)
-const plotQuote = state('2150.00')
-const visitCase = derived(() => seed.visit.cases.find(row =>
-  row.chargedPackLimit === (onePack() ? 1 : 2) && row.delay === (delayedDrive() ? 60 : 0))!)
-const visitMargin = derived(() => {
-  const seconds = Math.abs(visitCase().marginSeconds)
-  const minutes = Math.floor(seconds / 60)
-  return (minutes ? minutes + ' min ' : '') + (seconds % 60) + ' seconds ' + (visitCase().marginSeconds < 0 ? 'over' : 'spare')
-})
-const plotOffer = derived(() => plotComparison(visitCase(), plotRetry(), plotQuote()))
-function pausePlot() { player.set({ ...player(), playing: false }) }
-function repeatPlot() {
-  pausePlot()
-  plotRetry.set(!plotRetry())
-}
-function changeVisit(pack: boolean) {
-  pausePlot()
-  if (pack) onePack.set(!onePack())
-  else delayedDrive.set(!delayedDrive())
-}
-function loadMarkerExample(twelve: boolean) {
-  pausePlot()
-  sharedAccess.set(false)
-  sevenAccess.set(!twelve)
-  twelveAccess.set(twelve)
-  twelveMarkers.set(twelve)
-  missingFlight.set(0)
-  reviewSeconds.set('60')
-  lostRun.set(16)
-  moveMinutes.set(3)
-  fieldWindow.set('545')
-  chargedPacks.set('32')
-  packSeconds.set('720')
-  driveTime.set('40')
-  setupTime.set('15')
-  processingTime.set('45')
-  markSeconds.set('5')
-  placeSeconds.set('0')
-  outsideMarkers.set(false)
-}
-function resetTrip() {
-  plotRetry.set(false)
-  plotQuote.set('2150.00')
-  onePack.set(false)
-  delayedDrive.set(false)
-  sharedAccess.set(false)
-  sevenAccess.set(false)
-  twelveAccess.set(false)
-  twelveMarkers.set(false)
-  missingFlight.set(0)
-  reviewSeconds.set('60')
-  lostRun.set(16)
-  moveMinutes.set(0)
-  fieldWindow.set('120')
-  chargedPacks.set('2')
-  packSeconds.set(modeledPackSeconds)
-  driveTime.set('0')
-  setupTime.set('0')
-  processingTime.set('0')
-  markSeconds.set('5')
-  placeSeconds.set('0')
-  outsideMarkers.set(false)
-}
 const pestMode = state('patches')
 const spreading = derived(() => pestMode() === 'spread')
 const onWalk = derived(() => pestScene() && pestMode() === 'walk')
@@ -246,8 +146,7 @@ function selectScene(index: number) {
   mapOpen.set('plan')
   profileOpen.set(false)
   walking.set(false)
-  resetTrip()
-  detailMm.set(25)
+  triggerFarmDemoReset()
   pestMode.set('patches')
   player.set(startDemo(index, false))
 }
@@ -266,7 +165,7 @@ const sharing = state(false)
 const remap = state(false)
 const forecast = derived(() => sharing() ? Math.min(2, Math.floor(player().tick * 3 / duration)) : -1)
 const sharedBid = derived(() => {
-  const row = farmForecasts.find(item => item.detailMm === detailMm())!
+  const row = farmForecasts.find(item => item.detailMm === bus().detailMm) ?? farmForecasts[0]!
   return (remap() ? row.remaps : row.stages)[forecast()]
 })
 const comparison = derived(() => sharedBid() ?? quotes()?.find(s => s.hectares === workload()))
@@ -303,8 +202,7 @@ function restartTour() {
   mapOpen.set('plan')
   profileOpen.set(false)
   walking.set(false)
-  resetTrip()
-  detailMm.set(25)
+  triggerFarmDemoReset()
   pestMode.set('patches')
   sharing.set(false)
   remap.set(false)
@@ -319,112 +217,46 @@ function toggle() {
   player.set(p.tick === duration ? startDemo(p.tour ? 0 : p.index, p.tour, true) : { ...p, playing: !p.playing })
 }
 const tourTimer = useInterval(() => {
-  if (player().playing && !maizeOpen() && !checking() && !reviewing() && !comparing() && !discussing()) player.set(advanceDemo(player(), speed(), loop()))
+  if (player().playing && inTour()) player.set(advanceDemo(player(), speed(), loop()))
 }, 100, { whileVisible: true, immediate: false })
-const maizeOpen = state(false)
-const maizeDay = state(maizeDates[0]!)
-const revealed = state(false)
-const maize = derived(() => maizeReview(maizeDay()))
-function chooseDay(day: string) {
-  revealed.set(false)
-  maizeDay.set(day)
-}
-function showMaize() {
-  player.set({ ...player(), playing: false })
-  chooseDay(maizeDates[0]!)
-  maizeOpen.set(true)
-  toStart()
-}
-function closeMaize() {
-  maizeOpen.set(false)
-  toStart()
-}
-const checking = state(false)
-const runIndex = state(0)
-const expanded = state(false)
-const alignment = derived(() => alignmentReview(runIndex()))
-function showAlignment() {
-  player.set({ ...player(), playing: false })
-  runIndex.set(0)
-  expanded.set(false)
-  checking.set(true)
-  toStart()
-}
-function closeAlignment() {
-  checking.set(false)
-  toStart()
-}
-const reviewing = state(false)
-const flight = state(0)
-const step = state(500)
-const playing = state(false)
-const recording = derived(() => seed.flights[flight()]!)
-const sample = derived(() => recording().samples[step()]!)
-const line = derived(() => recording().samples.slice(0, step() + 1).map(p => p[0] + ',' + p[1]).join(' '))
-function selectFlight(index: number) {
-  playing.set(false)
-  flight.set(index)
-  step.set(500)
-}
-function showFlights(open: boolean) {
-  player.set({ ...player(), playing: false })
-  selectFlight(0)
-  reviewing.set(open)
-  toStart()
-}
-function playFlight() {
-  if (step() === 500) step.set(0)
-  playing.set(!playing())
-}
-function seek(event: Event) {
-  playing.set(false)
-  step.set(Number((event.target as HTMLInputElement).value))
-}
-const flightTimer = useInterval(() => {
-  if (!reviewing() || !playing()) return
-  step.set(step() + 1)
-  if (step() === 500) playing.set(false)
-}, 50, { whileVisible: true, immediate: false })
-const comparing = state(false)
-const runningWater = state(false)
-const waterStep = state(lastWaterStep)
-const readings = derived(() => waterFrames(waterStep()))
-function showWater(open: boolean) {
-  player.set({ ...player(), playing: false })
-  runningWater.set(false)
-  waterStep.set(lastWaterStep)
-  comparing.set(open)
-  toStart()
-}
-function playWater() {
-  if (waterStep() === lastWaterStep) waterStep.set(0)
-  runningWater.set(!runningWater())
-}
-function inspectStrip() {
-  runningWater.set(false)
-  waterStep.set(firstStripStep)
-}
-function seekWater(event: Event) {
-  runningWater.set(false)
-  waterStep.set(Number((event.target as HTMLInputElement).value))
-}
-const waterTimer = useInterval(() => {
-  if (!comparing() || !runningWater()) return
-  waterStep.set(Math.min(waterStep() + 5, lastWaterStep))
-  if (waterStep() === lastWaterStep) runningWater.set(false)
-}, 50, { whileVisible: true, immediate: false })
+
 effect(() => {
-  if (player().playing && !maizeOpen() && !checking() && !reviewing() && !comparing() && !discussing()) tourTimer.resume()
+  setFarmDemoCostScene(costScene())
+})
+let lastPause = bus().pauseCounter
+effect(() => {
+  const count = bus().pauseCounter
+  if (count !== lastPause) {
+    lastPause = count
+    if (player().playing) player.set({ ...player(), playing: false })
+  }
+})
+let previousPanel: FarmDemoPanel = bus().panel
+effect(() => {
+  const currentPanel = panel()
+  if (previousPanel !== currentPanel) {
+    toStart()
+  }
+  if (previousPanel !== 'tour' && currentPanel === 'tour') {
+    const trigger = bus().lastTrigger
+    void nextTick(() => {
+      const target = trigger === 'flights' ? flightsBtn.current
+        : trigger === 'alignment' ? alignmentBtn.current
+        : trigger === 'maize' ? maizeBtn.current
+        : trigger === 'water' ? waterBtn.current
+        : trigger === 'debrief' ? debriefBtn.current
+        : null
+      ;(target ?? toggleBtn.current)?.focus({ preventScroll: true })
+    })
+  }
+  previousPanel = currentPanel
+})
+effect(() => {
+  if (player().playing && inTour()) tourTimer.resume()
   else tourTimer.pause()
 })
-effect(() => {
-  if (reviewing() && playing()) flightTimer.resume()
-  else flightTimer.pause()
-})
-effect(() => {
-  if (comparing() && runningWater()) waterTimer.resume()
-  else waterTimer.pause()
-})
+
+onDestroy(() => { tourTimer.pause(); unsubscribe() })
 </script>
 
 <template>
@@ -432,9 +264,9 @@ effect(() => {
     <h1 class="font-bold text-xl tracking-tight">stacks / drone <span class="font-normal text-emerald-800">Farm tour</span></h1>
     <span class="font-medium text-sm">{{ checking() || maizeOpen() ? 'Recorded results · No live flight' : 'Synthetic examples · No physical flight or discharge' }}</span>
   </header>
-  <div :if="!maizeOpen() && !checking() && !reviewing() && !comparing() && !discussing()">
+  <div :hidden="!inTour()">
     <nav aria-label="Choose a scenario" class="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 my-5">
-      <button :for="item in chapters" :key="item.index" type="button" :aria-pressed="player().index === item.index" @click="selectScene(item.index)" class="px-2 py-3 font-medium text-sm aria-pressed:text-white hover:text-emerald-950 bg-white aria-pressed:bg-emerald-900 hover:bg-stone-200 rounded-lg">{{ item.tab }}</button>
+      <button :for="item in chapters" :key="item.index" type="button" :aria-pressed="player().index === item.index" @click="selectScene(item.index)" class="px-2 py-3 min-h-11 font-medium text-sm aria-pressed:text-white hover:text-emerald-950 bg-white aria-pressed:bg-emerald-900 hover:bg-stone-200 rounded-lg">{{ item.tab }}</button>
     </nav>
     <aside :if="topic()" class="mb-4 p-4 bg-white rounded-xl" aria-label="Replay discussion">
       <h2 id="revisit-topic" aria-live="polite" class="font-bold text-emerald-900">Revisit {{ topicIndex() + 1 }} of {{ report()?.revisit.length }} · {{ topic()?.scene }}</h2>
@@ -442,17 +274,17 @@ effect(() => {
       <p class="mt-1 text-sm">First answer · {{ topic()?.answer }}</p>
       <p class="mt-1">{{ topic()?.explanation }}</p>
       <div class="flex flex-wrap gap-3 mt-2 font-semibold text-sm">
-        <button :if="topicIndex() > 0" type="button" id="previous-topic" @click="revisitTopic(topicIndex() - 1)" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Previous topic</button>
-        <button :if="report()?.revisit[topicIndex() + 1]" type="button" id="next-topic" @click="revisitTopic(topicIndex() + 1)" class="px-4 py-3 text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Next topic</button>
-        <button type="button" id="return-discussion" @click="openDiscussion()" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to answers</button>
+        <button :if="topicIndex() > 0" type="button" id="previous-topic" @click="revisitTopic(topicIndex() - 1)" class="py-3 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Previous topic</button>
+        <button :if="report()?.revisit[topicIndex() + 1]" type="button" id="next-topic" @click="revisitTopic(topicIndex() + 1)" class="px-4 py-3 min-h-11 text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Next topic</button>
+        <button type="button" id="return-discussion" @click="openDiscussion()" class="py-3 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to answers</button>
       </div>
     </aside>
     <div class="flex flex-wrap gap-2 items-center mb-5 font-semibold text-sm">
-      <button id="toggle" type="button" @click="toggle()" class="px-5 py-3 bg-lime-300 hover:bg-lime-400 rounded-lg">{{ player().playing ? 'Pause' : player().tick === duration ? 'Replay' : player().tick ? 'Resume' : player().tour ? 'Play tour' : 'Play scene' }}</button>
-      <button id="tour" type="button" @click="restartTour()" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Restart tour</button>
-      <button id="single" type="button" @click="player.set(startDemo(player().index, false, true))" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Replay scene</button>
-      <button id="speed" type="button" @click="speed.set(speed() === 4 ? 1 : speed() * 2)" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Speed {{ speed() }}×</button>
-      <button id="loop" type="button" :aria-pressed="loop()" @click="loop.set(!loop())" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Loop {{ loop() ? 'on' : 'off' }}</button>
+      <button ref="toggleBtn" id="toggle" type="button" @click="toggle()" class="px-5 py-3 min-h-11 bg-lime-300 hover:bg-lime-400 rounded-lg">{{ player().playing ? 'Pause' : player().tick === duration ? 'Replay' : player().tick ? 'Resume' : player().tour ? 'Play tour' : 'Play scene' }}</button>
+      <button id="tour" type="button" @click="restartTour()" class="px-3 py-3 min-h-11 hover:bg-white border border-stone-300 rounded-lg">Restart tour</button>
+      <button id="single" type="button" @click="player.set(startDemo(player().index, false, true))" class="px-3 py-3 min-h-11 hover:bg-white border border-stone-300 rounded-lg">Replay scene</button>
+      <button id="speed" type="button" @click="speed.set(speed() === 4 ? 1 : speed() * 2)" class="px-3 py-3 min-h-11 hover:bg-white border border-stone-300 rounded-lg">Speed {{ speed() }}×</button>
+      <button id="loop" type="button" :aria-pressed="loop()" @click="loop.set(!loop())" class="px-3 py-3 min-h-11 hover:bg-white border border-stone-300 rounded-lg">Loop {{ loop() ? 'on' : 'off' }}</button>
       <span class="ml-auto font-mono text-xs">{{ player().tour ? 'TOUR' : 'SCENE' }} / 0{{ player().index + 1 }} OF 08</span>
     </div>
     <section class="grid overflow-hidden lg:grid-cols-[1.5fr_1fr] bg-white rounded-2xl shadow-sm">
@@ -491,210 +323,42 @@ effect(() => {
         </svg>
         <div :if="player().index === 0" class="mb-3">
           <div class="flex flex-wrap gap-2">
-            <button id="map-replay" type="button" @click="toggleMap('photos')" class="px-3 py-3 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingMap() ? 'Back to lane plan' : 'Explore simulated photo coverage' }}</button>
-            <button id="edge-replay" type="button" @click="toggleMap('edges')" class="px-3 py-3 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingEdges() ? 'Back to lane plan' : 'Check field edges' }}</button>
-            <button :if="showingEdges()" id="edge-step" type="button" @click="selectVisit(!later())" class="px-3 py-3 font-semibold text-sm border border-emerald-700 rounded-lg">{{ later() ? 'Return to 0°' : 'Try 90° sweep' }}</button>
-            <button :if="showingMap()" id="map-step" type="button" @click="selectVisit(!later())" class="px-3 py-3 font-semibold text-sm border border-emerald-700 rounded-lg">{{ later() ? 'Show first flight' : 'Add second flight' }}</button>
+            <button id="map-replay" type="button" @click="toggleMap('photos')" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingMap() ? 'Back to lane plan' : 'Explore simulated photo coverage' }}</button>
+            <button id="edge-replay" type="button" @click="toggleMap('edges')" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingEdges() ? 'Back to lane plan' : 'Check field edges' }}</button>
+            <button :if="showingEdges()" id="edge-step" type="button" @click="selectVisit(!later())" class="px-3 py-3 min-h-11 font-semibold text-sm border border-emerald-700 rounded-lg">{{ later() ? 'Return to 0°' : 'Try 90° sweep' }}</button>
+            <button :if="showingMap()" id="map-step" type="button" @click="selectVisit(!later())" class="px-3 py-3 min-h-11 font-semibold text-sm border border-emerald-700 rounded-lg">{{ later() ? 'Show first flight' : 'Add second flight' }}</button>
           </div>
           <p :if="showingMap()" class="mt-2 text-emerald-100 text-sm">Separate 6 × 2 m simulation. The {{ seed.rehearsal.blocked }}° route exceeded the time limit. Two flights at {{ seed.rehearsal.direction }}° fit.</p>
         </div>
         <div :if="harvestScene()" class="mb-3">
-          <button id="harvest-check" type="button" @click="selectVisit(!later())" class="px-3 py-3 font-semibold text-emerald-950 bg-white rounded-lg">{{ later() ? 'Back to first review' : 'Reveal independent samples' }}</button>
+          <button id="harvest-check" type="button" @click="selectVisit(!later())" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 bg-white rounded-lg">{{ later() ? 'Back to first review' : 'Reveal independent samples' }}</button>
           <p :if="later()" class="mt-2 text-emerald-100 text-sm">Six fictional whole-plant readings, each with ±0.5 percentage points of uncertainty. Only plots with a clear initial decision and a conclusive check can be compared.</p>
         </div>
         <div :if="irrigationScene()" class="mb-3">
           <div class="flex flex-wrap gap-2 font-semibold text-sm" role="group" aria-label="Colorado soil profile">
-            <button id="soil-profile" type="button" :aria-pressed="showingDepths()" @click="toggleDepths()" class="px-3 py-3 text-emerald-950 bg-white rounded-lg">{{ showingDepths() ? 'Back to four sites' : 'Explore soil layers' }}</button>
-            <button :if="showingDepths()" id="soil-reading" type="button" @click="selectVisit(!later())" class="px-3 py-3 border border-emerald-700 rounded-lg">{{ later() ? 'Restore reading' : 'Remove 900 mm reading' }}</button>
+            <button id="soil-profile" type="button" :aria-pressed="showingDepths()" @click="toggleDepths()" class="px-3 py-3 min-h-11 text-emerald-950 bg-white rounded-lg">{{ showingDepths() ? 'Back to four sites' : 'Explore soil layers' }}</button>
+            <button :if="showingDepths()" id="soil-reading" type="button" @click="selectVisit(!later())" class="px-3 py-3 min-h-11 border border-emerald-700 rounded-lg">{{ later() ? 'Restore reading' : 'Remove 900 mm reading' }}</button>
           </div>
           <p :if="showingDepths()" id="soil-source" class="mt-2 text-emerald-100 text-sm">Colorado maize, 24 July 2012. USDA-ARS readings from Comas et al. in a simulated 105 cm profile. No drone measurements.</p>
         </div>
         <div :if="fenceScene()" class="flex flex-wrap gap-2 mb-3 font-semibold text-sm" role="group" aria-label="Simulated fence walk">
-          <button id="fence-walk" type="button" :aria-pressed="walking()" @click="toggleWalk()" class="px-3 py-3 text-emerald-950 bg-white rounded-lg">{{ walking() ? 'Back to route' : 'Reveal measured gaps' }}</button>
+          <button id="fence-walk" type="button" :aria-pressed="walking()" @click="toggleWalk()" class="px-3 py-3 min-h-11 text-emerald-950 bg-white rounded-lg">{{ walking() ? 'Back to route' : 'Reveal measured gaps' }}</button>
           <div :if="walking()" class="flex flex-wrap gap-2">
-            <button :for="gap in fenceWalk" :key="gap.index" type="button" data-gap :aria-pressed="gap.index === gapIndex()" @click="selectGap(gap.index)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">Gap {{ gap.index + 1 }}</button>
+            <button :for="gap in fenceWalk" :key="gap.index" type="button" data-gap :aria-pressed="gap.index === gapIndex()" @click="selectGap(gap.index)" class="px-3 py-3 min-h-11 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">Gap {{ gap.index + 1 }}</button>
           </div>
         </div>
         <div :if="pestScene()" class="flex flex-wrap gap-2 mb-3 font-semibold text-sm" role="group" aria-label="Soybean survey visits">
-          <button :if="!onWalk()" id="pest-first" type="button" :aria-pressed="!later()" @click="selectVisit(false)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 4' : 'First follow-up' }}</button>
-          <button :if="!onWalk()" id="pest-next" type="button" :aria-pressed="later()" @click="selectVisit(true)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 5' : '3 days later' }}</button>
-          <button :if="!onWalk()" id="pest-example" type="button" @click="changePestExample('spread')" class="px-3 py-3 text-emerald-950 bg-white rounded-lg">{{ spreading() ? 'Back to two patches' : 'Try spreading loss' }}</button>
+          <button :if="!onWalk()" id="pest-first" type="button" :aria-pressed="!later()" @click="selectVisit(false)" class="px-3 py-3 min-h-11 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 4' : 'First follow-up' }}</button>
+          <button :if="!onWalk()" id="pest-next" type="button" :aria-pressed="later()" @click="selectVisit(true)" class="px-3 py-3 min-h-11 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 5' : '3 days later' }}</button>
+          <button :if="!onWalk()" id="pest-example" type="button" @click="changePestExample('spread')" class="px-3 py-3 min-h-11 text-emerald-950 bg-white rounded-lg">{{ spreading() ? 'Back to two patches' : 'Try spreading loss' }}</button>
           <div :if="onWalk()" class="flex flex-wrap gap-2">
-            <button :for="frame in shortWalk" :key="frame.index" type="button" data-walk-step :aria-pressed="frame.index === walkStep()" @click="selectWalkStep(frame.index)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ frame.step }}</button>
+            <button :for="frame in shortWalk" :key="frame.index" type="button" data-walk-step :aria-pressed="frame.index === walkStep()" @click="selectWalkStep(frame.index)" class="px-3 py-3 min-h-11 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ frame.step }}</button>
           </div>
-          <button id="pest-walk" type="button" :aria-pressed="onWalk()" @click="changePestExample('walk')" class="px-3 py-3 text-emerald-950 bg-white rounded-lg">{{ onWalk() ? 'Back to two patches' : 'Try a two-stop walk' }}</button>
+          <button id="pest-walk" type="button" :aria-pressed="onWalk()" @click="changePestExample('walk')" class="px-3 py-3 min-h-11 text-emerald-950 bg-white rounded-lg">{{ onWalk() ? 'Back to two patches' : 'Try a two-stop walk' }}</button>
         </div>
         <figcaption class="text-emerald-100 text-sm">{{ chapter().legend }}</figcaption>
         <p :if="costScene() && comparison()" id="savings" aria-live="polite" class="mt-4 text-lime-200">{{ comparison()?.savings }}</p>
-        <section :if="costScene()" id="mapping-capacity" class="mt-4 p-4 text-emerald-50 text-sm bg-emerald-900 rounded-xl">
-          <h3 class="font-semibold text-lime-200">Can one visit cover 10 ha?</h3>
-          <p class="mt-2">The prices assume it can. On a 400 × 250 m test field, none of 24 directions produced a plan. {{ seed.capacity.imageLimit }} exceeded the image limit and {{ seed.capacity.laneLimit }} exceeded the lane limit.</p>
-          <details class="mt-2">
-            <summary id="detail-field" class="py-2 underline cursor-pointer">Would more batteries cover 10 ha in two hours?</summary>
-            <div class="space-y-2">
-              <p>Choose the most ground each pixel may cover. Smaller numbers show finer detail. Ask the grower what needs to be visible.</p>
-              <div class="flex flex-wrap gap-2" role="group" aria-label="Maximum millimetres per pixel">
-                <button :for="option in seed.capacity.detail" :key="option.detailMm" type="button" :id="'detail-' + option.detailMm" :aria-pressed="detailMm() === option.detailMm" @click="detailMm.set(option.detailMm)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ option.detailMm }} mm</button>
-              </div>
-              <div id="detail-result" aria-live="polite" class="space-y-2">
-                <div id="lane-result" class="p-3 space-y-2 bg-emerald-950 rounded-lg">
-                  <p class="font-semibold text-lime-200">With 60% side overlap · {{ detailLimit().lanes.exceedsWindow ? '10 ha exceeds two hours.' : 'No route verified.' }}</p>
-                  <p>The planner can finish at most {{ (detailLimit().lanes.ceilingM2 / 10000).toFixed(4) }} ha of rectangular blocks in two hours. Lanes are at most {{ detailLimit().lanes.spacingCm }} cm apart.</p>
-                  <p :if="detailLimit().lanes.maxStationMs < detailLimit().lanes.cycleMs" id="lane-cycle" class="text-amber-200">Disk capture blocked. At most {{ detailLimit().lanes.maxStationMs }} ms between photos, but the profile requires {{ detailLimit().lanes.cycleMs }} ms.</p>
-                  <p>For 10 ha, allow at least {{ detailLimit().lanes.minimumLaneM }} m of lanes, {{ detailLimit().lanes.packs }} fresh packs and {{ detailLimit().lanes.minutes }} billed minutes per visit.</p>
-                  <p>Seasonal cost starts at ${{ (detailLimit().lanes.seasonalCents / 100).toFixed(2) }} for five full attempts across four farms. The example service costs ${{ (seed.capacity.pricing.serviceCents / 100).toFixed(2) }}.</p>
-                </div>
-                <p class="font-semibold">What if we ignore overlap and image continuously?</p>
-                <p id="detail-verdict" class="font-semibold text-lime-200">{{ detailLimit().exceedsWindow ? 'Too little time even with unlimited fresh packs.' : 'The time bound is inconclusive. No route verified.' }}</p>
-                <p :if="detailLimit().exceedsWindow">At most {{ (detailLimit().ceilingM2 / 10000).toFixed(4) }} ha in two hours.</p>
-                <p id="detail-minimum">10 ha needs at least {{ detailLimit().packs }} fresh packs and {{ detailLimit().minutes }} billed minutes per visit.</p>
-                <p>Seasonal cost floor for four farms with five full attempts is ${{ (detailLimit().seasonalCents / 100).toFixed(2) }} versus ${{ (seed.capacity.pricing.serviceCents / 100).toFixed(2) }} for the example service. A lower floor cannot prove savings.</p>
-              </div>
-              <p>Fixed example with a 640 × 480 AI Camera model, 0.6 m/s, 74 Wh packs, 30% reserve and three-minute swaps. Both estimates assume free moves between sites and no recharging during a visit. Actual coverage can be lower. This does not change your quotes.</p>
-            </div>
-          </details>
-          <details class="mt-2">
-            <summary id="split-field" class="py-2 underline cursor-pointer">What if we move the launch point?</summary>
-            <div id="split-result" class="space-y-2">
-              <p>In a separate AI Camera model, the farthest corner is at least {{ seed.capacity.split.cornerM }} m from any single launch point. The model limits the farthest visible ground point to {{ seed.capacity.split.reachCeilingM }} m with a return trip and reserve.</p>
-              <p>With {{ seed.capacity.split.sites }} launch sites and a modeled flight height of {{ seed.capacity.split.altitudeAglM }} m, {{ seed.capacity.split.photos }} photos need {{ seed.capacity.split.packs }} fresh packs and {{ seed.capacity.split.minutes }} minutes rounded up for flying and swaps alone. Each pixel spans about {{ seed.capacity.split.detailMm }} mm on the ground.</p>
-              <p>This exceeds the shared farm budget of two hours before moving between sites or joining maps. These flights do not pass simulator checks.</p>
-              <p class="font-semibold text-lime-200">Four farms with one shared X500</p>
-              <p>For 16 sites, start with the fixed list price. Add {{ seed.capacity.pricing.extraPacks }} packs for ${{ seed.capacity.pricing.extraCents / 100 }} once. Assume a full survey on each of {{ seed.capacity.pricing.attempts }} visits, including one repeat, with all packs recharged between visits.</p>
-              <p>The example service costs ${{ (seed.capacity.pricing.serviceCents / 100).toFixed(2) }} per season. Only layouts within your field time and pack limits enter the forecast.</p>
-              <p class="font-semibold text-lime-200">How long does each move take?</p>
-              <p>Try a 6 × 5 grid with {{ seed.capacity.dense.packs }} packs. It saves two packs but adds 14 moves per visit. Count only time beyond battery swaps.</p>
-              <div class="flex flex-wrap gap-2">
-                <button :for="move in seed.capacity.transfers" :key="move.delay" type="button" :id="'move-' + move.delay" :aria-pressed="moveMinutes() === move.delay" @click="moveMinutes.set(move.delay)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ move.delay }} min</button>
-              </div>
-              <p class="font-semibold text-lime-200">Can the crew reach the centre of each strip?</p>
-              <p>Divide the field into six strips. From each centre, survey west and east separately. The same {{ seed.capacity.sharedHome.photos }} photos take {{ seed.capacity.sharedHome.minutes }} minutes with swaps and {{ seed.capacity.sharedHome.packs }} packs, before five moves.</p>
-              <button id="shared-access" type="button" :aria-pressed="sharedAccess()" @click="sharedAccess.set(!sharedAccess())" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ sharedAccess() ? 'Remove shared sites' : 'Assume access to all six centres' }}</button>
-              <p class="font-semibold text-lime-200">What if a pack lasts only 12 minutes?</p>
-              <p>Try seven narrower strips with different centres. We replanned at {{ seed.capacity.seven.hoverW }} W with the same reserve. The longest flight takes {{ seed.capacity.seven.longestSeconds }} of {{ seed.capacity.seven.usableSeconds }} usable seconds. Joining {{ seed.capacity.seven.photos }} photos remains unverified.</p>
-              <button id="seven-access" type="button" :aria-pressed="sevenAccess()" @click="toggleSeven()" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ sevenAccess() ? 'Remove seven centres' : 'Assume access to all seven centres' }}</button>
-              <details>
-                <summary id="join-review" class="py-2 underline cursor-pointer">What if one flight loses its photos?</summary>
-                <p>Seven centres · North is up. With all photos, each side has at least {{ seed.capacity.joins.minViews }} planned views along {{ seed.capacity.joins.lengthM }} m of joins. Orange marks sections with fewer than two views from either side.</p>
-                <svg viewBox="-4 -4 258 408" class="block mx-auto my-2 w-40" role="img" aria-label="Planned joins between the fourteen half strips">
-                  <rect width="250" height="400" fill="#164e40" stroke="#94a3b8" stroke-width="3"/>
-                  <path :d="seed.capacity.joins.path" stroke="#99f6e4" stroke-width="3" fill="none"/>
-                  <path id="join-gaps" :d="joinFrame().path" stroke="#ffab62" stroke-width="7" fill="none"/>
-                </svg>
-                <p id="join-reading" aria-live="polite">{{ missingFlight() ? 'Missing flight ' + missingFlight() : 'All photos' }} · {{ joinFrame().metres }} m below two views</p>
-                <label for="join-flight">Remove one flight from 1 to {{ seed.capacity.seven.packs }}. Return to 0 to restore all photos.</label>
-                <input type="range" id="join-flight" class="block w-full" min="0" :max="seed.capacity.seven.packs" :value="missingFlight()" @input="changeFlight($event)">
-                <p>Check these joins before accepting the map. Planned overlap cannot verify image alignment. This exercise leaves the full survey costs unchanged.</p>
-              </details>
-              <p class="font-semibold text-lime-200">Can more launch sites save batteries?</p>
-              <p>At the same {{ seed.capacity.twelve.hoverW }} W, twelve narrower strips need {{ seed.capacity.twelve.packs }} packs and {{ seed.capacity.twelve.photos }} photos. The longest flight takes {{ seed.capacity.twelve.longestSeconds }} seconds. Compare five extra moves against four fewer flights. Confirm access at each new centre.</p>
-              <button id="twelve-access" type="button" :aria-pressed="twelveAccess()" @click="toggleTwelve()" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ twelveAccess() ? 'Remove twelve centres' : 'Assume access to all twelve centres' }}</button>
-              <p class="font-semibold text-lime-200">What is missing for one visit?</p>
-              <p>Enter time left for flying, swaps and moves after allowing for setup, the walk back and packing. Count fully charged packs at arrival. Assume no recharging.</p>
-              <label class="flex gap-2 items-center justify-between">Available field minutes<input id="field-window" x-model="fieldWindow" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
-              <label class="flex gap-2 items-center justify-between">Charged packs<input id="charged-packs" x-model="chargedPacks" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
-              <label class="flex gap-2 items-center justify-between">Usable seconds per pack<input id="pack-seconds" x-model="packSeconds" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
-              <p>Try 720 seconds for 12 minutes with the camera fitted and reserve already set aside. The model allows up to 777 seconds. Extra packs cannot shorten a flight in these fixed routes.</p>
-              <div aria-live="polite">
-                <p :for="gap in shortfalls() ?? []" :key="gap.sites" :id="'shortfall-' + gap.sites">{{ gap.sites }} sites need {{ gap.minutes }} min and {{ gap.packs }} packs. Extra minutes needed · {{ gap.extraMinutes }}. Extra packs needed · {{ gap.extraPacks }}. Longest flight · {{ gap.longestSeconds }} s. Time over limit · {{ gap.extraSeconds }} s.</p>
-                <p :if="!shortfalls()" id="invalid-field">Enter whole numbers from 0 to 1440 minutes and 0 to 9999 packs. Use 0 to 777 whole seconds per pack.</p>
-              </div>
-              <p>All layouts still fail simulator checks even with enough time and packs.</p>
-              <p class="font-semibold text-lime-200">Other paid minutes per visit</p>
-              <p>Enter whole crew minutes at $24 per hour. The $15 travel expense stays separate. Include the walk back after the last site once.</p>
-              <label class="flex gap-2 items-center justify-between">Round trip<input id="drive-time" x-model="driveTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
-              <label class="flex gap-2 items-center justify-between">Setup and packing<input id="setup-time" x-model="setupTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
-              <label class="flex gap-2 items-center justify-between">Processing and joining maps<input id="processing-time" x-model="processingTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
-              <div aria-live="polite">
-                <p :if="blockedVisit()" id="blocked-visit">No layout fits. Check field time, charged packs and usable seconds per pack.</p>
-                <p :if="shortfalls() && !blockedVisit() && !trip()" role="alert" id="invalid-visit">Enter 0 to 1440 whole minutes in each field.</p>
-                <p :for="bid in trip()?.prices ?? []" :key="bid.sites" :id="'transfer-' + bid.sites">{{ bid.sites }} sites · {{ bid.minutes }} min per visit · ${{ bid.dollars }} per season</p>
-                <p id="trip-comparison" class="font-semibold text-lime-200">{{ trip()?.comparison ?? '' }}</p>
-                <p id="trip-service">{{ trip()?.service ?? '' }}</p>
-                <a :for="offer in trip() ? [trip()] : []" :key="offer.filename" id="save-sites" :href="offer.csv" :download="offer.filename" class="inline-block py-2 underline">Save layout and service forecasts as CSV</a>
-              </div>
-              <p>All layouts fail simulator checks. Marker work, charging labour and access delays are excluded.</p>
-              <details class="mt-3 p-3 bg-emerald-950 rounded-lg">
-                <summary id="recovery-review" class="py-2 font-semibold text-lime-200 cursor-pointer">What if a flight comes back without photos?</summary>
-                <p>One farm loses a full set of photos. Try both twelve-site examples. Each loads the same crew times and assumes the fault can be fixed during the landing check.</p>
-                <div class="flex flex-wrap gap-2 my-3">
-                  <button id="lose-batch" type="button" @click="loadRecovery(false)" class="px-3 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Try 24 packs</button>
-                  <button id="retry-batch" type="button" @click="loadRecovery(true)" class="px-3 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Try 25 packs</button>
-                </div>
-                <label class="block">Missed flight · {{ lostRun() }} of 24<input id="lost-run" type="range" min="1" max="24" step="1" :value="lostRun()" @input="chooseLoss($event)" class="block w-full"></label>
-                <label class="flex gap-2 items-center justify-between">Seconds to check each landing<input id="review-seconds" x-model="reviewSeconds" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
-                <div aria-live="polite" class="my-3">
-                  <p :if="!recovery()" id="recovery-invalid">Load an example or check twelve-site access, time, crew and packs above. Enter 1 to 3600 whole seconds per check.</p>
-                  <p :if="recovery()" id="lost-reading">Site {{ recovery()?.lost.site }} · {{ recovery()?.lost.frames }} missing photos · pack {{ recovery()?.lost.pack }} spent</p>
-                  <p :if="recovery()" id="retry-needs">Repeating here requires {{ recovery()?.packs }} packs and {{ recovery()?.required }} field minutes, including {{ recovery()?.extraMinutes }} extra minutes.</p>
-                  <p :if="recovery() && !recovery()?.fits" id="retry-short" class="font-semibold text-amber-200">Extra packs needed · {{ recovery()?.excess.packs }}. Extra seconds needed · {{ recovery()?.excess.fieldSeconds }}.</p>
-                  <p :if="recovery() && !recovery()?.normalFits" id="review-overrun">Even a separate return visit cannot fit the landing checks.</p>
-                  <p :for="row in recovery()?.prices ?? []" :key="row.name" :id="'retry-' + row.name">{{ row.title }} · {{ row.trips }} trips · {{ row.crewMinutes }} paid minutes · ${{ row.dollars }} per season</p>
-                  <p id="retry-saving" class="font-semibold text-lime-200">{{ recovery()?.delta ?? '' }}</p>
-                  <a :for="file in recovery()?.download ?? []" :key="file.filename" id="save-recovery" :download="file.filename" :href="file.csv" class="inline-block py-2 underline">Save eligible options and service as CSV</a>
-                </div>
-                <p>Four farms, one failed flight. Both options pay for every landing check. A repeat uses a fresh pack at the same site. The service example costs $832 per season. Marker work and repair delays are excluded. Simulation only.</p>
-              </details>
-              <details class="mt-3 p-3 bg-emerald-950 rounded-lg">
-                <summary id="marker-review" class="py-2 font-semibold text-lime-200 cursor-pointer">What does marking the photos cost?</summary>
-                <button id="marker-example" type="button" @click="loadMarkerExample(false)" class="mb-2 px-3 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Load seven-site example</button>
-                <button id="marker-twelve" type="button" @click="loadMarkerExample(true)" class="mb-2 px-3 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Load twelve-site example</button>
-                <p>Loading replaces the inputs above, assumes access to the chosen centres and keeps all markers inside the field.</p>
-                <p id="marker-layout" class="font-semibold text-lime-200">{{ twelveMarkers() ? '12 sites · 480 photos' : '7 sites · 560 photos' }}</p>
-                <p>The forecast above excludes marker work. Count it here once, outside processing and setup. The same crew places markers before flying and reviews photos off site.</p>
-                <label class="flex gap-2 items-center justify-between my-3">Seconds to mark one point in one photo<input id="mark-seconds" x-model="markSeconds" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
-                <label class="flex gap-2 items-center justify-between my-3">Seconds per ground position each visit<input id="place-seconds" x-model="placeSeconds" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
-                <p>Zero leaves out placing and surveying the markers. Try 60 seconds to see the effect. These are illustrative times.</p>
-                <button id="outside-markers" type="button" :aria-pressed="outsideMarkers()" @click="outsideMarkers.set(!outsideMarkers())" class="my-3 px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ outsideMarkers() ? 'Remove outside access' : 'Assume access beyond the field' }}</button>
-                <div aria-live="polite">
-                  <p :if="!markerReady()" id="marker-blocked">Load an example or allow the selected centres and meet the time, pack and crew limits.</p>
-                  <p :if="markerReady() && !markerBid()" id="marker-invalid">Enter whole seconds from 1 to 300 per observation and 0 to 3000 per position.</p>
-                  <div :for="plan in markerBid()?.prices ?? []" :key="plan.layout" :id="'markers-' + plan.layout" class="mb-3 p-3 border border-emerald-700 rounded-lg">
-                    <h4 class="font-semibold text-lime-200">{{ plan.label }} · ${{ plan.dollars }} per season</h4>
-                    <p>{{ plan.positions }} positions, {{ plan.outside }} outside the field. {{ plan.observations }} image observations.</p>
-                    <p>{{ plan.extra }} extra paid minutes per visit, rounded up. {{ plan.total }} total crew minutes per visit.</p>
-                    <p>{{ plan.sequentialFieldMinutes }} field minutes including placement. The window allows up to {{ plan.maxWholeSecondsPerPosition }} whole seconds per position.</p>
-                    <p :if="plan.fieldOverrunMinutes > 0" class="font-semibold text-amber-200">Over the field window by {{ plan.fieldOverrunMinutes }} minutes. This schedule does not fit.</p>
-                    <p>Marker work adds ${{ plan.added }} across five attempts.</p>
-                    <p>Largest modeled gap after losing one control · {{ plan.lostM2 }} m², rounded up.</p>
-                  </div>
-                  <div :for="bid in markerBid() ? [markerBid()] : []" :key="bid.filename">
-                    <p>Example service · ${{ bid.service }} per season. Compare on the same deliverables before buying.</p>
-                    <a id="save-markers" :href="bid.csv" :download="bid.filename" class="inline-block py-2 underline">Save marker and service forecasts as CSV</a>
-                  </div>
-                </div>
-                <p>The gap model assumes ideal flat ground. Losing an independent check can still leave cells unverified.</p>
-              </details>
-            </div>
-          </details>
-          <p class="mt-3 font-semibold">Smaller plots with no recharging</p>
-          <p :for="plot in seed.capacity.plots" :key="plot.squareMetres" class="mt-1">{{ plot.squareMetres }} m² · {{ plot.photos }} photos · {{ plot.packs }} packs · {{ Math.ceil(plot.seconds / 60) }} min</p>
-          <p class="mt-3 font-semibold">Can the 0.1 ha visit fit in 90 minutes?</p>
-          <p class="mt-1">Try the {{ seed.visit.headingDeg }}° route with {{ seed.visit.photos }} photos saved to disk. Start with two charged packs and a 20 minute drive home.</p>
-          <div class="flex flex-wrap gap-2 my-3 text-sm" role="group" aria-label="Change the small plot visit">
-            <button id="visit-pack" type="button" :aria-pressed="onePack()" @click="changeVisit(true)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">Only one charged pack</button>
-            <button id="visit-delay" type="button" :aria-pressed="delayedDrive()" @click="changeVisit(false)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">Extra minute driving home</button>
-          </div>
-          <div id="visit-result" aria-live="polite" class="p-3 bg-emerald-950 rounded-lg">
-            <p class="font-semibold text-lime-200">{{ seed.visit.headingDeg }}° · {{ visitMargin() }}</p>
-            <p>{{ visitCase().eligible }} of 24 directions qualify for pricing.</p>
-            <p :if="visitCase().waitSeconds">Reusing the pack adds {{ visitCase().waitSeconds / 60 }} minutes for preparation and supervised charging.</p>
-            <p :if="visitCase().totalCents !== null">Before repeats, allow ${{ ((visitCase().totalCents ?? 0) / 100).toFixed(2) }} for packs, crew and travel over {{ seed.visit.visits }} visits.</p>
-            <p :if="visitCase().totalCents === null">No price available within 90 minutes.</p>
-          </div>
-          <p class="mt-2 text-emerald-100">Synthetic 640 × 480 camera, 74 Wh packs. Times include swaps. No direction passes simulator checks.</p>
-          <div :if="plotOffer()" id="plot-offer" class="mt-4 p-3 border border-emerald-700 rounded-lg">
-            <h4 class="font-semibold">First season · {{ seed.visit.visits }} accepted maps of the same 0.1 ha plot</h4>
-            <p class="mt-2">Each visit takes {{ seed.visit.ownership.flights }} flights and {{ Math.floor(seed.visit.ownership.onSiteSeconds / 60) }} min {{ seed.visit.ownership.onSiteSeconds % 60 }} s on site. Allow {{ Math.floor(seed.visit.ownership.totalSeconds / 60) }} min {{ seed.visit.ownership.totalSeconds % 60 }} s including travel and processing.</p>
-            <button id="plot-repeat" type="button" :aria-pressed="plotRetry()" @click="repeatPlot()" class="my-3 p-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">One rejected map and a full repeat</button>
-            <p>Split aluminum X500 and gear without batteries ${{ (seed.visit.ownership.withoutPacksCents / 100).toFixed(2) }} · Annual overhead ${{ (seed.visit.ownership.fixedCents / 100).toFixed(2) }}</p>
-            <p class="mt-1">{{ plotOffer()?.visits }} visits · Packs once ${{ ((plotOffer()?.inventoryCents ?? 0) / 100).toFixed(2) }} · Crew ${{ ((plotOffer()?.crewCents ?? 0) / 100).toFixed(2) }} · Travel ${{ ((plotOffer()?.travelCents ?? 0) / 100).toFixed(2) }}</p>
-            <p id="plot-cash" class="my-2 font-semibold text-lime-200">Owning costs ${{ ((plotOffer()?.firstSeasonCents ?? 0) / 100).toFixed(2) }} in year one.</p>
-            <label class="flex flex-wrap gap-2 items-center justify-between">Service total for all accepted maps (USD)<input id="plot-quote" x-model="plotQuote" @focus="pausePlot()" inputmode="decimal" class="p-2 w-28 text-emerald-950 bg-white rounded-lg"></label>
-            <p id="plot-difference" aria-live="polite" class="mt-2 font-semibold">{{ plotOffer()?.comparison }}</p>
-            <p class="mt-2 text-emerald-100">Example prices. Service includes repeats. The purchase excludes taxes, shipping, electricity and wear. Allow a full recharge between visits.</p>
-          </div>
-        </section>
+        <FarmDemoCapacity />
       </figure>
       <article class="flex flex-col gap-5 p-6 sm:p-8">
         <h2 class="font-semibold text-3xl tracking-tight">{{ chapter().title }}</h2>
@@ -714,7 +378,7 @@ effect(() => {
             <button type="button" id="missed-costs" :aria-pressed="forecast() === 1" @click="selectForecast(1)" class="px-3 py-2.5 min-h-11 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Map rejected</button>
             <button type="button" id="return-costs" :aria-pressed="forecast() === 2" @click="selectForecast(2)" class="px-3 py-2.5 min-h-11 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Extra visit</button>
           </div>
-          <a id="save-bid" :href="sharedBid()?.csv" :download="sharedBid()?.filename" class="inline-block py-2 font-semibold text-emerald-900 text-sm underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Save forecast CSV with adjusted X500 costs</a>
+          <a id="save-bid" :href="sharedBid()?.csv" :download="sharedBid()?.filename" class="inline-flex items-center py-2 min-h-11 font-semibold text-emerald-900 text-sm underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Save forecast CSV with adjusted X500 costs</a>
         </div>
         <div :if="costScene() && forecast() < 0" class="flex flex-col gap-2">
           <span class="font-medium text-sm">Mapped hectares per season</span>
@@ -723,42 +387,43 @@ effect(() => {
           </div>
           <fieldset class="grid gap-2 mt-2 min-w-0 text-sm">
             <legend class="mb-2 font-semibold">Compare prices in USD</legend>
-            <label class="flex gap-2 items-center justify-between">Per equipped drone<input id="equipment" x-model="equipment" @focus="pauseCostTour()" inputmode="decimal" class="p-2 w-28 border border-stone-300 rounded-lg"></label>
-            <label class="flex gap-2 items-center justify-between">Shared gear once<input id="common" x-model="common" @focus="pauseCostTour()" inputmode="decimal" class="p-2 w-28 border border-stone-300 rounded-lg"></label>
-            <label class="flex gap-2 items-center justify-between">Service per 10 ha<input id="contractor" x-model="contractor" @focus="pauseCostTour()" inputmode="decimal" class="p-2 w-28 border border-stone-300 rounded-lg"></label>
+            <label class="flex gap-2 items-center justify-between">Per equipped drone<input id="equipment" x-model="equipment" @focus="pauseCostTour()" :aria-invalid="!quotes()" :aria-describedby="!quotes() ? 'price-error' : undefined" inputmode="decimal" class="p-2 min-h-11 w-28 border border-stone-300 rounded-lg"></label>
+            <label class="flex gap-2 items-center justify-between">Shared gear once<input id="common" x-model="common" @focus="pauseCostTour()" :aria-invalid="!quotes()" :aria-describedby="!quotes() ? 'price-error' : undefined" inputmode="decimal" class="p-2 min-h-11 w-28 border border-stone-300 rounded-lg"></label>
+            <label class="flex gap-2 items-center justify-between">Service per 10 ha<input id="contractor" x-model="contractor" @focus="pauseCostTour()" :aria-invalid="!quotes()" :aria-describedby="!quotes() ? 'price-error' : undefined" inputmode="decimal" class="p-2 min-h-11 w-28 border border-stone-300 rounded-lg"></label>
+            <p :if="!quotes()" id="price-error" role="alert" class="text-red-800 text-xs">Enter USD from 0 to 99999.99 with up to two decimals. The aircraft price must be positive.</p>
             <p>Service also needs $8 of staff time per visit.</p>
             <button id="reset-prices" type="button" @click="resetPrices()" class="justify-self-start py-2.5 min-h-11 text-emerald-800 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Reset prices</button>
           </fieldset>
         </div>
-        <button type="button" :if="player().index === 0" id="flights" @click="showFlights(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Replay separate PX4 flights</button>
-        <button type="button" :if="player().index === 0" id="alignment" @click="showAlignment()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Check real survey errors</button>
-        <button type="button" :if="pestScene()" id="maize" @click="showMaize()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Compare green cover with real maize labels</button>
-        <button type="button" :if="player().index === 6" id="water-runs" @click="showWater(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Compare three simulated shutoffs</button>
+        <button ref="flightsBtn" type="button" :if="player().index === 0" id="flights" @click="openSubView('flights')" class="px-4 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Replay separate PX4 flights</button>
+        <button ref="alignmentBtn" type="button" :if="player().index === 0" id="alignment" @click="openSubView('alignment')" class="px-4 py-3 min-h-11 font-semibold text-emerald-900 border border-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Check real survey errors</button>
+        <button ref="maizeBtn" type="button" :if="pestScene()" id="maize" @click="openSubView('maize')" class="px-4 py-3 min-h-11 font-semibold text-emerald-900 border border-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Compare green cover with real maize labels</button>
+        <button ref="waterBtn" type="button" :if="player().index === 6" id="water-runs" @click="openSubView('water')" class="px-4 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Compare three simulated shutoffs</button>
         <p id="metric" aria-live="polite" class="font-semibold text-emerald-800 text-xl">{{ chapter().metric }}</p>
         <p class="leading-relaxed text-base">{{ chapter().detail }}</p>
         <div class="mt-auto pt-4 border-stone-200 border-t"><h3 class="mb-2 font-bold text-emerald-700 text-xs tracking-widest uppercase">Next farm check</h3><p id="farm-check">{{ chapter().action }}</p></div>
       </article>
     </section>
-    <button type="button" id="debrief" @click="openDiscussion()" class="inline-block mt-5 px-4 py-3 font-semibold text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Partner debrief · {{ answers().length }} of 8 answered</button>
+    <button ref="debriefBtn" type="button" id="debrief" @click="openDiscussion()" class="inline-block mt-5 px-4 py-3 min-h-11 font-semibold text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Partner debrief · {{ answers().length }} of 8 answered</button>
     <p class="mt-4 text-emerald-800 text-sm">Select any scene to pause and explore. Each example uses separate training data. The moving line shows presentation time.</p>
   </div>
   <section :if="discussing()" aria-label="Partner debrief" class="mx-auto max-w-2xl">
-    <button type="button" id="back-discussion" @click="closeDiscussion()" class="inline-block py-4 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to tour</button>
+    <button ref="debriefBackBtn" type="button" id="back-discussion" @click="closeDiscussion()" class="inline-flex items-center py-3 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to tour</button>
     <div :if="promptItem()" class="p-5 bg-white rounded-xl">
       <p id="topic" class="font-semibold text-emerald-800 text-sm">{{ promptItem()?.scene }} · {{ answers().length + 1 }} of 8</p>
       <h2 aria-live="polite" class="mb-5 mt-2 font-bold text-2xl">{{ promptItem()?.ask }}</h2>
       <div class="grid gap-3">
-        <button id="option-a" type="button" :aria-pressed="pendingChoice() === 0" @click="pendingChoice.set(0)" class="p-4 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.a }}</button>
-        <button id="option-b" type="button" :aria-pressed="pendingChoice() === 1" @click="pendingChoice.set(1)" class="p-4 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.b }}</button>
-        <button id="unsure" type="button" :aria-pressed="pendingChoice() === 2" @click="pendingChoice.set(2)" class="p-4 text-left aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">Unsure</button>
-        <button id="next-answer" type="button" :disabled="pendingChoice() < 0" @click="recordAnswer()" class="justify-self-end px-5 py-3 font-semibold bg-lime-300 rounded-lg disabled:opacity-50">{{ answers().length === 7 ? 'Review answers' : 'Next question' }}</button>
+        <button id="option-a" type="button" :aria-pressed="pendingChoice() === 0" @click="pendingChoice.set(0)" class="p-4 min-h-11 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.a }}</button>
+        <button id="option-b" type="button" :aria-pressed="pendingChoice() === 1" @click="pendingChoice.set(1)" class="p-4 min-h-11 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.b }}</button>
+        <button id="unsure" type="button" :aria-pressed="pendingChoice() === 2" @click="pendingChoice.set(2)" class="p-4 min-h-11 text-left aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">Unsure</button>
+        <button id="next-answer" type="button" :disabled="pendingChoice() < 0" @click="recordAnswer()" class="justify-self-end px-5 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg disabled:opacity-50">{{ answers().length === 7 ? 'Review answers' : 'Next question' }}</button>
       </div>
     </div>
     <div :if="report()">
       <h2 id="topics-left" aria-live="polite" class="font-bold text-2xl">{{ report()?.summary }}</h2>
       <p class="my-3">Partner discussion only. These answers cannot validate field performance.</p>
-      <button :if="report()?.revisit.length" type="button" id="revisit" @click="revisitTopic(0)" class="inline-block mb-2 mr-2 px-4 py-3 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Replay topics to revisit</button>
-      <a id="save-discussion" :href="report()?.download" download="partner-debrief.json" class="inline-block px-4 py-3 text-white bg-emerald-900 rounded-lg">Save answers and explanations</a>
+      <button :if="report()?.revisit.length" type="button" id="revisit" @click="revisitTopic(0)" class="inline-block mb-2 mr-2 px-4 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Replay topics to revisit</button>
+      <a id="save-discussion" :href="report()?.download" download="partner-debrief.json" class="inline-flex items-center px-4 py-3 min-h-11 text-white bg-emerald-900 rounded-lg">Save answers and explanations</a>
       <article :for="row in report()?.rows ?? []" :key="row.scene" class="mt-4 p-5 bg-white rounded-xl">
         <h3 class="font-bold text-lg">{{ row.scene }} · {{ row.result }}</h3>
         <p class="mt-2">{{ row.question }}</p>
@@ -767,160 +432,14 @@ effect(() => {
       </article>
     </div>
     <p class="mt-4 text-sm">Confirm each choice to continue. Review answers after all eight. Answers stay in this tab until reset or reload. Save only with permission.</p>
-    <button :if="!confirmingResetDiscussion()" type="button" id="reset-discussion" :disabled="!answers().length" @click="requestResetDiscussion()" class="inline-block py-4 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2 disabled:opacity-50">Clear answers and start over</button>
+    <button :if="!confirmingResetDiscussion()" type="button" id="reset-discussion" :disabled="!answers().length" @click="requestResetDiscussion()" class="inline-flex items-center py-3 min-h-11 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2 disabled:opacity-50">Clear answers and start over</button>
     <div :if="confirmingResetDiscussion()" class="flex flex-wrap gap-3 items-center py-4">
-      <button type="button" id="confirm-reset-discussion" @click="resetDiscussion()" class="px-4 py-2 font-semibold text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Confirm clear answers</button>
-      <button type="button" @click="confirmingResetDiscussion.set(false)" class="py-2 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Cancel</button>
+      <button type="button" id="confirm-reset-discussion" @click="resetDiscussion()" class="px-4 py-2.5 min-h-11 font-semibold text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Confirm clear answers</button>
+      <button type="button" @click="confirmingResetDiscussion.set(false)" class="py-2.5 min-h-11 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Cancel</button>
     </div>
   </section>
-  <section :if="maizeOpen()" aria-label="Maize image review">
-    <button type="button" id="back-maize" @click="closeMaize()" class="inline-block py-4 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
-    <p class="font-semibold text-emerald-800 text-sm">Real drone images · Maize · 2023</p>
-    <h2 class="mt-2 font-bold text-3xl">How much of the green is maize?</h2>
-    <div id="maize-dates" class="flex flex-wrap gap-2 my-5">
-      <button :for="day in maizeDates" :key="day" type="button" :aria-pressed="maizeDay() === day" @click="chooseDay(day)" class="px-3 py-3 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">{{ day }}</button>
-    </div>
-    <div class="p-5 text-white bg-emerald-950 rounded-xl">
-      <p id="maize-count" class="font-semibold text-2xl">{{ maize().green }} of {{ maize().blocks }} blocks looked mostly green</p>
-      <p class="mt-2 text-emerald-100">{{ maize().images }} images · At least five of nine sampled points looked green in each selected block.</p>
-      <button id="maize-reveal" type="button" :aria-expanded="revealed()" @click="revealed.set(!revealed())" class="mt-5 px-4 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">{{ revealed() ? 'Hide labels' : 'Reveal field labels' }}</button>
-      <div :if="revealed()" id="maize-labels" aria-live="polite">
-        <p class="mt-5">We checked all 3,600 pixel labels per selected block. A majority means more than half.</p>
-        <div :for="group in maize().groups" :key="group.label" class="mt-4">
-          <div class="flex justify-between font-semibold"><span>{{ group.label }}</span><span data-maize-value>{{ group.count }}</span></div>
-          <svg width="100%" height="16" aria-hidden="true">
-            <rect y="3" width="100%" height="10" rx="5" fill="#315852"/>
-            <rect y="3" :width="group.width + '%'" height="10" rx="5" :fill="group.fill"/>
-          </svg>
-        </div>
-        <p id="maize-absent" class="mt-5 font-semibold">Of those {{ maize().green }} blocks, {{ maize().absent }} had no maize labels.</p>
-        <p class="mt-2 text-emerald-100">Inspect the crop on foot. Green alone cannot identify a pest or tell you where to spray.</p>
-      </div>
-    </div>
-    <p class="mt-4">Two images from June 15 account for 54 of the 73 green blocks. These dates cover different samples. Do not read them as a growth trend.</p>
-    <p class="mt-3 text-sm">Derived counts from WeedsGalore · Celikkan et al. (2025) · CC BY 4.0 · GFZ test split</p>
-  </section>
-  <section :if="checking()" aria-label="Photo alignment review">
-    <button type="button" id="back-alignment" @click="closeAlignment()" class="inline-block py-4 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
-    <p class="font-bold text-emerald-800 text-xs tracking-widest uppercase">Helenenschacht · Real photo benchmark</p>
-    <h2 class="mt-2 font-semibold text-3xl tracking-tight sm:text-5xl">Can we trust every point?</h2>
-    <p class="mt-3 leading-relaxed">We processed the same 35 forest road photos twice. Three surveyed targets aligned each model. We kept two more aside to test it.</p>
-    <div class="flex flex-wrap gap-2 my-5" role="group" aria-label="Choose a reconstruction">
-      <button id="first-model" type="button" :aria-pressed="runIndex() === 0" @click="runIndex.set(0)" class="px-4 py-3 font-semibold aria-pressed:text-white bg-white aria-pressed:bg-emerald-900 rounded-lg">Run 1</button>
-      <button id="second-model" type="button" :aria-pressed="runIndex() === 1" @click="runIndex.set(1)" class="px-4 py-3 font-semibold aria-pressed:text-white bg-white aria-pressed:bg-emerald-900 rounded-lg">Run 2</button>
-    </div>
-    <div class="grid gap-5 lg:grid-cols-2">
-      <article class="p-5 bg-white rounded-xl">
-        <h3 class="font-semibold text-xl">Across both check targets</h3>
-        <p class="mt-2 text-stone-600">Root mean square error</p>
-        <dl class="my-5">
-          <div class="flex flex-wrap gap-2 items-center justify-between py-3 border-b border-stone-200"><dt>Horizontal</dt><dd id="horizontal-error" class="font-semibold text-2xl">{{ alignment().horizontal }}</dd></div>
-          <div class="flex flex-wrap gap-2 items-center justify-between py-3"><dt>Elevation</dt><dd id="elevation-error" class="font-semibold text-2xl">{{ alignment().vertical }}</dd></div>
-        </dl>
-        <p class="leading-relaxed">Suppose each error must stay within 10 cm. Can a horizontal result under 10 cm hide a larger miss?</p>
-        <button id="reveal-errors" type="button" :aria-expanded="expanded()" @click="expanded.set(!expanded())" class="mt-4 px-4 py-3 font-semibold bg-lime-300 rounded-lg">{{ expanded() ? 'Hide individual errors' : 'Reveal individual errors' }}</button>
-      </article>
-      <article :if="expanded()" class="p-5 text-white bg-emerald-950 rounded-xl" aria-live="polite">
-        <h3 id="error-count" class="font-semibold text-xl">{{ alignment().misses }} errors over 10 cm</h3>
-        <p class="mt-1 text-sm">White line · 10 cm example limit</p>
-        <div data-error-row :for="bar in alignment().rows" :key="bar.label" class="mt-4">
-          <div class="flex flex-wrap gap-1 justify-between text-sm"><span>{{ bar.label }}</span><strong>{{ bar.value }} · {{ bar.exceeded ? 'Above limit' : 'Within limit' }}</strong></div>
-          <svg height="20" width="100%" aria-hidden="true">
-            <rect y="5" width="100%" height="10" rx="5" fill="#315852"/>
-            <rect y="5" :width="bar.width + '%'" height="10" rx="5" :fill="bar.exceeded ? '#ffab62' : '#8fd6f4'"/>
-            <line x1="50%" x2="50%" y1="0" y2="20" stroke="white" stroke-width="2"/>
-          </svg>
-        </div>
-        <p class="mt-4 leading-relaxed">Recheck the horizontal position of target 3 and the height of target 4. A field map needs its own checks before you use it for drainage.</p>
-      </article>
-    </div>
-    <p class="mt-4 text-sm text-stone-600">Source · OpenDroneMap Helenenschacht survey. These two runs share the same photos. Neither tests our drone or a finished farm map.</p>
-  </section>
-  <section :if="reviewing()" aria-label="PX4 flight replay">
-    <button type="button" id="back-tour" @click="showFlights(false)" class="inline-block mt-4 py-2 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
-    <h2 class="mt-6 font-semibold text-3xl tracking-tight sm:text-5xl">One field, two flights</h2>
-    <p class="mt-3 text-stone-600">One simulated flight fell to 29% charge on the way home. Splitting the same route kept both flights above the 30% reserve.</p>
-    <div class="grid gap-6 lg:grid-cols-2 mt-7">
-      <section>
-        <div class="flex gap-2 mb-3">
-          <button id="one" type="button" :aria-pressed="flight() === 0" @click="selectFlight(0)" :class="flight() === 0 ? 'px-4 py-3 bg-emerald-950 text-white rounded-lg' : 'px-4 py-3 bg-white rounded-lg'">Flight 1 · {{ seed.flights[0].lanes }} lanes</button>
-          <button id="two" type="button" :aria-pressed="flight() === 1" @click="selectFlight(1)" :class="flight() === 1?'px-4 py-3 bg-emerald-950 text-white rounded-lg' : 'px-4 py-3 bg-white rounded-lg'">Flight 2 · {{ seed.flights[1].lanes }} lanes</button>
-        </div>
-        <div class="p-3 bg-emerald-950 rounded-xl">
-          <svg viewBox="0 0 380 470" width="100%" class="max-h-[46vh]" role="img" aria-label="Recorded simulated flight track over a 24 by 40 metre field. North is up.">
-            <rect x="70" y="35" width="240" height="400" fill="#19483b" stroke="#5c8376"/>
-            <path d="M70 235H310M190 35V435" stroke="#638077" stroke-dasharray="3 4"/>
-            <text x="190" y="21" fill="#e1efe7" font-size="12" text-anchor="middle">NORTH ↑</text>
-            <text x="190" y="457" fill="#c5dbce" font-size="12" text-anchor="middle">24 m</text>
-            <text x="321" y="235" fill="#c5dbce" font-size="12">40 m</text>
-            <polyline id="route" :points="line()" fill="none" stroke="#b8ed9a" stroke-width="2.1" stroke-linejoin="round"/>
-            <circle cx="190" cy="235" r="5" fill="#fff"/>
-            <g :if="flight() === 0"><rect x="180" y="85" width="20" height="10" fill="#ffab62"/><circle cx="190" cy="90" r="16" stroke="#ffab62" fill="none" stroke-width="2"/></g>
-            <circle :cx="sample()[0]" :cy="sample()[1]" r="6" fill="#d3fc70" stroke="#09291d" stroke-width="2"/>
-          </svg>
-        </div>
-        <div class="flex gap-4 items-center mt-4">
-          <button id="play" type="button" @click="playFlight()" class="px-5 py-3 font-semibold bg-lime-300 rounded-lg">{{ playing() ? 'Pause' : step() === 500 ? 'Replay' : 'Play' }}</button>
-          <input id="seek" aria-label="Recording progress" type="range" min="0" max="500" :value="step()" @input="seek($event)" class="w-full">
-        </div>
-        <p class="mt-2 font-mono text-xs">25 s playback · Time scaled to fit · North up</p>
-      </section>
-      <section class="p-6 bg-white rounded-xl">
-        <p class="font-mono text-xs">SIMULATED CHARGE &nbsp; / &nbsp; {{ step() === 500 ? 'AFTER LANDING' : sample()[3] }}</p>
-        <strong id="battery" class="block mt-2 text-5xl">{{ sample()[2] }}%</strong>
-        <div role="progressbar" aria-label="Simulated battery charge" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="sample()[2]" class="relative my-4 h-3 bg-stone-200 rounded-full"><div :style="'width:' + sample()[2] + '%'" class="h-3 bg-emerald-700 rounded-full"></div><div class="absolute left-[30%] top-0 h-3 w-1 bg-orange-400"></div></div>
-        <p class="text-sm text-stone-600">30% reserve · Minimum {{ recording().minimum + '%' }} on this flight</p>
-        <h2 class="mt-7 font-semibold text-2xl">{{ recording().supported + ' of ' + recording().planned + ' metres' }}</h2>
-        <p class="mt-2 leading-relaxed">{{ flight() === 0 ? 'The orange box marks a gap 34 to 35 metres along lane 5. The recorded positions fell more than one metre west of the line. Inspect this section again.' : 'All eight perpendicular passes had recorded positions within tolerance for every metre. The first flight covered the other 16 lanes.' }}</p>
-        <p class="mt-5 pt-5 leading-relaxed text-sm border-stone-200 border-t">Green traces show sampled position estimates. A metre counts when a sample falls within one metre of both the planned line and altitude. This checks the route only. No photos were taken.</p>
-        <p class="mt-5 text-stone-500 text-xs">Synthetic field · 960 m² · 12 m planned altitude · 150 Wh modeled pack · PX4 1.18.0</p>
-      </section>
-    </div>
-  </section>
-  <section :if="comparing()" aria-label="Water shutoff replay">
-    <button type="button" id="back-water" @click="showWater(false)" class="inline-block mt-4 py-2 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
-    <h2 class="mt-4 font-semibold text-3xl tracking-tight sm:text-5xl">Did the water stop?</h2>
-    <p class="mt-3 leading-relaxed">The aircraft landed in all three simulations. Replay the sensor readings to see which run ended with water still flowing.</p>
-    <div class="mt-5 p-5 text-white bg-emerald-950 rounded-xl">
-      <div class="flex gap-3 items-center">
-        <button id="water-play" type="button" @click="playWater()" class="px-4 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">{{ runningWater() ? 'Pause' : waterStep() === lastWaterStep ? 'Replay' : 'Play' }}</button>
-        <input id="water-seek" aria-label="Time since simulated stop requests" type="range" min="0" :max="lastWaterStep" :value="waterStep()" @input="seekWater($event)" class="min-w-0 w-full">
-      </div>
-      <p class="mt-3 text-emerald-100 text-sm">2× playback · Additional water after each stop request · Scale 0 to 50 mL</p>
-      <button id="water-strip" type="button" @click="inspectStrip()" class="mt-2 py-2 font-semibold underline">Jump to first modeled water inside the protected strip</button>
-      <div data-water-row :for="reading in readings()" :key="reading.name" class="mt-4">
-        <div class="flex flex-wrap gap-2 items-center justify-between">
-          <h3 class="font-semibold">{{ reading.name }}</h3>
-          <span class="font-mono text-lime-200" data-after>{{ reading.amount }} mL</span>
-        </div>
-        <svg class="my-2 w-full" height="10" aria-hidden="true">
-          <rect width="100%" height="10" rx="5" fill="#346356"/>
-          <rect :width="reading.width + '%'" height="10" rx="5" :fill="reading.verified ? '#8fd6f4' : '#ffab62'"/>
-        </svg>
-        <p class="font-mono text-emerald-100 text-sm">{{ reading.time }} s · {{ reading.flow }} mL/s {{ reading.ended ? '· Last reading' : '' }}</p>
-        <p data-strip :class="reading.reached ? 'text-orange-200 font-bold' : 'text-emerald-100'">{{ reading.strip }} mL inside strip so far</p>
-      </div>
-    </div>
-    <h3 class="mb-3 mt-6 font-semibold text-xl">Full run results</h3>
-    <p class="mb-4 leading-relaxed">North is up. Each square spans 0.5 m. Yellow cells touch the protected strip. A blue mark means water landed outside the strip in that cell. A red cross means water reached the strip. Both can occur in one cell. Symbols show presence only.</p>
-    <div class="grid gap-3 lg:grid-cols-3" id="water-results">
-      <article :for="run in waterMaps" :key="run.name" class="p-5 bg-white rounded-xl">
-        <h4 class="font-semibold">{{ run.name }}</h4>
-        <p :class="run.verified ? 'text-emerald-800 font-bold' : 'text-red-800 font-bold'">{{ run.verified ? 'Closure verified' : 'Blocked · Still flowing' }}</p>
-        <svg data-water-map class="block mx-auto my-4" width="160" height="280" viewBox="0 0 160 280" role="img" :aria-label="run.name + ' simulated deposits, ' + run.hits + ' cells with water inside the exclusion'">
-          <path :d="run.field" fill="#eef4f0" stroke="#b3c6be"/>
-          <path :d="run.protectedCells" fill="#ffdf85" stroke="#94712d"/>
-          <path data-wet :d="run.wet" fill="#07589f"/>
-          <path data-breach :d="run.breaches" stroke="#a51919" stroke-width="3"/>
-        </svg>
-        <p class="font-semibold">{{ run.hits }} cells with water inside the exclusion</p>
-        <p class="mt-3">{{ run.emittedMl }} mL released in total</p>
-        <p>{{ run.excludedMl }} mL inside exclusion</p>
-        <p>{{ run.outsideMl }} mL outside field</p>
-        <p class="mt-3">{{ run.covered }} m² covered</p>
-        <p>{{ run.missed }} m² missed</p>
-      </article>
-    </div>
-    <p class="mt-4 leading-relaxed text-sm">Coverage uses the full 27.52 m² outside the exclusion. A wet patch does not establish a correct dose. Only the two wet simulations had a separate water grant. In the failed run, water reached the protected area and flow was still present at the last reading. Stop and investigate before any further use.</p>
-  </section>
+  <FarmDemoMaize />
+  <FarmDemoAlignment />
+  <FarmDemoFlights />
+  <FarmDemoWater />
 </template>

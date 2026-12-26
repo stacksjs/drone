@@ -2,25 +2,12 @@
 import type { SerialReceiptReview } from '../functions/drone/x500/receipt-review'
 import { reviewSerialReceipt } from '../functions/drone/x500/receipt-review'
 import { readBoundedUtf8File } from '../functions/drone/shared/browser-files'
+import { overallTextClass, severityLabel, statusBadgeClass } from '../functions/drone/x500/status-ui'
 
 const receiptText = state('')
 const receiptReview = state<SerialReceiptReview | null>(null)
 const receiptError = state('')
 const receiptFile = useRef<HTMLInputElement>('receiptFile')
-
-function overallTextClass(status: string | undefined): string {
-  if (status === 'ready' || status === 'healthy') return 'text-emerald-200'
-  if (status === 'action-required' || status === 'failed') return 'text-red-200'
-  if (status === 'review' || status === 'degraded' || status === 'no-telemetry') return 'text-amber-200'
-  return 'text-neutral-300'
-}
-
-function statusBadgeClass(status: string): string {
-  if (status === 'pass' || status === 'ok' || status === 'healthy') return 'text-emerald-200 border-emerald-400/50'
-  if (status === 'fail' || status === 'over-limit' || status === 'failed') return 'text-red-200 border-red-400/60'
-  if (status === 'warn' || status === 'review' || status === 'degraded' || status === 'no-telemetry') return 'text-amber-200 border-amber-400/60'
-  return 'text-neutral-400 border-neutral-600'
-}
 
 function runReceiptCheck() {
   const raw = receiptText().trim()
@@ -105,7 +92,7 @@ onDestroy(() => { receiptReadEpoch++ })
       </div>
       <ul class="space-y-2">
         <li :for="finding in receiptReview()?.findings || []" :key="finding.message" :class="`p-3 text-xs border rounded bg-neutral-950 ${statusBadgeClass(finding.severity)}`">
-          <p>{{ finding.message }}</p>
+          <p><span :class="`inline-block mr-2 px-1.5 py-0.5 font-mono text-[11px] border rounded ${statusBadgeClass(finding.severity)}`">{{ severityLabel(finding.severity) }}</span>{{ finding.message }}</p>
           <p :if="finding.action" class="mt-1 font-mono text-neutral-300">Action: {{ finding.action }}</p>
         </li>
       </ul>

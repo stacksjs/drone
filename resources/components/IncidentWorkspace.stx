@@ -1,4 +1,5 @@
 <script client>
+import { capturePixel, stepPixelKey } from '../functions/drone/agriculture/photo-pixel'
 import type { AssignableIncidentRole } from '../functions/drone/public-safety/access/types'
 import type { SectorRow } from '../functions/drone/public-safety/access/sector-types'
 import type { PublicSafetyScenario } from '../functions/drone/public-safety/runtime-types'
@@ -73,17 +74,25 @@ effect(() => {
     lastReset = workspace().reset
     sourceChoice.set(''); offerChoice.set(''); captureId.set(''); modality.set('visible'); observationNote.set(''); uncertaintyNote.set(''); reviewNote.set(''); disposition.set('unresolved'); recipientId.set(''); outgoingRole.set('observer'); ttl.set(300); sectorRecipient.set(''); acknowledged.set(false); pixelX.set(0); pixelY.set(0); chances.set({}); contactMinutes.set(15); offerMinutes.set(5); sectorsPerMember.set(1); sectorCoverage.set(1); executionScenario.set('nominal'); executionSeconds.set(100)
   }
+})
+effect(() => {
   const target = workspace().reviewTarget
   if (target !== lastReviewTarget) { lastReviewTarget = target; reviewNote.set(''); reviewDraftBinding = null }
   if (!reviewNote()) reviewDraftBinding = model.reviewBinding()
+})
+effect(() => {
   const offer = current()?.handover.offer
   const binding = offer?.state === 'pending' ? offer.digest : ''
   if (binding !== lastOffer) { lastOffer = binding; acknowledged.set(false) }
+})
+effect(() => {
   const snapshot = current()
   if (snapshot) {
     const roster = JSON.stringify(snapshot.recipients)
     if (roster !== lastRoster) { lastRoster = roster; recipientId.set(''); sectorRecipient.set('') }
   }
+})
+effect(() => {
   const selectedCapture = capture()
   if (selectedCapture) {
     const clampedX = Math.min(selectedCapture.width - 1, Math.max(0, Math.trunc(Number(pixelX()) || 0)))
@@ -95,21 +104,15 @@ effect(() => {
 function pickPixel(event: MouseEvent) {
   const selected = capture()
   if (!selected) return
-  const target = event.currentTarget as HTMLImageElement
-  const rect = target.getBoundingClientRect()
-  if (!rect.width || !rect.height) return
-  const x = Math.min(selected.width - 1, Math.max(0, Math.floor((event.clientX - rect.left) / rect.width * selected.width)))
-  const y = Math.min(selected.height - 1, Math.max(0, Math.floor((event.clientY - rect.top) / rect.height * selected.height)))
-  pixelX.set(x); pixelY.set(y)
+  const point = capturePixel(selected, image() ?? '', event)
+  if (!point) return
+  pixelX.set(point.x); pixelY.set(point.y)
 }
 function pickPixelKey(event: KeyboardEvent) {
   const selected = capture()
   if (!selected) return
-  const step = event.shiftKey ? 5 : 1
-  if (event.key === 'ArrowLeft') { event.preventDefault(); pixelX.set(Math.max(0, Number(pixelX()) - step)) }
-  else if (event.key === 'ArrowRight') { event.preventDefault(); pixelX.set(Math.min(selected.width - 1, Number(pixelX()) + step)) }
-  else if (event.key === 'ArrowUp') { event.preventDefault(); pixelY.set(Math.max(0, Number(pixelY()) - step)) }
-  else if (event.key === 'ArrowDown') { event.preventDefault(); pixelY.set(Math.min(selected.height - 1, Number(pixelY()) + step)) }
+  const next = stepPixelKey(event, selected, { x: pixelX(), y: pixelY() })
+  if (next) { pixelX.set(next.x); pixelY.set(next.y) }
 }
 onDestroy(() => { unsubscribe(); unsubscribeExecution(); model.close(); token.set('') })
 function connect() { const credential = token(); token.set(''); model.connect(incidentKey().trim(), credential) }
@@ -272,7 +275,7 @@ function short(value: string) { return value.slice(0, 12) }
           </div>
           <button type="button" @click="model.execution.stop()" :disabled="!executionReady() || execution().execution?.phase === 'discarded' || execution().execution?.admission === 'submitting'" class="mt-5 px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40" data-execution-close>{{ executionLive() ? 'Stop synthetic run' : 'Discard temporary result' }}</button>
         </div>
-        <button type="button" @click="model.execution.refresh()" :disabled="!executionReady()" class="mt-4 text-emerald-200 text-sm underline focus-visible:outline-emerald-200 disabled:opacity-40">Read current execution status</button>
+        <button type="button" @click="model.execution.refresh()" :disabled="!executionReady()" class="mt-4 py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200 disabled:opacity-40">Read current execution status</button>
       </section>
 
       <div class="grid gap-8 lg:grid-cols-2 mt-5">
@@ -284,7 +287,7 @@ function short(value: string) { return value.slice(0, 12) }
             <button type="submit" :disabled="!sourceChoice() || !ready()" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Open source</button>
           </form>
           <p :if="!current()?.sources.entries.length" class="mt-4 text-neutral-400 text-sm">No admitted sources on this page.</p>
-          <div class="flex gap-4 mt-3"><button type="button" @click="model.page('sources', true)" class="text-emerald-200 text-sm underline focus-visible:outline-emerald-200">First sources</button><button :if="current()?.sources.hasMore" type="button" @click="model.page('sources')" class="text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Next sources</button></div>
+          <div class="flex gap-4 mt-3"><button type="button" @click="model.page('sources', true)" class="py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">First sources</button><button :if="current()?.sources.hasMore" type="button" @click="model.page('sources')" class="py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Next sources</button></div>
           <div :if="current()?.selected" class="mt-5">
             <p class="break-all font-mono text-neutral-300 text-xs" data-workspace-source>{{ current()?.selected?.source.digest }}</p>
             <p class="mt-2 text-neutral-400 text-xs">Uploader account {{ current()?.selected?.source.uploaderId }} is authenticated. Source producer identity and physical thermal sensing are not verified.</p>
@@ -304,8 +307,8 @@ function short(value: string) { return value.slice(0, 12) }
           <div :if="current()?.selected">
             <p class="mt-2 text-neutral-400 text-sm">Snapshot through sequence {{ current()?.selected?.contextThroughSequence }}. Later: {{ current()?.selected?.newerContext.observations }} observations, {{ current()?.selected?.newerContext.reviews }} reviews.</p>
             <p :if="!current()?.selected?.entries.length" class="mt-4 text-neutral-400 text-sm">No records on this context page. This does not establish absence of a person, fire or hazard.</p>
-            <ol class="mt-5 space-y-5"><li :for="entry in current()?.selected?.entries ?? []" :key="entry.createdSequence" class="pl-4 border-l border-neutral-600"><p class="text-neutral-300 text-xs">Sequence {{ entry.createdSequence }} / account {{ entry.actorId }} / {{ 'observationId' in entry ? 'review' : 'observation' }}</p><p class="mt-2 break-words text-sm" data-workspace-note>{{ entry.note }}</p><p class="mt-2 break-words text-neutral-400 text-sm">Original uncertainty: {{ entry.uncertaintyNote }}</p><p :if="'disposition' in entry" class="mt-2 text-emerald-200 text-xs">{{ entry.disposition }} / {{ entry.selfReview ? 'self-review' : 'another account' }}</p><button type="button" @click="model.loadReviews('observationId' in entry ? entry.observationId : entry.id)" :disabled="!ready()" class="mt-3 text-emerald-200 text-sm underline focus-visible:outline-emerald-200 disabled:opacity-40">Open original observation and reviews</button></li></ol>
-            <div class="flex gap-4 mt-5"><button type="button" @click="model.page('context', true)" class="text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Current first page</button><button :if="current()?.selected?.hasMore" type="button" @click="model.page('context')" class="text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Next fixed-cutoff page</button></div>
+            <ol class="mt-5 space-y-5"><li :for="entry in current()?.selected?.entries ?? []" :key="entry.createdSequence" class="pl-4 border-l border-neutral-600"><p class="text-neutral-300 text-xs">Sequence {{ entry.createdSequence }} / account {{ entry.actorId }} / {{ 'observationId' in entry ? 'review' : 'observation' }}</p><p class="mt-2 break-words text-sm" data-workspace-note>{{ entry.note }}</p><p class="mt-2 break-words text-neutral-400 text-sm">Original uncertainty: {{ entry.uncertaintyNote }}</p><p :if="'disposition' in entry" class="mt-2 text-emerald-200 text-xs">{{ entry.disposition }} / {{ entry.selfReview ? 'self-review' : 'another account' }}</p><button type="button" @click="model.loadReviews('observationId' in entry ? entry.observationId : entry.id)" :disabled="!ready()" class="mt-3 py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200 disabled:opacity-40">Open original observation and reviews</button></li></ol>
+            <div class="flex gap-4 mt-5"><button type="button" @click="model.page('context', true)" class="py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Current first page</button><button :if="current()?.selected?.hasMore" type="button" @click="model.page('context')" class="py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Next fixed-cutoff page</button></div>
           </div>
         </section>
       </div>
@@ -328,7 +331,7 @@ function short(value: string) { return value.slice(0, 12) }
         <p class="mt-3 break-words text-neutral-300 text-sm">Observation {{ workspace().reviewObservation?.id }}: {{ workspace().reviewObservation?.note }}</p>
         <p class="mt-2 break-words text-neutral-400 text-sm">Original uncertainty: {{ workspace().reviewObservation?.uncertaintyNote }}</p>
         <ol class="mt-4 space-y-3"><li :for="review in workspace().reviews?.entries ?? []" :key="review.id" class="pl-4 border-l border-neutral-600"><p class="text-neutral-400 text-xs">Review {{ review.id }} / {{ review.disposition }} / account {{ review.actorId }}</p><p class="mt-1 break-words text-sm">{{ review.note }}</p></li></ol>
-        <button :if="workspace().reviews?.hasMore" type="button" @click="nextReviews()" class="mt-4 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Next reviews before appending</button>
+        <button :if="workspace().reviews?.hasMore" type="button" @click="nextReviews()" class="mt-4 py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Next reviews before appending</button>
         <form @submit.prevent="recordReview()" class="grid gap-5 sm:grid-cols-2 mt-5">
           <div><label for="incident-disposition" class="block mb-2 text-sm">Reviewer declaration</label><select id="incident-disposition" x-model="disposition" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option value="unresolved">Unresolved</option><option value="supported-by-source">Supported by source</option><option value="not-supported-by-source">Not supported by source</option></select></div>
           <div><label for="incident-review-note" class="block mb-2 text-sm">Review note</label><textarea id="incident-review-note" x-model="reviewNote" rows="3" required maxlength="2048" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></textarea></div>
@@ -347,7 +350,7 @@ function short(value: string) { return value.slice(0, 12) }
           <p class="mt-3 break-all font-mono text-xs">Offer source {{ current()?.handover.offer?.source.digest }}</p>
           <p class="mt-2 break-all text-neutral-400 text-sm">Acknowledgement cutoff {{ current()?.handover.offer?.contextThroughSequence }}. Offer digest {{ current()?.handover.offer?.digest }}.</p>
           <ol :if="current()?.handover.briefing" class="mt-5 space-y-4"><li :for="entry in current()?.handover.briefing?.entries ?? []" :key="entry.createdSequence"><p class="break-words text-sm">{{ entry.createdSequence }} / {{ entry.note }}</p><p class="mt-1 break-words text-neutral-400 text-xs">Original uncertainty: {{ entry.uncertaintyNote }}</p></li></ol>
-          <button :if="current()?.handover.briefing?.hasMore" type="button" @click="model.page('handover')" class="mt-3 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Next offer briefing page</button>
+          <button :if="current()?.handover.briefing?.hasMore" type="button" @click="model.page('handover')" class="mt-3 py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Next offer briefing page</button>
           <p :if="current()?.handover.briefing" class="mt-4 text-neutral-400 text-sm">Newer unacknowledged context: {{ current()?.handover.briefing?.newerContext.observations }} observations and {{ current()?.handover.briefing?.newerContext.reviews }} reviews.</p>
           <label :if="current()?.handover.actionability.canAccept" class="flex gap-3 items-start mt-5 leading-relaxed text-sm"><input type="checkbox" x-model="acknowledged" class="mt-1" id="incident-acknowledgement">I acknowledge this offer's exact digest, source and cutoff, including its original uncertainty. This is my assertion; the server does not prove comprehension.</label>
           <div class="flex flex-wrap gap-3 mt-5"><button type="button" @click="accept()" :disabled="!ready() || !current()?.handover.actionability.canAccept || !acknowledged()" class="px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Accept coordination</button><button type="button" @click="model.decide('decline')" :disabled="!ready() || !current()?.handover.actionability.canDecline" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Decline offer</button><button type="button" @click="model.decide('cancel')" :disabled="!ready() || !current()?.handover.actionability.canCancel" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Cancel offer</button></div>

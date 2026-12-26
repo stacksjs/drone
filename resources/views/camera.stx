@@ -4,7 +4,7 @@ const pageTitle = 'Camera tracking / Stacks Drone'
 const pageDescription = 'Explicit Pi AI Camera target selection and loss handling.'
 </script>
 @section('header')
-<header class="py-4 border-b border-neutral-700"><nav aria-label="Main navigation" class="flex flex-wrap gap-x-6 gap-y-1 text-sm"><a href="/" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>stacks / drone</a><a href="/setup" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>X500 + Pi 5 Setup</a><a href="/camera" aria-current="page" class="inline-block py-2 text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Camera tracking</a><a href="/vision" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Target fusion</a><a href="/diagnostics" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Diagnostics</a><a href="/docs" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Docs</a><a href="https://github.com/stacksjs/drone/issues" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Roadmap</a></nav></header>
+<SiteHeader current="/camera" />
 @endsection
 @section('content')
 <CameraTracking />

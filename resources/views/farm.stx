@@ -6,17 +6,7 @@ const pageDescription = 'Practice with simulated farm surveys or review offline 
 </script>
 @section('header')
 @if(!farmBuild)
-<header class="py-4 border-b border-neutral-700">
-  <nav aria-label="Main navigation" class="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-    <a href="/" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>stacks / drone</a>
-    <a href="/setup" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>X500 + Pi 5 Setup</a>
-    <a href="/farm" aria-current="page" class="inline-block py-2 text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Farm workspace</a>
-    <a href="/marking" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Survey marks</a>
-    <a href="/demo" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Farm tour</a>
-    <a href="/docs" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Docs</a>
-    <a href="https://github.com/stacksjs/drone/issues/21" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Roadmap</a>
-  </nav>
-</header>
+<SiteHeader current="/farm" />
 @endif
 @endsection
 @section('content')

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   @include('head')
+  <meta name="color-scheme" content="light">
 </head>
 <body class="min-h-[100dvh] antialiased font-sans text-emerald-950 bg-stone-100">
   <a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2 focus:text-white focus:bg-emerald-950 focus:rounded sr-only focus:not-sr-only">Skip to content</a>

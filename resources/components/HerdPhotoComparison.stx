@@ -82,7 +82,7 @@ async function compare(event: Event) {
         <button id="compare-next" type="button" :if="report()?.unresolvedMarks" @click="advance(false)" :disabled="!pairs() && position() + 1 >= (comparison()?.queue.length ?? 0)" class="py-3 underline disabled:opacity-50">Next mark</button>
         <button id="compare-pair" type="button" :if="report()?.paired" @click="advance(true)" :disabled="pairs() && position() + 1 >= (report()?.paired ?? 0)" class="py-3 underline disabled:opacity-50">Next pair</button>
       </div>
-      <a download="herd-photo-comparison.json" :href="comparison()?.download" class="inline-block mt-3 text-emerald-200 underline">Download comparison</a>
+      <a download="herd-photo-comparison.json" :href="comparison()?.download" class="inline-flex items-center mt-3 py-2 min-h-11 text-emerald-200 underline">Download comparison</a>
     </div>
   </details>
 </template>

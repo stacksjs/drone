@@ -15,6 +15,8 @@ const download = state('')
 const enlarged = state(false)
 const uncertain = state(false)
 const fullImage = useRef<HTMLImageElement>('fullImage')
+const detailImage = useRef<HTMLImageElement>('detailImage')
+const folderInput = useRef<HTMLInputElement>('folderInput')
 const lastRemovedMark = state<MarkerPoint | null>(null)
 // The selected centre in detail pixels, or null while either half is missing.
 const dot = derived(() => {
@@ -56,6 +58,7 @@ async function nextPhoto() {
       throw new Error()
     }
     photo.set(image)
+    void nextTick(() => fullImage.current?.focus())
   }
   catch { if (!closed) message.set('Could not verify ' + next.name + '. Save your progress and check this pair before continuing.') }
   finally { if (!closed) busy.set(false) }
@@ -98,6 +101,7 @@ async function load(event: Event, resume: boolean) {
     }
     photo.set(image)
     marks.set(saved?.marks ?? [])
+    void nextTick(() => fullImage.current?.focus())
   }
   catch { if (!closed) message.set(resume ? 'Choose one saved annotations file.' : 'Choose the matching corrected image.png and manifest.json. Use each image only once per visit of up to 640 photos.') }
   finally { if (!closed) busy.set(false) }
@@ -123,7 +127,10 @@ function resetDetail(restoreFocus = false) {
 
 function zoom(event: MouseEvent) {
   resetDetail()
-  try { crop.set(markerDetail(photo()!.url, event)) }
+  try {
+    crop.set(markerDetail(photo()!.url, event))
+    void nextTick(() => detailImage.current?.focus())
+  }
   catch { message.set('Wait for the photo to load, then tap again.') }
 }
 
@@ -227,6 +234,7 @@ function leave() {
   photo.set(null)
   marks.set([])
   resetDetail()
+  void nextTick(() => folderInput.current?.focus())
 }
 function requestDiscard() {
   if (!marks().length) { leave(); return }
@@ -256,10 +264,10 @@ function finish(unknown: boolean) {
     <p>Work from the corrected photo and your independent field notes. Keep the scan and planned IDs closed. Record every photo, including empty or uncertain ones.</p>
     <div :if="remaining()" class="grid gap-3">
       <button id="next" type="button" :disabled="busy()" @click="nextPhoto()" class="p-3 text-neutral-950 bg-emerald-200 rounded">Open next photo · {{ remaining() }} remaining</button>
-      <button type="button" :disabled="busy()" class="py-2 underline" @click="unload()">Close folder and keep recorded labels</button>
+      <button type="button" :disabled="busy()" class="py-2.5 min-h-11 underline" @click="unload()">Close folder and keep recorded labels</button>
     </div>
     <label :if="!remaining()" class="grid gap-2">Open a review folder with one subfolder per photo, each containing only image.png and manifest.json
-      <input type="file" id="folder" webkitdirectory multiple :disabled="busy()" @change="folder($event)" class="p-3 w-full border border-neutral-600 rounded">
+      <input ref="folderInput" type="file" id="folder" webkitdirectory multiple :disabled="busy()" @change="folder($event)" class="p-3 w-full border border-neutral-600 rounded">
     </label>
     <label :if="!remaining()" class="grid gap-2">Select image.png and manifest.json together from one corrected folder
       <input id="pair" type="file" multiple accept=".png,.json" :disabled="busy()" @change="load($event, false)" class="p-3 w-full border border-neutral-600 rounded">
@@ -274,7 +282,7 @@ function finish(unknown: boolean) {
   <div :if="photo()" class="grid gap-5 lg:grid-cols-[1fr_340px] mt-4">
     <div class="min-w-0">
       <p class="mb-3">Tap a marker to inspect it. Use the detail view to set its centre.</p>
-      <button type="button" :aria-pressed="enlarged()" @click="enlarged.set(!enlarged())" class="py-2 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ enlarged() ? 'Fit photo' : 'Enlarge and pan' }}</button>
+      <button type="button" :aria-pressed="enlarged()" @click="enlarged.set(!enlarged())" class="py-2.5 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ enlarged() ? 'Fit photo' : 'Enlarge and pan' }}</button>
       <div class="overflow-auto max-h-[60vh]">
       <div :class="enlarged() ? 'relative min-w-[2028px]' : 'relative w-full'">
         <img id="full" ref="fullImage" @load="loaded($event)" @error="loadFailed()" :src="photo()?.url" @click="zoom($event)" @keydown="imageCenterKey($event, 'full', zoom)" tabindex="0" role="button" aria-label="Corrected survey photograph, click or use arrow keys and Enter to open detail view" alt="Corrected survey photograph" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
@@ -290,7 +298,7 @@ function finish(unknown: boolean) {
       <form :if="crop()" @submit.prevent="add($event)" autocomplete="off" class="grid gap-3">
         <label for="code">Tap the centre, then enter its ID</label>
         <div class="relative max-w-sm">
-          <img id="detail" :src="crop()?.url" @click="locate($event)" @keydown="imageCenterKey($event, 'detail', locate)" tabindex="0" role="button" aria-label="Magnified 96 pixel square, click or use arrow keys and Enter to place centre" alt="Magnified 96 pixel square" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
+          <img id="detail" ref="detailImage" :src="crop()?.url" @click="locate($event)" @keydown="imageCenterKey($event, 'detail', locate)" tabindex="0" role="button" aria-label="Magnified 96 pixel square, click or use arrow keys and Enter to place centre" alt="Magnified 96 pixel square" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 96 96">
             <circle :if="dot()" :cx="dot()?.x" :cy="dot()?.y" r="2" fill="none" stroke="#f43f5e" stroke-width=".5" />
             <circle :if="detailCursorActive()" :cx="detailCursorX() * 96" :cy="detailCursorY() * 96" r="3" fill="none" stroke="#fcd34d" stroke-width="0.6" />
@@ -323,8 +331,8 @@ function finish(unknown: boolean) {
         <button id="unknown" type="button" :disabled="!ready()" @click="finish(true)" class="p-3 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ uncertain() ? 'Confirm unsure and omit all marks' : 'Unsure about this photo' }}</button>
         <button :if="!confirmingDiscard()" type="button" @click="requestDiscard()" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Discard edits</button>
         <div :if="confirmingDiscard()" class="flex flex-wrap gap-3 items-center py-2">
-          <button type="button" @click="leave()" class="px-4 py-2 font-semibold text-neutral-950 bg-amber-200 rounded focus-visible:outline-2 focus-visible:outline-amber-200 focus-visible:outline-offset-2">Confirm discard edits</button>
-          <button type="button" @click="confirmingDiscard.set(false)" class="py-2 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Keep editing</button>
+          <button type="button" @click="leave()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 bg-amber-200 rounded focus-visible:outline-2 focus-visible:outline-amber-200 focus-visible:outline-offset-2">Confirm discard edits</button>
+          <button type="button" @click="confirmingDiscard.set(false)" class="py-2.5 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Keep editing</button>
         </div>
       </div>
     </div>

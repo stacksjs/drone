@@ -25,11 +25,11 @@ const links = [
     <nav aria-label="Farm workspace" class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
       @foreach(links as link)
         @if(link.href === activePath)
-          <a href="{{ link.href }}" aria-current="page" class="inline-block py-2 font-semibold text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+          <a href="{{ link.href }}" aria-current="page" class="inline-flex items-center py-2 min-h-11 font-semibold text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
         @elseif(link.primary)
-          <a href="{{ link.href }}" class="inline-block py-2 font-semibold text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+          <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 font-semibold text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
         @else
-          <a href="{{ link.href }}" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+          <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
         @endif
       @endforeach
     </nav>

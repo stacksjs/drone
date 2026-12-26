@@ -15,3 +15,32 @@ export function capturePixel(source: { width: number, height: number }, preview:
     || image.naturalWidth !== source.width || image.naturalHeight !== source.height) return null
   return photoPixel(source, event)
 }
+
+export function stepPixelKey(
+  event: KeyboardEvent,
+  bounds: { width: number, height: number },
+  current: { x: unknown, y: unknown },
+): { x: number, y: number } | null {
+  if (bounds.width < 1 || bounds.height < 1) return null
+  const step = event.shiftKey ? 5 : 1
+  const rawX = Number(current.x), rawY = Number(current.y)
+  const baseX = Number.isFinite(rawX) ? Math.trunc(rawX) : 0
+  const baseY = Number.isFinite(rawY) ? Math.trunc(rawY) : 0
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    return { x: Math.max(0, Math.min(bounds.width - 1, baseX - step)), y: Math.max(0, Math.min(bounds.height - 1, baseY)) }
+  }
+  if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    return { x: Math.max(0, Math.min(bounds.width - 1, baseX + step)), y: Math.max(0, Math.min(bounds.height - 1, baseY)) }
+  }
+  if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    return { x: Math.max(0, Math.min(bounds.width - 1, baseX)), y: Math.max(0, Math.min(bounds.height - 1, baseY - step)) }
+  }
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    return { x: Math.max(0, Math.min(bounds.width - 1, baseX)), y: Math.max(0, Math.min(bounds.height - 1, baseY + step)) }
+  }
+  return null
+}

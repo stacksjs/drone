@@ -8,6 +8,12 @@ const selected = state('')
 const busy = state(false)
 const error = state('')
 const focus = derived(() => report()?.sites.find(s => String(s.index) === selected()))
+function decisionPattern(decision: string): string {
+  if (decision === 'review') return 'url(#irr-pat-review)'
+  if (decision === 'recheck') return 'url(#irr-pat-recheck)'
+  if (decision === 'unavailable') return 'url(#irr-pat-unavailable)'
+  return ''
+}
 let generation = 0
 
 function nextUnresolved() {
@@ -85,14 +91,20 @@ async function openFiles(event: Event) {
           </select>
           <p class="mt-3 text-sm">North up · {{ report()?.crs }} · {{ report()?.cellSizeM }} m cells</p>
           <svg data-irrigation-map viewBox="0 0 320 320" role="img" aria-label="Sample locations in the planned grid with the selected location outlined in white" class="block mt-2 w-full bg-neutral-900 rounded">
+            <defs>
+              <pattern id="irr-pat-review" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#ffffff" stroke-opacity="0.32" stroke-width="2" /></pattern>
+              <pattern id="irr-pat-recheck" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.4" fill="#ffffff" fill-opacity="0.35" /></pattern>
+              <pattern id="irr-pat-unavailable" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 3H6" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1" /></pattern>
+            </defs>
             <rect :x="report()?.left" :y="report()?.top" :width="report()?.width" :height="report()?.height" fill="#0a0a0a" stroke="#737373" />
             <g :for="site in report()?.sites ?? []" :key="site.index">
               <rect data-irrigation-cell :x="site.x" :y="site.y" :width="report()?.size" :height="report()?.size" :fill="site.fill" stroke="#171717" @click="selected.set(String(site.index))" class="cursor-pointer" />
+              <rect :if="decisionPattern(site.decision)" :x="site.x" :y="site.y" :width="report()?.size" :height="report()?.size" :fill="decisionPattern(site.decision)" class="pointer-events-none" />
               <text :x="site.x + 6" :y="site.y + 16" fill="white" font-size="12" class="pointer-events-none" x-text="site.number"></text>
             </g>
             <rect :if="focus()" :x="focus()?.x" :y="focus()?.y" :width="report()?.size" :height="report()?.size" fill="none" stroke="white" stroke-width="2" class="pointer-events-none" />
           </svg>
-          <p class="mt-3 text-neutral-300 text-sm">Red for review, blue below threshold, amber for a recheck and grey for unavailable. Blank areas have no planned sites. Each result applies only to its sample location.</p>
+          <p class="mt-3 text-neutral-300 text-sm">Red (diagonal hatch) for review, blue (solid) below threshold, amber (dotted) for a recheck and grey (horizontal lines) for unavailable. Blank areas have no planned sites. Each result applies only to its sample location.</p>
         </div>
         <div :if="focus()" data-irrigation-detail aria-live="polite" class="min-w-0 text-sm">
           <h3 class="font-semibold text-xl">Cell {{ focus()?.index }} · {{ focus()?.label }}</h3>

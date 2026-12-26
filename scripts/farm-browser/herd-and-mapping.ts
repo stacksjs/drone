@@ -148,7 +148,7 @@ export async function runHerdSuite(ctx: FarmBrowserContext): Promise<void> {
     await waitForText('[data-herd-total]', '5 marked')
     assert.deepEqual(await cdp.evaluate(`Array.from(document.querySelectorAll('svg circle[cx]'), marker => [
       Number(marker.getAttribute('cx')), Number(marker.getAttribute('cy'))
-    ])`), saved.map(({ x, y }) => [(x + 0.5) * 1000 / 640, (y + 0.5) * 1000 / 400]))
+    ])`), saved.map(({ x, y }) => [x + 0.5, y + 0.5]))
     await checkPage()
     console.log('PASS offline herd marks, wrong image refusal, downloaded reference through Buddy, undo and resume')
   }

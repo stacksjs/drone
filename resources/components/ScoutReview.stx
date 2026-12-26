@@ -1,11 +1,12 @@
 <script client>
 import type { GroundReview } from '../functions/drone/agriculture/ground-review'
-import { cropShortcuts, pestCountRows, reviewDraw, reviewGround, surveyFollowUp } from '../functions/drone/agriculture/ground-review'
+import { cropShortcuts, findReviewSite, pestCountRows, reviewDraw, reviewGround, surveyFollowUp } from '../functions/drone/agriculture/ground-review'
 import { tappedSite } from '../functions/drone/agriculture/field-plot'
 
 const digest = state('')
 const result = state<GroundReview | null>(null)
 const selected = state('')
+const siteFilter = state('')
 const walkNumber = state('')
 const drawSize = state('')
 const draw = derived(() => reviewDraw(result(), walkNumber(), drawSize()))
@@ -16,18 +17,39 @@ function checked(group: 'clear' | 'flagged') {
 const countRows = derived(() => pestCountRows(result()))
 const shortcuts = derived(() => cropShortcuts(result(), selected()))
 const followUp = derived(() => surveyFollowUp(result(), selected()))
-const focus = derived(() => result()?.sites.find(site => site.sample === selected()))
+const focus = derived(() => findReviewSite(result(), selected()))
+const visibleSites = derived(() => {
+  const sites = result()?.sites ?? []
+  if (sites.length <= 250) return sites
+  const query = siteFilter().trim().toLowerCase()
+  const filtered = query
+    ? sites.filter(site => site.sample.toLowerCase().includes(query) || site.status.toLowerCase().includes(query) || site.finding.toLowerCase().includes(query))
+    : sites
+  const slice = filtered.slice(0, 250)
+  const current = focus()
+  if (current && !slice.some(site => site.sample === current.sample)) return [current, ...slice]
+  return slice
+})
+function siteDash(status: string): string {
+  const lower = status.toLowerCase()
+  if (lower.includes('false')) return '8 4'
+  if (lower.includes('unknown')) return '2 4'
+  if (lower.includes('unchecked')) return '1 5'
+  return ''
+}
 const siteShapes = derived(() => (result()?.sites ?? []).map(site => site.shape))
 const renderedSitePaths = derived(() => {
   const sites = result()?.sites ?? []
-  if (sites.length <= 256) return sites.map(site => ({ key: 'site-' + site.sample, color: site.color, d: site.path }))
-  const byColor = new Map<string, string[]>()
+  if (sites.length <= 256) return sites.map(site => ({ key: 'site-' + site.sample, color: site.color, dash: siteDash(site.status), d: site.path }))
+  const byBucket = new Map<string, { color: string, dash: string, paths: string[] }>()
   for (const site of sites) {
-    let list = byColor.get(site.color)
-    if (!list) { list = []; byColor.set(site.color, list) }
-    list.push(site.path)
+    const dash = siteDash(site.status)
+    const bucketKey = site.color + '|' + dash
+    let bucket = byBucket.get(bucketKey)
+    if (!bucket) { bucket = { color: site.color, dash, paths: [] }; byBucket.set(bucketKey, bucket) }
+    bucket.paths.push(site.path)
   }
-  return Array.from(byColor, ([color, paths]) => ({ key: 'bucket-' + color, color, d: paths.join(' ') }))
+  return Array.from(byBucket, ([bucketKey, bucket]) => ({ key: 'bucket-' + bucketKey, color: bucket.color, dash: bucket.dash, d: bucket.paths.join(' ') }))
 })
 function pickSite(event: MouseEvent) {
   const sites = result()?.sites
@@ -53,6 +75,7 @@ function forget() {
   generation++
   result.set(null)
   selected.set('')
+  siteFilter.set('')
   walkNumber.set('')
   drawSize.set('')
   busy.set(false)
@@ -211,12 +234,16 @@ async function openFiles(event: Event) {
               </button>
             </div>
           </div>
+          <div :if="(result()?.sites.length ?? 0) > 250" class="mb-3">
+            <label for="scout-filter" class="block text-sm">Filter large roster ({{ result()?.sites.length }} sites, showing up to 250)</label>
+            <input id="scout-filter" type="search" x-model="siteFilter" placeholder="Filter by sample ID, status or finding" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+          </div>
           <label for="scout-site" class="block text-sm">Inspect a sample · Misses and false alarms first</label>
           <select id="scout-site" x-model="selected" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
-            <option :for="site in result()?.sites ?? []" :key="site.sample" :value="site.sample">{{ site.sample }} / {{ site.status }} / {{ site.finding }}</option>
+            <option :for="site in visibleSites()" :key="site.sample" :value="site.sample">{{ site.sample }} / {{ site.status }} / {{ site.finding }}</option>
           </select>
           <svg data-scout-map viewBox="0 0 320 320" role="img" aria-label="North-up overview of survey samples with the selected sample outlined in white" @click="pickSite($event)" class="block mt-4 w-full bg-neutral-900 rounded cursor-pointer">
-            <path :for="item in renderedSitePaths()" :key="item.key" data-scout-site :d="item.d" :stroke="item.color" fill="none" stroke-linecap="round" stroke-width="8" />
+            <path :for="item in renderedSitePaths()" :key="item.key" data-scout-site :d="item.d" :stroke="item.color" :stroke-dasharray="item.dash || undefined" fill="none" stroke-linecap="round" stroke-width="8" />
             <path :d="focus()?.path" fill="none" stroke="white" stroke-width="14" stroke-linecap="round" class="pointer-events-none" />
             <path :d="focus()?.path" fill="none" :stroke="focus()?.color" stroke-width="8" stroke-linecap="round" class="pointer-events-none" />
           </svg>
@@ -246,7 +273,7 @@ async function openFiles(event: Event) {
             <p class="mt-2 text-neutral-300">Inspect contrast changes on foot. Revisit unknown stretches. Stable contrast cannot confirm a safe fence.</p>
           </div>
           <p class="mt-4 text-neutral-300">{{ result()?.crop ? 'A pest sighting alone cannot explain canopy loss.' : 'One result represents the whole span. Inspect the interval map for gaps within it.' }}</p>
-          <p class="mt-4 text-neutral-300">Pink indicates a miss and yellow a false alarm. Orange and teal show agreement on presence and absence. Purple means the survey is unknown, even if someone checked the site. Grey means a survey call is still unchecked.</p>
+          <p class="mt-4 text-neutral-300">Pink (solid) indicates a miss and yellow (dashed) a false alarm. Orange and teal show agreement on presence and absence. Purple (short-dashed) means the survey is unknown, even if someone checked the site. Grey (dotted) means a survey call is still unchecked.</p>
           <p class="mt-3 text-neutral-400">Unknown and unchecked counts can overlap. Neither establishes absence.</p>
         </div>
       </div>

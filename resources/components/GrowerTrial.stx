@@ -15,6 +15,10 @@ const checkpoint = state('')
 const opening = state(false)
 const summary = state('')
 const confirm = state(false)
+const setupProfile = useRef<HTMLSelectElement>('setupProfile')
+const taskHeading = useRef<HTMLHeadingElement>('taskHeading')
+const scoreResult = useRef<HTMLSelectElement>('scoreResult')
+const finishDisposition = useRef<HTMLSelectElement>('finishDisposition')
 let began = 0
 let generation = 0
 function invalidate() {
@@ -43,6 +47,7 @@ async function setup(event: Event) {
     header.set(session)
     steps.set(saved)
     phase.set('ready')
+    void nextTick(() => taskHeading.current?.focus())
   }
   catch { if (generation === request) error.set('Check the task set, session type, full Git revision and permission. If resuming, use the original checkpoint from this session.') }
   finally { if (generation === request) opening.set(false) }
@@ -55,12 +60,14 @@ function start() {
 function finishEarly() {
   invalidate()
   phase.set('finish')
+  void nextTick(() => finishDisposition.current?.focus())
 }
 function stop() {
   const elapsed = Math.round(trialClock() - began)
   if (elapsed < 1 || elapsed > 86400000) { error.set('Timing unavailable. Discard this session.'); return }
   duration.set(elapsed)
   phase.set('score')
+  void nextTick(() => scoreResult.current?.focus())
 }
 async function recordStep(event: Event) {
   invalidate()
@@ -69,7 +76,9 @@ async function recordStep(event: Event) {
     if (!session) return
     const rows = [...steps(), saveStep(event.target as HTMLFormElement, steps().length, duration(), session.profile)]
     steps.set(rows)
-    phase.set(rows.length === tasks().length ? 'finish' : 'ready')
+    const done = rows.length === tasks().length
+    phase.set(done ? 'finish' : 'ready')
+    void nextTick(() => (done ? finishDisposition.current : taskHeading.current)?.focus())
     if (rows.length < tasks().length) {
       const request = generation
       try {
@@ -103,6 +112,7 @@ function reset(event: Event) {
   steps.set([])
   header.set(null)
   phase.set('setup')
+  void nextTick(() => setupProfile.current?.focus())
 }
 </script>
 
@@ -112,7 +122,7 @@ function reset(event: Event) {
     <h1 id="walk-title" class="mt-3 font-semibold text-3xl">Grower walkthrough</h1>
     <form :if="phase() === 'setup'" @submit.prevent="setup($event)" autocomplete="off" class="grid gap-5 mt-6">
       <p class="text-neutral-300">Use a second device. The participant works in Drone. Keep this screen private and read only the prompts aloud. Keep the tab awake. Reloading loses unsaved work.</p>
-      <label>Task set<select name="profile" id="trial-profile" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+      <label>Task set<select ref="setupProfile" name="profile" id="trial-profile" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
         <option value="grower-walkthrough-v1">Survey and water simulation</option><option value="grower-ground-v1">Harvest and ground checks</option>
         <option value="grower-review-v2">Interpret field results</option>
         <option value="grower-water-v1">Aerial water review</option>
@@ -134,14 +144,14 @@ function reset(event: Event) {
       <p class="mb-2 font-semibold">{{ header()?.profile === irrigationProfile ? 'Soil and irrigation review' : header()?.profile === waterProfile ? 'Aerial water review' : header()?.profile === reviewProfile ? 'Interpret field results' : header()?.profile === groundProfile ? 'Harvest and ground checks' : 'Survey and water simulation' }}</p>
       <p data-trial-progress aria-live="polite" class="text-emerald-200 text-sm">{{ header()?.mode === 'rehearsal' ? 'Practice run' : 'Observed grower' }} · {{ steps().length }} of {{ tasks().length }} recorded</p>
       <div :if="phase() !== 'finish'" class="mt-5">
-        <h2 data-trial-task class="font-semibold text-xl">{{ current()?.title }}</h2>
+        <h2 ref="taskHeading" tabindex="-1" data-trial-task class="font-semibold text-xl focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ current()?.title }}</h2>
         <p class="mt-2 font-mono text-emerald-200 text-sm">{{ current()?.page }}</p>
         <blockquote class="my-5 pl-4 text-lg border-emerald-300 border-l-2">{{ current()?.prompt }}</blockquote>
         <button :if="phase() === 'ready'" type="button" @click="start()" class="py-3 w-full font-semibold text-neutral-950 bg-emerald-200 rounded">Start task</button>
         <button :if="phase() === 'running'" type="button" @click="stop()" class="py-3 w-full font-semibold text-neutral-950 bg-amber-200 rounded">Stop timer</button>
         <form :if="phase() === 'score'" @submit.prevent="recordStep($event)" class="grid gap-4 mt-4" autocomplete="off">
           <p data-trial-check class="text-neutral-300">{{ duration() / 1000 }} seconds · {{ current()?.check }}</p>
-          <label>Observed result<select name="result" id="trial-result" required class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+          <label>Observed result<select ref="scoreResult" name="result" id="trial-result" required class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
             <option value="">Choose result</option><option value="completed">Completed</option><option value="incomplete">Could not complete</option><option value="interrupted">Interrupted or timing unreliable</option>
           </select></label>
           <label>Main difficulty<select name="confusion" id="trial-confusion" required class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
@@ -159,7 +169,7 @@ function reset(event: Event) {
         <button :if="phase() === 'ready' && steps().length > 0" type="button" @click="finishEarly()" class="py-3 underline">Finish early</button>
       </div>
       <form :if="phase() === 'finish'" @submit.prevent="prepare($event)" @input="invalidate()" class="grid gap-4 mt-5">
-        <label>Would you use the report?<select name="disposition" id="trial-disposition" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+        <label>Would you use the report?<select ref="finishDisposition" name="disposition" id="trial-disposition" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
           <option value="">Choose response</option><option value="would-use">Yes</option><option value="needs-changes">With changes</option><option value="would-decline">No</option><option value="undecided">Undecided</option><option value="not-asked">No response collected</option>
         </select></label>
         <button type="submit" class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Prepare report</button>
