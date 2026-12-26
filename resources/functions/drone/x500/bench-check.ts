@@ -279,6 +279,16 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
     else if (/sensor_mag.*\.csv$/i.test(fileName) || /px4-compass.*\.csv$/i.test(fileName)) item = await checkCompassFile(resolved, compassSku)
     else if (/battery_status.*\.csv$/i.test(fileName) || /px4-current.*\.csv$/i.test(fileName)) item = await checkCurrentFile(resolved, currentGapLimitUs)
     else if (/vehicle_local_position.*\.csv$/i.test(fileName) || /px4-position.*\.csv$/i.test(fileName)) item = await checkPositionFile(resolved, positionLimitUs)
+    else if (/vehicle_gps_position.*\.csv$/i.test(fileName)) {
+      item = {
+        id: 'px4-position',
+        title: 'Unpaired GPS position CSV',
+        file: fileName,
+        status: 'review',
+        summary: `Pass the folder containing both ${fileName} and its matching vehicle_local_position CSV so timing alignment can be verified.`,
+        concerns: ['Standalone vehicle_gps_position CSV cannot be checked without its paired vehicle_local_position CSV.'],
+      }
+    }
     else if (/installed[-_]mass.*\.csv$/i.test(fileName)) item = await checkMassFile(resolved)
     else if (/\.(json|jsonl)$/i.test(fileName)) item = await checkSerialReceiptFile(resolved)
     else {
@@ -328,6 +338,27 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
   }
   const maxCategoryFiles = 32
   const bounded = (files: string[]) => files.slice(0, maxCategoryFiles)
+  const truncationItems: BenchCheckItem[] = []
+  const noteTruncation = (id: BenchCheckItem['id'], label: string, files: string[]) => {
+    if (files.length > maxCategoryFiles) {
+      truncationItems.push({
+        id,
+        title: `${label} file limit exceeded`,
+        file: null,
+        status: 'review',
+        summary: `Found ${files.length} ${label} files; only the first ${maxCategoryFiles} were checked.`,
+        concerns: [`Split exports into folders of at most ${maxCategoryFiles} ${label} files so every file is verified.`],
+      })
+    }
+  }
+  noteTruncation('px4-params', '.params', paramsFiles)
+  noteTruncation('px4-imu', 'IMU CSV', imuFiles)
+  noteTruncation('px4-compass', 'compass CSV', magFiles)
+  noteTruncation('px4-current', 'battery CSV', currentFiles)
+  noteTruncation('px4-position', 'position CSV', posFiles)
+  noteTruncation('px4-position', 'GPS CSV', gpsFiles)
+  noteTruncation('installed-mass', 'installed-mass CSV', massFiles)
+  noteTruncation('serial-receipt', 'serial receipt', receiptFiles)
 
   const paramsItems: BenchCheckItem[] = paramsFiles.length > 0
     ? await mapSequential(bounded(paramsFiles), file => checkParamsFile(file, pm02))
@@ -341,23 +372,39 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
   const currentItems: BenchCheckItem[] = currentFiles.length > 0
     ? await mapSequential(bounded(currentFiles), file => checkCurrentFile(file, currentGapLimitUs))
     : [{ id: 'px4-current', title: 'PM02 V3 power and current log', file: null, status: 'missing', summary: 'No battery_status CSV found (optional: ulog2csv -m battery_status).', concerns: [] }]
-  const ulogStem = (filePath: string, topic: string): string | null => {
+  const ulogKey = (filePath: string, topic: string): { stem: string, instance: string | null } | null => {
     const name = basename(filePath).toLowerCase()
-    const prefixed = `_${topic}`
-    const prefixedIdx = name.indexOf(prefixed)
-    if (prefixedIdx > 0) return name.slice(0, prefixedIdx)
-    if (name.startsWith(topic)) return ''
-    return null
+    const match = new RegExp(`^(?:(.+)_)?${topic}(?:_(\\d+))?\\.csv$`).exec(name)
+    if (!match) return null
+    return { stem: match[1] ?? '', instance: match[2] ?? null }
   }
-  const gpsByStem = new Map<string, string>()
-  for (const gpsFile of gpsFiles) {
-    const stem = ulogStem(gpsFile, 'vehicle_gps_position')
-    if (stem !== null && !gpsByStem.has(stem)) gpsByStem.set(stem, gpsFile)
+  const gpsByExact = new Map<string, string>()
+  const gpsByStem = new Map<string, string[]>()
+  for (const gpsFile of bounded(gpsFiles)) {
+    const key = ulogKey(gpsFile, 'vehicle_gps_position')
+    if (!key) continue
+    if (key.instance !== null) {
+      const exact = `${key.stem}#${key.instance}`
+      if (!gpsByExact.has(exact)) gpsByExact.set(exact, gpsFile)
+    }
+    const bucket = gpsByStem.get(key.stem)
+    if (bucket) bucket.push(gpsFile)
+    else gpsByStem.set(key.stem, [gpsFile])
   }
   const matchedGps = new Set<string>()
   const matchGpsFile = (posFile: string): string | undefined => {
-    const stem = ulogStem(posFile, 'vehicle_local_position')
-    const hit = stem !== null ? gpsByStem.get(stem) : (posFiles.length === 1 && gpsFiles.length === 1 ? gpsFiles[0] : undefined)
+    const key = ulogKey(posFile, 'vehicle_local_position')
+    let hit: string | undefined
+    if (key) {
+      if (key.instance !== null) hit = gpsByExact.get(`${key.stem}#${key.instance}`)
+      if (!hit) {
+        const candidates = gpsByStem.get(key.stem)
+        if (candidates?.length === 1) hit = candidates[0]
+      }
+    }
+    else if (posFiles.length === 1 && gpsFiles.length === 1) {
+      hit = gpsFiles[0]
+    }
     if (hit) matchedGps.add(hit)
     return hit
   }
@@ -391,6 +438,7 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
     ...unmatchedGpsItems,
     ...massItems,
     ...receiptItems,
+    ...truncationItems,
   ]
 
   const hasError = items.some(i => i.status === 'error')

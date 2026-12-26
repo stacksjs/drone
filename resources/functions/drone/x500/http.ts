@@ -15,6 +15,7 @@ interface ReadinessState {
   cachedAtMs: number
   cachedPayload: ReadinessPayload | null
   inFlight: Promise<ReadinessPayload> | null
+  generation: number
 }
 
 function readinessState(): ReadinessState {
@@ -22,7 +23,17 @@ function readinessState(): ReadinessState {
     cachedAtMs: -Infinity,
     cachedPayload: null,
     inFlight: null,
+    generation: 0,
   }))
+}
+
+/** Reset process-wide readiness cache and invalidate any older in-flight probe (for tests/reconfiguration). */
+export function resetX500ReadinessCache(): void {
+  const state = readinessState()
+  state.generation++
+  state.cachedAtMs = -Infinity
+  state.cachedPayload = null
+  state.inFlight = null
 }
 
 function rejectQuery(url?: string): Response | undefined {
@@ -41,6 +52,8 @@ export function x500ReadinessResponse(options: { fresh?: boolean } = {}): Respon
     const state = readinessState()
     const now = performance.now()
     if (options.fresh || !state.cachedPayload || now - state.cachedAtMs > cacheTtlMs) {
+      state.generation++
+      state.inFlight = null
       state.cachedPayload = publicX500Readiness(runX500Doctor())
       state.cachedAtMs = now
     }
@@ -70,9 +83,7 @@ export async function x500ReadinessAsyncResponse(
   try {
     const state = readinessState()
     if (options.resetCache) {
-      state.cachedAtMs = -Infinity
-      state.cachedPayload = null
-      state.inFlight = null
+      resetX500ReadinessCache()
     }
     const clock = options.now ?? (() => performance.now())
     const runProbe = options.probe ?? runX500DoctorAsync
@@ -80,13 +91,23 @@ export async function x500ReadinessAsyncResponse(
     if (!options.fresh && state.cachedPayload && now - state.cachedAtMs <= cacheTtlMs) {
       return Response.json(state.cachedPayload, { headers })
     }
+    if (options.fresh) {
+      state.generation++
+      state.inFlight = null
+    }
     if (!state.inFlight) {
-      state.inFlight = runProbe().then((report) => {
+      const gen = state.generation
+      const promise = runProbe().then((report) => {
         const next = publicX500Readiness(report)
-        state.cachedPayload = next
-        state.cachedAtMs = clock()
+        if (state.generation === gen) {
+          state.cachedPayload = next
+          state.cachedAtMs = clock()
+        }
         return next
-      }).finally(() => { state.inFlight = null })
+      }).finally(() => {
+        if (state.inFlight === promise) state.inFlight = null
+      })
+      state.inFlight = promise
     }
     const payload = await state.inFlight
     return Response.json(payload, { headers })

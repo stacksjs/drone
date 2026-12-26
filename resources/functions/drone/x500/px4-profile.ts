@@ -334,8 +334,14 @@ export function generatePx4FixParams(
 export function formatX500UdevRules(): string {
   return [
     '# /etc/udev/rules.d/99-drone-pixhawk.rules',
-    '# Prevent ModemManager from probing Pixhawk USB CDC-ACM ports and allow dialout access.',
-    '# Install: sudo tee /etc/udev/rules.d/99-drone-pixhawk.rules && sudo udevadm control --reload-rules && sudo udevadm trigger',
+    '# Prevent ModemManager from probing Pixhawk USB CDC-ACM ports (USB device + tty) and allow dialout access.',
+    '# Install: sudo tee /etc/udev/rules.d/99-drone-pixhawk.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb --subsystem-match=tty',
+    'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3185", ENV{ID_MM_DEVICE_IGNORE}="1"',
+    'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2dae", ENV{ID_MM_DEVICE_IGNORE}="1"',
+    'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="26ac", ENV{ID_MM_DEVICE_IGNORE}="1"',
+    'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0483", ATTR{idProduct}=="5740", ENV{ID_MM_DEVICE_IGNORE}="1"',
+    'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="5740", ENV{ID_MM_DEVICE_IGNORE}="1"',
+    'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="5741", ENV{ID_MM_DEVICE_IGNORE}="1"',
     'SUBSYSTEM=="tty", ATTRS{idVendor}=="3185", ATTRS{idProduct}=="0038", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"',
     'SUBSYSTEM=="tty", ATTRS{idVendor}=="3185", ATTRS{idProduct}=="0035", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"',
     'SUBSYSTEM=="tty", ATTRS{idVendor}=="3185", ATTRS{idProduct}=="0036", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"',
@@ -366,7 +372,7 @@ function escapeSystemdExecPath(raw: string, label: string, isDefault: boolean): 
   if (!isDefault && !raw.startsWith('/')) {
     throw new RangeError(`Invalid systemd ${label}: must be an absolute path starting with /`)
   }
-  const escaped = isDefault ? raw : raw.replace(/\\/g, '\\\\').replace(/%/g, '%%').replace(/\$/g, '$$')
+  const escaped = isDefault ? raw : raw.replace(/\\/g, '\\\\').replace(/%/g, '%%').replace(/\$/g, '$$$$')
   return /[\s"']/.test(escaped) ? `"${escaped.replace(/"/g, '\\"')}"` : escaped
 }
 

@@ -5,7 +5,7 @@ import type { AutopilotDriverId } from '../drivers/profiles'
 import { openSerialTelemetry, telemetrySerialRates } from '../serial'
 import { createSimulator } from '../simulator'
 import { estimateX500Budget } from './budget'
-import { formatX500DoctorReport, publicX500Readiness, runX500Doctor } from './doctor'
+import { formatX500DoctorReport, publicX500Readiness, runX500DoctorAsync } from './doctor'
 import type { SerialReceiptReview } from './receipt-review'
 import { reviewSerialReceipt } from './receipt-review'
 
@@ -122,6 +122,10 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
     throw new RangeError(`Unsupported serial baud rate (expected one of ${telemetrySerialRates.join(', ')})`)
   }
 
+  if (options.signal?.aborted) {
+    throw new Error('Bench snapshot cancelled before creating output directory')
+  }
+
   try {
     mkdirSync(outDir, { mode: 0o700 })
   }
@@ -133,7 +137,7 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
   }
 
   try {
-    const fullDoctor = runX500Doctor({ rootDir: options.rootDir })
+    const fullDoctor = await runX500DoctorAsync({ rootDir: options.rootDir })
     const pubDoctor = publicX500Readiness(fullDoctor)
     const simulationSmoke = runSimulationSmoke()
 
@@ -155,7 +159,8 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
     if (telemetrySeconds > 0) {
       const controller = fullDoctor.usb.uniqueController
       const device = options.serialDevice ?? (controller?.readable ? controller.preferredPath : undefined)
-      const driver: AutopilotDriverId = options.driver ?? controller?.recognized?.suggestedDriver ?? 'px4'
+      const matchesUniqueController = !options.serialDevice || (controller !== null && (options.serialDevice === controller.preferredPath || options.serialDevice === controller.devPath || controller.byIdPaths.includes(options.serialDevice) || controller.byPathPaths.includes(options.serialDevice)))
+      const driver: AutopilotDriverId = options.driver ?? (matchesUniqueController ? controller?.recognized?.suggestedDriver : null) ?? 'px4'
       if (process.platform !== 'linux') {
         note = 'Skipped serial capture (direct serial telemetry requires Linux on Raspberry Pi 5).'
       }

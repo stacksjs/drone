@@ -44,7 +44,7 @@ Usage: ./scripts/setup-pi5.sh [options]
 Prepares a Raspberry Pi 5 (64-bit Raspberry Pi OS) for Holybro X500 v2 + Pi AI Camera:
   1. Installs OS camera and USB packages (imx500-all, python3-picamera2, python3-opencv, usbutils)
   2. Adds your user to dialout (Pixhawk USB) and video (vcgencmd + camera) groups
-  3. Ensures pinned Bun 1.4.4+ is installed via SHA-256 verified release archive and installs dependencies
+  3. Ensures exact pinned Bun 1.4.4 is installed via SHA-256 verified release archive and installs dependencies
   4. Installs /etc/udev/rules.d/99-drone-pixhawk.rules from ./buddy x500:setup --print-udev
   5. Initializes .env (APP_KEY + DRONE_CAMERA_TOKEN) and runs ./buddy x500:doctor
 
@@ -173,8 +173,8 @@ if ! command -v bun >/dev/null 2>&1; then
   INSTALL_BUN=1
 else
   INSTALLED_BUN="$(bun --version 2>/dev/null || echo '0.0.0')"
-  if semver_lt "$INSTALLED_BUN" "$BUN_VERSION"; then
-    printf '  Existing Bun v%s is below required v%s; upgrading...\n' "$INSTALLED_BUN" "$BUN_VERSION"
+  if [ "$INSTALLED_BUN" != "$BUN_VERSION" ]; then
+    printf '  Existing Bun v%s does not match pinned v%s; installing pinned version...\n' "$INSTALLED_BUN" "$BUN_VERSION"
     INSTALL_BUN=1
   fi
 fi
@@ -224,8 +224,11 @@ fi
 
 # Ensure login and interactive bash shells find ~/.bun/bin
 if [ "$DRY_RUN" -eq 0 ] && [ -d "$HOME/.bun/bin" ]; then
-  for rcfile in "$HOME/.profile" "$HOME/.bashrc"; do
-    if [ ! -f "$rcfile" ] || ! grep -q '\.bun/bin' "$rcfile" 2>/dev/null; then
+  for rcfile in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.bash_profile"; do
+    if [ "$rcfile" = "$HOME/.bash_profile" ] && [ ! -f "$rcfile" ]; then
+      continue
+    fi
+    if [ ! -f "$rcfile" ] || ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?PATH=.*\.bun/bin' "$rcfile" 2>/dev/null; then
       printf '\nexport PATH="$HOME/.bun/bin:$PATH"\n' >> "$rcfile"
     fi
   done
@@ -242,12 +245,12 @@ if [ "$INSTALL_UDEV" -eq 1 ]; then
   else
     UDEV_TMP="$(mktemp)"
     CLEANUP_PATHS+=("$UDEV_TMP")
-    if ./buddy x500:setup --print-udev > "$UDEV_TMP" && [ -s "$UDEV_TMP" ]; then
+    if ./buddy x500:setup --print-udev > "$UDEV_TMP" && [ -s "$UDEV_TMP" ] && ! grep -Ev '^[[:space:]]*(#.*)?$|^[[:space:]]*SUBSYSTEM=="(usb|tty)",' "$UDEV_TMP" >/dev/null; then
       sudo install -m 0644 "$UDEV_TMP" /etc/udev/rules.d/99-drone-pixhawk.rules
       sudo udevadm control --reload-rules
-      sudo udevadm trigger --subsystem-match=tty || true
+      sudo udevadm trigger --subsystem-match=usb --subsystem-match=tty || true
     else
-      fail "Failed to generate Pixhawk udev rules via ./buddy x500:setup --print-udev"
+      fail "Failed to generate valid Pixhawk udev rules via ./buddy x500:setup --print-udev"
     fi
   fi
 else
@@ -283,10 +286,10 @@ if [ "$INSTALL_SERVICE" -eq 1 ]; then
     mkdir -p "$SERVICE_DIR"
     TMP_SERVICE="$(mktemp "$SERVICE_DIR/drone-companion.service.XXXXXX")"
     CLEANUP_PATHS+=("$TMP_SERVICE")
-    if ./buddy x500:setup --print-service > "$TMP_SERVICE" && [ -s "$TMP_SERVICE" ]; then
+    if ./buddy x500:setup --print-service > "$TMP_SERVICE" && [ -s "$TMP_SERVICE" ] && grep -q '^\[Unit\]$' "$TMP_SERVICE" && grep -q '^\[Service\]$' "$TMP_SERVICE"; then
       mv "$TMP_SERVICE" "$SERVICE_FILE"
     else
-      fail "Failed to generate systemd service unit"
+      fail "Failed to generate valid systemd service unit"
     fi
     printf 'Service file written (not auto-started). Enable when ready with:\n'
     printf '  systemctl --user daemon-reload && systemctl --user enable --now drone-companion.service\n'

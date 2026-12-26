@@ -255,7 +255,10 @@ function checkModemManager(): boolean | null {
   try {
     const res = spawnSync('systemctl', ['is-active', 'ModemManager'], { encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL' })
     if (res.error) return existsSync('/run/ModemManager') ? true : null
-    return res.stdout.trim() === 'active'
+    const state = res.stdout.trim()
+    if (state === 'active' || state === 'activating' || state === 'reloading') return true
+    if (state === 'inactive' || state === 'failed' || state === 'unknown' || state === 'dead' || state === 'deactivating') return false
+    return existsSync('/run/ModemManager') ? true : null
   }
   catch {
     return null
@@ -362,7 +365,7 @@ export function discoverSerialControllers(adapters: UsbScanAdapters = createLinu
     const byPathPaths = byPath.filter(item => item.targetPath === devPath).map(item => item.linkPath).sort()
     const attrs = findUsbAttributes(ttyName, adapters)
     const recognized = identifyFlightControllerUsb(attrs.vendorId, attrs.productId, attrs.product)
-    const preferredPath = byIdPaths[0] ?? devPath
+    const preferredPath = byIdPaths[0] ?? byPathPaths[0] ?? devPath
     return {
       ttyName,
       devPath,

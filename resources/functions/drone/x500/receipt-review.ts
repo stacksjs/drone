@@ -146,6 +146,13 @@ export function reviewSerialReceipt(input: string | Record<string, unknown>): Se
         action: 'Apply Holybro X500 v2 airframe (SYS_AUTOSTART = 4019) in QGroundControl and reboot so MAV_TYPE reports 2 (quadrotor).',
       })
     }
+    else if (nonNegNum(inputObj.otherVehicleHeartbeats) > 0) {
+      findings.push({
+        severity: 'fail',
+        message: `Received ${nonNegNum(inputObj.otherVehicleHeartbeats)} heartbeats from a non-quadrotor MAV_TYPE.`,
+        action: 'Apply Holybro X500 v2 airframe (SYS_AUTOSTART = 4019) in QGroundControl and reboot so MAV_TYPE reports 2 (quadrotor).',
+      })
+    }
     else if (nonNegNum(inputObj.otherAutopilotHeartbeats) > 0) {
       findings.push({
         severity: 'fail',

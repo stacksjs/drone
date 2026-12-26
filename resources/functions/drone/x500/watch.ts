@@ -12,6 +12,7 @@ export function formatTelemetryLine(sample: Telemetry, nowMs: number, live?: Liv
   if (live) {
     if (live.heartbeats === 0) {
       if (live.genericVehicleHeartbeats > 0) return `[MISMATCH] generic vehicle type 0 (${live.genericVehicleHeartbeats}x) | set SYS_AUTOSTART=4019 in QGC and reboot`
+      if (live.otherVehicleHeartbeats > 0) return `[MISMATCH] non-quadrotor MAV_TYPE (${live.otherVehicleHeartbeats}x) | set MAV_TYPE=2 / SYS_AUTOSTART=4019 in QGC`
       if (live.otherAutopilotHeartbeats > 0) return `[MISMATCH] other autopilot firmware (${live.otherAutopilotHeartbeats}x) | retry with --driver ardupilot or --driver px4`
       if (live.otherSourceHeartbeats > 0) return `[MISMATCH] other MAVLink sys/comp ID (${live.otherSourceHeartbeats}x) | expected MAV_SYS_ID=1, MAV_COMP_ID=1`
       if (live.bytes > 0 && live.decodedFrames === 0) return `[WAITING] ${live.bytes} bytes, 0 decoded frames | check --baud or disable ModemManager`
