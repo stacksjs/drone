@@ -76,6 +76,6 @@ ${panels.join('\n')}
     partial: !available || Boolean(receipt.unknownPixels || receipt.reusedPixelCells || receipt.unsupportedLossCells),
   }
   const manifest = JSON.stringify({ ...report, receipt, frames, samplesSha256: pestHash(samples), previewSha256: pestHash(svg) }) + '\n'
-  await writeCompletedArtifact(destination, [...images, { path: 'samples.csv', contents: samples }, { path: 'cell.svg', contents: svg }], manifest)
+  await writeCompletedArtifact(destination, [...images, { path: 'samples.csv', contents: samples }, { path: 'cell.svg', contents: svg }], manifest, { owned: true })
   return { ...report, manifestSha256: pestHash(manifest) }
 }

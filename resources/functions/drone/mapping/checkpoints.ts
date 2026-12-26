@@ -1,5 +1,6 @@
 import { parseJsonSafe } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
+import { expectPlainRecord } from '../shared/plain-data'
 import { importGeoTiffSurface } from '../volumes/geotiff'
 import { importGridSurface } from '../volumes/import'
 import { validateSurfaceMetadata, validateSurfaceReference } from '../volumes/validation'
@@ -8,7 +9,7 @@ export const checkpointLimits = Object.freeze({ points: 4096, bytes: 1048576, me
 function invalid(): never { throw new TypeError('Invalid elevation checkpoint evidence') }
 const hash = sha256Hex
 function fields(value: unknown, keys: string[]): asserts value is Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) invalid()
+  expectPlainRecord(value, keys, invalid)
 }
 function metres(value: unknown, min = -100000000, max = 100000000) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) invalid()

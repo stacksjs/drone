@@ -1,4 +1,7 @@
 /** Browser-safe bounded file reading, object URL lifecycle, XML escaping and strict UTC ISO parsing. */
+import { utf8ByteLengthWithin } from './utf8'
+
+export { utf8ByteLengthWithin }
 
 const utcIsoPattern = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/
 const bearerTokenPattern = /^[!-~]{1,4096}$/
@@ -69,27 +72,6 @@ export function parseStrictUtcIso(value: string): number | null {
   if (!Number.isFinite(ms)) return null
   const canonical = value.includes('.') ? value : value.replace(/Z$/, '.000Z')
   return new Date(ms).toISOString() === canonical ? ms : null
-}
-
-/** Zero-allocation UTF-8 byte-length bound check with early exit. */
-export function utf8ByteLengthWithin(text: string, maxBytes: number): boolean {
-  if (typeof text !== 'string' || !Number.isFinite(maxBytes) || maxBytes < 0) return false
-  if (text.length > maxBytes) return false
-  if (text.length * 3 <= maxBytes) return true
-  let bytes = 0
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    if (code < 0x80) bytes += 1
-    else if (code < 0x800) bytes += 2
-    else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
-      const low = text.charCodeAt(i + 1)
-      if (low >= 0xDC00 && low <= 0xDFFF) { bytes += 4; i++ }
-      else bytes += 3
-    }
-    else bytes += 3
-    if (bytes > maxBytes) return false
-  }
-  return true
 }
 
 /** Browser-safe strict JSON parser that rejects duplicate object keys at every nesting depth. */

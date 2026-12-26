@@ -33,6 +33,6 @@ export async function writePowerLineDataset(directory: string, input: PowerLineF
     localFrame: 'LOCAL_NED', thermalEncoding: 'recording.json thermalUint16leBase64: row-major uint16 little-endian centikelvin, zero is background',
     files: entries.map(e => ({ path: e.path, bytes: typeof e.contents === 'string' ? Buffer.byteLength(e.contents) : e.contents.length, sha256: sha256(e.contents) })),
   })
-  const output = await writeCompletedArtifact(directory, entries, manifest, { directories: ['images'] })
+  const output = await writeCompletedArtifact(directory, entries, manifest, { directories: ['images'], owned: true })
   return { ...output, recording: join(output.directory, 'recording.json'), images: flight.captures.length, manifestSha256: sha256(manifest) }
 }

@@ -141,7 +141,7 @@ export function campaignMap(config: SurveyConfig) {
 <text x="40" y="190" font-size="26">${missing} missing in orange · ${counts.excluded} excluded in gray</text>
 <svg x="${(800 - w) / 2}" y="215" width="${w}" height="${h}" viewBox="0 0 ${grid} ${grid}" preserveAspectRatio="none">
 <rect width="${grid}" height="${grid}" fill="#d9dedb"/>
-<image href="data:image/png;base64,${Buffer.from(png).toString('base64')}" width="${grid}" height="${grid}" style="image-rendering:pixelated"/>
+<image href="data:image/png;base64,${Buffer.from(png.buffer, png.byteOffset, png.byteLength).toString('base64')}" width="${grid}" height="${grid}" style="image-rendering:pixelated"/>
 ${links.join('\n')}
 </svg>
 <g pointer-events="none">${markers.join('\n')}</g>

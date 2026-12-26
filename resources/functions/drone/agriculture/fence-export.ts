@@ -41,7 +41,8 @@ async function sheet({ report, reference, current }: Inspection, decisions: Deci
         const value = view.bytes[index]!
         image.data.set([value, value, value, 255], index * 4)
       }
-      const png = Buffer.from(await encode(image, 'png')).toString('base64')
+      const encoded = await encode(image, 'png')
+      const png = Buffer.from(encoded.buffer, encoded.byteOffset, encoded.byteLength).toString('base64')
       parts.push(`<image x="${x}" y="${y}" width="380" height="54" preserveAspectRatio="none" href="data:image/png;base64,${png}"/>`)
       parts.push(text(x, y + 91, formatUtcIso(view.capturedAtMs), 12))
     }
@@ -81,6 +82,6 @@ async function publishFence(directory: string, route: string, prior: string, tod
   if (review !== undefined) entries.push({ path: 'review.json', contents: review })
   const files = entries.map(entry => ({ path: entry.path, sha256: fenceDigest(entry.contents), bytes: Buffer.byteLength(entry.contents) }))
   const manifest = JSON.stringify({ profile: report.profile, files }) + '\n'
-  await writeCompletedArtifact(directory, entries, manifest)
+  await writeCompletedArtifact(directory, entries, manifest, { owned: true })
   return { kind: 'fence-inspection', source: report.source, ...summary, decisions: decisions.length, damageVerified: false, manifestSha256: fenceDigest(manifest) }
 }

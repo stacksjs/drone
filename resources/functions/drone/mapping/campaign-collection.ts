@@ -99,6 +99,6 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
     '',
   ].join('\n') })
   const manifest = JSON.stringify({ ...report, map: preview.report, geoSha256: digest(geo) }, null, 2) + '\n'
-  const dataset = await writeCompletedArtifact(output, entries, manifest, { directories: ['images'] })
+  const dataset = await writeCompletedArtifact(output, entries, manifest, { directories: ['images'], owned: true })
   return { ...report, map: preview.report, dataset: { ...dataset, manifestSha256: digest(manifest) } }
 }

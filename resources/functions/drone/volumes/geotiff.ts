@@ -1,4 +1,5 @@
 import { utf8ByteLengthWithin } from '../shared/browser-files'
+import { expectPlainRecord } from '../shared/plain-data'
 import { captureSurfaceBytes, SurfaceByteRejection } from './bytes'
 import type { SurfaceGeometry, SurfaceMetadata } from './types'
 import { validateKnownSurface, validateSurfaceMetadata } from './validation'
@@ -24,16 +25,7 @@ function reject(kind: FailureKind = 'input'): never { throw new Rejection(kind) 
 
 // Called only on JSON.parse-owned data, never an arbitrary caller object graph.
 function closed(value: unknown, keys: readonly string[]): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) return reject()
-  const own = Reflect.ownKeys(value), descriptors = Object.getOwnPropertyDescriptors(value)
-  if (own.length !== keys.length || own.some(key => typeof key !== 'string' || !keys.includes(key))) return reject()
-  const result: Record<string, unknown> = {}
-  for (const key of keys) {
-    const descriptor = descriptors[key]
-    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) return reject()
-    result[key] = descriptor.value
-  }
-  return result
+  return expectPlainRecord(value, keys, () => reject())
 }
 
 function declaration(input: string): SurfaceMetadata {

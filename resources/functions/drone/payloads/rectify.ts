@@ -37,27 +37,32 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
   }
   let lookup: ReturnType<typeof geometry> | undefined
   async function render(capture: PayloadCaptureResult) {
-    const snapshot = structuredClone(capture)
+    const { jpeg: rawJpeg, ...rest } = capture
+    const snapshot = { ...structuredClone(rest), jpeg: new Uint8Array(rawJpeg) }
     check(snapshot.camera)
     if (pestHash(snapshot.jpeg) !== snapshot.sha256) throw new TypeError('Capture hash mismatch')
-    const source = await decode(snapshot.jpeg)
+    let source: Awaited<ReturnType<typeof decode>> | undefined = await decode(snapshot.jpeg)
     if (source.width !== width || source.height !== height || source.bitDepth !== 8 || source.data.length !== width * height * 4)
       throw new TypeError('Decoded image does not match the calibrated still mode')
     // Release codec temporaries before allocating the next full raster.
     if (fullResolution) collectGarbageIfAvailable()
     const output = createImageData(width, height, { hasAlpha: true, bitDepth: 8 })
     const { offsets, masked } = lookup ??= geometry()
-    for (let pixel = 0; pixel < offsets.length; pixel++) {
-      const offset = offsets[pixel]!, target = pixel * 4
-      if (offset < 0) output.data[target + 3] = 0
-      else {
-        // Nearest neighbour preserves source codes and clipped channels.
-        for (let channel = 0; channel < 4; channel++) output.data[target + channel] = source.data[offset + channel]!
+    {
+      const sourceData = source.data
+      for (let pixel = 0; pixel < offsets.length; pixel++) {
+        const offset = offsets[pixel]!, target = pixel * 4
+        if (offset < 0) output.data[target + 3] = 0
+        else {
+          // Nearest neighbour preserves source codes and clipped channels.
+          for (let channel = 0; channel < 4; channel++) output.data[target + channel] = sourceData[offset + channel]!
+        }
       }
     }
+    source = undefined
     if (fullResolution) collectGarbageIfAvailable()
     const png = await encode(output, 'png')
-    checkPng(Buffer.from(png))
+    checkPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength))
     const manifest = {
       profile: 'brown5-nearest-v1', width, height, masked, georeferenced: false, physicalAccuracyVerified: false,
       requestId: snapshot.requestId, jpegSha256: snapshot.sha256, captureSha256: pestHash(payloadJson(snapshot) + '\n'),
@@ -70,7 +75,7 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
     const metadata = JSON.stringify(manifest) + '\n'
     const files = await writeCompletedArtifact(join(directory, 'corrected'), [
       { path: 'image.png', contents: png }, { path: 'calibration.json', contents: text },
-    ], metadata)
+    ], metadata, { owned: true })
     return { ...files, manifestSha256: pestHash(metadata), image: join(files.directory, 'image.png'), ...manifest }
   }
   return { check, save, render, text }

@@ -46,7 +46,7 @@ export async function captureStillSeries(session: Session, correction: Correctio
       await writeCompletedArtifact(join(root, name), [
         { path: 'capture.jpg', contents: capture.jpeg }, { path: 'capture.json', contents: captureJson },
         { path: 'calibration.json', contents: correction.text }, { path: 'image.png', contents: png },
-      ], manifestJson)
+      ], manifestJson, { owned: true })
       monitor?.sample(sequence)
       const cycleMs = now() - capture.command.issuedAtMs
       const gapMs = previous ? capture.capturedAtMs - previous.capturedAtMs + previous.uncertaintyMs + capture.clockUncertaintyMs : 0

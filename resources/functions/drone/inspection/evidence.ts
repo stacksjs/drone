@@ -7,7 +7,7 @@ import { inspectCaptureQuality } from './camera'
 import { projectInspectionPixel } from './geometry'
 import { createInspectionPlan } from './planner'
 import { inspectionCapturePolicy } from './policy'
-import { utf8ByteLength } from '../shared/utf8'
+import { utf8ByteLength, utf8ByteLengthWithin } from '../shared/utf8'
 
 export const inspectionEvidenceLimits = Object.freeze({ captures: 64, pixels: 65536, rawBytes: 64 * 1024 * 1024, recordingBytes: 8 * 1024 * 1024, manifestBytes: 16 * 1024 * 1024, reviews: 1024, acknowledgementMs: 80, clockUncertaintyMs: 5 })
 function fail(message: string): never { throw new TypeError(`Invalid inspection evidence: ${message}`) }
@@ -137,10 +137,7 @@ export function inspectionRecordingJson(input: InspectionRun): string {
   return JSON.stringify(run, (_key, value) => value instanceof Uint8Array || value instanceof Uint16Array ? Array.from(value) : value)
 }
 export function parseInspectionRecording(text: string): InspectionRun {
-  if (typeof text !== 'string' || text.length > inspectionEvidenceLimits.recordingBytes) fail('recording exceeds 8 MiB')
-  // A bounded input string may be scanned without first allocating its UTF-8 encoding.
-  let bytes = 0
-  for (const c of text) { const point = c.codePointAt(0)!; bytes += point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4; if (bytes > inspectionEvidenceLimits.recordingBytes) fail('recording exceeds 8 MiB') }
+  if (typeof text !== 'string' || !utf8ByteLengthWithin(text, inspectionEvidenceLimits.recordingBytes)) fail('recording exceeds 8 MiB')
   let input: unknown
   try { input = parseStrictJson(text) }
   catch { throw new TypeError('Invalid inspection recording JSON') }
