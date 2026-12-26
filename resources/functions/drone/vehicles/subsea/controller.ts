@@ -1,15 +1,16 @@
 import type { SensorVector } from '../../sensors/types'
-import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
+import type { VehicleController, VehicleControllerContext, VehicleControlOutput, VehicleMeasurement } from '../types'
 import { rotateNedToBody } from '../../controls/physics'
 import { allocateSubseaWrench } from './allocation'
 import { createVehicleControllerClock } from '../clock'
+import { vehicleReference } from '../measurements'
 import { subseaModel } from './plant'
 import { qualifySubseaMeasurement } from './sensors'
 import { pressureDepthM } from './navigation'
 
 function vector(v: unknown): v is SensorVector { return Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) }
 export function createSubseaController(): VehicleController {
-  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, latched = ''
+  let reference: string | null = null, sequence = 0, lastMeasurement: VehicleMeasurement | null = null, signature: string | null = null, capture = -Infinity, latched = ''
   const clock = createVehicleControllerClock(40)
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'subsea', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
   return { step(c) {
@@ -21,7 +22,7 @@ export function createSubseaController(): VehicleController {
       try {
         const resets = c.estimate?.resets
         if (resets && typeof resets === 'object' && c.measurement) {
-          const observation = qualifySubseaMeasurement(c.measurement, c.nowMs, `${c.estimate.bootId}:${Object.values(resets).join(',')}`)
+          const observation = qualifySubseaMeasurement(c.measurement, c.nowMs, vehicleReference(c.estimate))
           if (observation && (observation.values.leak || Number(observation.values.tetherTensionN) >= 40 || !observation.values.linkConnected || observation.values.emergency)) {
             latched ||= 'subsea-leak-tether-or-emergency'
           }
@@ -37,13 +38,21 @@ export function createSubseaController(): VehicleController {
       if (c.mission.version !== 2 || c.mission.vehicle !== 'subsea' || c.mission.evidence !== 'owned-vehicle-mission-simulation' || c.mission.physicalFlightEnabled !== false || e.physicalFlightEnabled !== false) throw new Error('subsea-context-incompatible')
       const fresh = (at: number | null | undefined, max: number) => at !== null && at !== undefined && Number.isFinite(at) && at <= c.nowMs && c.nowMs - at <= max
       if (!e.health.tilt || !e.health.localPosition || !p || !a || a.reference !== 'GRAVITY_ALIGNED_RELATIVE_YAW' || e.evidence !== 'fixture' || e.nowMs !== c.nowMs || p.frame !== 'LOCAL_NED' || p.altitudeDatum !== 'LOCAL_WATER_SURFACE' || !fresh(a.capturedAtMs, 60) || !fresh(p.capturedAtMs, 120) || p.predictedToMs !== c.nowMs || !vector(p.positionM) || !vector(p.velocityMps) || !vector(a.eulerRad) || !Array.isArray(a.quaternionWxyz) || a.quaternionWxyz.length !== 4 || !a.quaternionWxyz.every(Number.isFinite) || Math.abs(Math.hypot(...a.quaternionWxyz) - 1) > 0.001) throw new Error('subsea-estimate-unavailable')
-      const estimateReference = `${e.bootId}:${Object.values(e.resets).join(',')}`
+      const estimateReference = vehicleReference(e)
       const m = qualifySubseaMeasurement(c.measurement, c.nowMs, estimateReference)
       if (!m) throw new Error('subsea-sensor-invalid')
-      const encoded = JSON.stringify(m)
       if (reference !== null && reference !== estimateReference) throw new Error('subsea-reference-changed')
-      if (reference !== null && (m.sequence < sequence || m.sequence === sequence && encoded !== signature || m.sequence > sequence && m.capturedAtMs <= capture)) throw new Error('subsea-sensor-replay')
-      reference = m.reference; sequence = m.sequence; signature = encoded; capture = m.capturedAtMs
+      if (reference !== null) {
+        if (m.sequence < sequence) throw new Error('subsea-sensor-replay')
+        if (m.sequence === sequence) {
+          signature ??= JSON.stringify(lastMeasurement)
+          if (JSON.stringify(m) !== signature) throw new Error('subsea-sensor-replay')
+        }
+        else if (m.capturedAtMs <= capture) throw new Error('subsea-sensor-replay')
+      }
+      if (m.sequence !== sequence || reference === null) {
+        reference = m.reference; sequence = m.sequence; lastMeasurement = m; signature = null; capture = m.capturedAtMs
+      }
       const sensedDepth = pressureDepthM(Number(m.values.pressurePa), Number(m.values.surfacePressurePa), Number(m.values.waterDensityKgM3))
       if (m.values.leak || Number(m.values.tetherTensionN) >= 40 || !m.values.linkConnected || m.values.emergency) throw new Error('subsea-leak-tether-or-emergency')
       // The 0.1 m surface uncertainty band matches pressure qualification, not a deeper operating limit.

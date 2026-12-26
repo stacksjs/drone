@@ -1,7 +1,8 @@
-import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
+import type { VehicleController, VehicleControllerContext, VehicleControlOutput, VehicleMeasurement } from '../types'
 import { wrapAngleRad } from '../../internal/math'
 import { qualifySurfaceMeasurement } from './sensors'
 import { createVehicleControllerClock } from '../clock'
+import { vehicleReference } from '../measurements'
 import { surfaceHull, surfaceHullMotion } from './plant'
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
 /**
@@ -11,7 +12,7 @@ const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
  */
 export const surfaceControlEnvelope = Object.freeze({ maxRollRad: 0.35, maxPitchRad: 0.3, minUnderKeelM: 0.4 })
 export function createSurfaceController(): VehicleController {
-  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, latched = ''
+  let reference: string | null = null, sequence = 0, lastMeasurement: VehicleMeasurement | null = null, signature: string | null = null, capture = -Infinity, latched = ''
   const clock = createVehicleControllerClock(60)
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'surface', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
   return { step(c) {
@@ -23,13 +24,22 @@ export function createSurfaceController(): VehicleController {
       const e = c.estimate, p = e.localPosition, a = e.attitude
       if (c.mission.vehicle !== 'surface' || e.physicalFlightEnabled !== false || !e.health.tilt || !e.health.localPosition || !p || !a || e.evidence !== 'fixture') throw new Error('surface-estimate-unavailable')
       if (!Array.isArray(c.mission.targetM) || c.mission.targetM.length !== 3 || !c.mission.targetM.every(Number.isFinite)) throw new Error('surface-target-invalid')
-      const estimateReference = `${e.bootId}:${Object.values(e.resets).join(',')}`
+      const estimateReference = vehicleReference(e)
       const fresh = (at: number | null | undefined, max: number) => at !== null && at !== undefined && Number.isFinite(at) && at <= c.nowMs && c.nowMs - at <= max
       if (e.nowMs !== c.nowMs || !fresh(a.capturedAtMs, 60) || !fresh(p.capturedAtMs, 200) || !fresh(p.predictedToMs, 40) || p.positionM.length !== 3 || p.velocityMps.length !== 3 || [...p.positionM, ...p.velocityMps, ...a.eulerRad].some(v => !Number.isFinite(v))) throw new Error('surface-estimate-epoch')
-      const m = qualifySurfaceMeasurement(c.measurement, c.nowMs, estimateReference), encoded = JSON.stringify(m)
+      const m = qualifySurfaceMeasurement(c.measurement, c.nowMs, estimateReference)
       if (reference !== null && reference !== estimateReference) throw new Error('surface-estimate-reference-changed')
-      if (reference !== null && (m.sequence < sequence || m.sequence === sequence && encoded !== signature || m.sequence > sequence && m.capturedAtMs <= capture)) throw new Error('surface-sensor-replay')
-      reference = m.reference; sequence = m.sequence; signature = encoded; capture = m.capturedAtMs
+      if (reference !== null) {
+        if (m.sequence < sequence) throw new Error('surface-sensor-replay')
+        if (m.sequence === sequence) {
+          signature ??= JSON.stringify(lastMeasurement)
+          if (JSON.stringify(m) !== signature) throw new Error('surface-sensor-replay')
+        }
+        else if (m.capturedAtMs <= capture) throw new Error('surface-sensor-replay')
+      }
+      if (m.sequence !== sequence || reference === null) {
+        reference = m.reference; sequence = m.sequence; lastMeasurement = m; signature = null; capture = m.capturedAtMs
+      }
       const speed = Math.hypot(p.velocityMps[0]!, p.velocityMps[1]!), sensedSpeed = Number(m.values.speedMps)
       const clearance = Number(m.values.closestRangeM) - surfaceHull.hullRadiusM - 3 * Number(m.values.rangeSigmaM)
       // Conservative stop envelope, modeled acceleration guarantee 0.5 m/s², receipt + command reaction.

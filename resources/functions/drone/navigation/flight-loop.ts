@@ -7,6 +7,7 @@ import { createSimulatedMultirotorController } from '../controls/controller'
 import { createRigidBody } from '../controls/physics'
 import { createPhysicsSensorFeed } from '../controls/sensors'
 import { createEstimator } from '../estimation/estimator'
+import { vehicleReference } from '../vehicles/measurements'
 import { observeMission } from '../missions/engine'
 import { detectNavigationMap } from './perception'
 import { createNavigationSensorFeed } from './sensors'
@@ -24,7 +25,7 @@ export function createNavigationFlight() {
   const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north' })
   let truth = body.snapshot(), estimate = estimator.snapshot(0), sensors = feed.advanceTo(0), command: Motors = [0, 0, 0, 0]
   let map: NavigationMap | null = null, lastRangeSequence = 0
-  const reference = () => `${estimate.bootId}:${Object.values(estimate.resets).join(',')}`
+  const reference = () => vehicleReference(estimate)
   return {
     get truth() { return truth },
     get estimate() { return estimate },

@@ -1,5 +1,6 @@
 import type { RigidBodyState } from '../controls/physics'
 import { rotateBodyToNed } from '../controls/physics'
+import { vehicleReference } from '../vehicles/measurements'
 
 export const contactProfiles = ['nominal', 'missing', 'wrong-pad', 'intermittent', 'stale', 'replayed', 'settles'] as const
 export type ContactProfile = typeof contactProfiles[number]
@@ -101,7 +102,7 @@ const contactFresh = (at: number | null, now: number, age: number) => at !== nul
 export function contactEligibility(o: ContactHostObservation, binding: ContactWindowBinding) {
   const result = (reason: string, fatal = false, alignment: ContactAlignment | null = null) => ({ reason, fatal, alignment })
   const p = o.packet, e = o.estimate, a = o.authority, b = o.board, i = o.interlocks, map = o.map
-  const reference = e && `${e.bootId}:${Object.values(e.resets).join(',')}`
+  const reference = e && vehicleReference(e)
   if (String(e?.bootId) !== binding.bootId || reference !== binding.reference || JSON.stringify(e?.localPosition?.origin) !== binding.origin || String(a.sessionId) !== binding.sessionId || String(a.bootId) !== binding.bootId || String(b.bootId) !== binding.bootId) return result('contact-binding-changed', true)
   if (!p) return result('contact-missing')
   if (p.version !== 1 || p.evidence !== 'modeled-selected-contact' || p.model !== 'central-shoe-v1' || p.padId !== 'pad' || p.vehicleId !== binding.vehicleId || p.sessionId !== binding.sessionId || p.bootId !== binding.bootId || p.reference !== binding.reference) return result('contact-binding-changed', true)

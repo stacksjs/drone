@@ -4,6 +4,7 @@ import type { createSimulatedOutputWatchdog } from '../authority/watchdog'
 import type { EstimatorSnapshot } from '../estimation/estimator'
 import type { ContactVerification } from './contact'
 import { createOutputWatchdogKernel } from '../authority/watchdog-core'
+import { vehicleReference } from '../vehicles/measurements'
 
 export const chargeProfiles = ['nominal', 'no-current', 'current-stuck', 'stuck-relay', 'feedback-loss', 'feedback-replay', 'mains-loss'] as const
 export type ChargeProfile = typeof chargeProfiles[number]
@@ -172,7 +173,7 @@ export function createChargeDomain(profile: ChargeProfile) {
     const e = o.estimate, i = o.interlocks
     return o.nowMs === now && o.authority.lastCheckedAtMs === now && o.board.lastCheckedAtMs === now && o.authority.state === 'disarmed' && o.authority.target === null && o.authority.leaseUntilMs === null && o.board.fault === null && o.board.motorsN.every(n => n === 0)
       && fresh(i.capturedAtMs, now, 20) && i.killActive === false && i.onGround === true && i.motorsStopped === true && e.nowMs === now && e.health.tilt && e.health.localPosition && !!e.attitude && !!e.localPosition
-      && (!binding || String(e.bootId) === binding.bootId && `${e.bootId}:${Object.values(e.resets).join(',')}` === binding.reference && JSON.stringify(e.localPosition.origin) === binding.origin)
+      && (!binding || String(e.bootId) === binding.bootId && vehicleReference(e) === binding.reference && JSON.stringify(e.localPosition.origin) === binding.origin)
       && fresh(e.attitude.capturedAtMs, now, 60) && fresh(e.localPosition.capturedAtMs, now, 200) && fresh(e.localPosition.predictedToMs, now, 40) && Math.hypot(...e.localPosition.velocityMps) < .05
   }
   function context(o: OwnedChargeHostObservation) {
@@ -245,7 +246,7 @@ export function createChargeDomain(profile: ChargeProfile) {
       hostOffObservedAtMs = offObservedAtMs
       host = o
       hostUpdates++
-      if (!binding && neutral(o)) binding = { sessionId: String(o.authority.sessionId), bootId: String(o.estimate.bootId), reference: `${o.estimate.bootId}:${Object.values(o.estimate.resets).join(',')}`, origin: JSON.stringify(o.estimate.localPosition!.origin) }
+      if (!binding && neutral(o)) binding = { sessionId: String(o.authority.sessionId), bootId: String(o.estimate.bootId), reference: vehicleReference(o.estimate), origin: JSON.stringify(o.estimate.localPosition!.origin) }
       const error = packetReason(latest), isNew = latest !== null && latest.sequence > lastSequence && !error
       hostPacket = latest ? structuredClone(latest) : null
       const wasPending = phase === 'startup' || phase === 'pending' || phase === 'isolating'

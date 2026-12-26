@@ -2,7 +2,10 @@ import type { SimulationMath } from '../estimation/simulation-math'
 import { simulationLength } from '../estimation/simulation-math'
 import type { EstimatorSnapshot } from '../estimation/estimator'
 import type { VehicleBatteryModel, VehicleBatteryObservation, VehicleKind, VehicleMeasurement, VehicleMissionPlan } from './types'
-export function vehicleReference(estimate: EstimatorSnapshot) { return `${estimate.bootId}:${Object.values(estimate.resets).join(',')}` }
+export function vehicleReference(estimate: EstimatorSnapshot) {
+  const r = estimate.resets
+  return `${estimate.bootId}:${r.attitude},${r.position},${r.boot},${r.manual},${r.clock}`
+}
 
 /** Round a modeled angle without leaving [-pi, pi]. A pure tailwind reads exactly pi, and plain rounding can exceed it. */
 export function quantizeAngleRad(valueRad: number, scale: number): number {

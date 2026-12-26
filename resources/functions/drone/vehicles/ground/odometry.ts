@@ -1,5 +1,6 @@
 import type { EstimatorSnapshot } from '../../estimation/estimator'
 import type { VehicleMeasurement } from '../types'
+import { vehicleReference } from '../measurements'
 import { groundModel } from './plant'
 
 export interface GroundObservation {
@@ -52,7 +53,7 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
     axleBehindReferenceM: chassis.axleBehindReferenceM,
     ...(chassis.steeringLimitRad !== undefined ? { steeringLimitRad: chassis.steeringLimitRad } : {}),
   }
-  let previous: VehicleMeasurement | null = null, signature = '', position: [number, number, number] = [0, 0, 0], wheelSpeed = 0, wheelYawRate = 0, slipSince: number | null = null
+  let previous: VehicleMeasurement | null = null, signature: string | null = null, position: [number, number, number] = [0, 0, 0], wheelSpeed = 0, wheelYawRate = 0, slipSince: number | null = null
   let lastNow = -1
   function invalid(reason: string, resetSlip = true): GroundObservation { if (resetSlip) slipSince = null; return { healthy: false, reason, positionM: [...position], speedMps: 0, wheelSpeedMps: wheelSpeed, yawRad: 0, yawRateRadS: 0, obstacleM: 0, personM: 0, onSurface: false, stopped: false, guardClosed: false, emergency: true, uncertaintyM: 100 } }
   return {
@@ -60,14 +61,19 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
       if (!Number.isFinite(nowMs) || nowMs < lastNow) return invalid('ground-clock-reversal')
       lastNow = nowMs
       const p = estimate.localPosition, a = estimate.attitude
-      const reference = `${estimate.bootId}:${Object.values(estimate.resets).join(',')}`
+      const reference = vehicleReference(estimate)
       if (!Number.isFinite(estimate.nowMs) || estimate.nowMs !== nowMs || estimate.physicalFlightEnabled !== false || estimate.evidence !== 'fixture' || !estimate.health.localPosition || !estimate.health.tilt || !p || !a || p.frame !== 'LOCAL_NED' || p.origin?.latitudeDeg !== 0 || p.origin?.longitudeDeg !== 0 || p.origin?.ellipsoidHeightM !== 100 || a.reference !== 'GRAVITY_ALIGNED_RELATIVE_YAW' || p.altitudeDatum !== 'WGS84_ELLIPSOID' || !Number.isFinite(p.capturedAtMs) || p.capturedAtMs === null || nowMs - p.capturedAtMs > 200 || p.capturedAtMs > nowMs || !Number.isFinite(p.predictedToMs) || p.predictedToMs < p.capturedAtMs || p.predictedToMs > nowMs || nowMs - p.predictedToMs > 40 || !Number.isFinite(a.capturedAtMs) || a.capturedAtMs === null || nowMs - a.capturedAtMs > 60 || a.capturedAtMs > nowMs || ![...p.positionM, ...p.velocityMps, ...a.eulerRad, ...a.quaternionWxyz].every(Number.isFinite)) return invalid('ground-localization-loss')
       if (!packet || packet.version !== 1 || packet.vehicle !== 'ground' || packet.evidence !== 'modeled-vehicle-sensors' || packet.reference !== reference || !Number.isSafeInteger(packet.sequence) || packet.sequence < 1 || !Number.isSafeInteger(packet.capturedAtMs) || !Number.isSafeInteger(packet.receivedAtMs) || packet.receivedAtMs - packet.capturedAtMs < 20 || packet.receivedAtMs - packet.capturedAtMs > 100 || packet.receivedAtMs > nowMs || packet.capturedAtMs < 0 || nowMs - packet.capturedAtMs + 1 > 140) return invalid('ground-sensor-stale-or-reference')
       const v = packet.values
       const counts = v.encoderCounts
       if (!Array.isArray(counts) || counts.length !== 2 || !counts.every(n => Number.isSafeInteger(n) && Math.abs(n) < 1e9) || v.calibration !== cfg.calibration || (cfg.steeringLimitRad !== undefined && (typeof v.steeringRad !== 'number' || !Number.isFinite(v.steeringRad) || Math.abs(v.steeringRad) > cfg.steeringLimitRad)) || v.clockUncertaintyMs !== 1 || !['obstacleMm', 'personMm'].every(k => Number.isInteger(v[k]) && Number(v[k]) >= 0 && Number(v[k]) <= 20000) || !['onSurface', 'stopped', 'guardClosed', 'emergency', 'bumper'].every(k => typeof v[k] === 'boolean')) return invalid('ground-sensor-invalid')
-      const nextSignature = JSON.stringify(packet)
-      if (previous && (packet.reference !== previous.reference || packet.sequence < previous.sequence || packet.capturedAtMs < previous.capturedAtMs || (packet.sequence === previous.sequence && nextSignature !== signature) || (packet.sequence > previous.sequence && packet.capturedAtMs <= previous.capturedAtMs))) return invalid('ground-sensor-replay')
+      if (previous) {
+        if (packet.reference !== previous.reference || packet.sequence < previous.sequence || packet.capturedAtMs < previous.capturedAtMs || (packet.sequence > previous.sequence && packet.capturedAtMs <= previous.capturedAtMs)) return invalid('ground-sensor-replay')
+        if (packet.sequence === previous.sequence) {
+          signature ??= JSON.stringify(previous)
+          if (JSON.stringify(packet) !== signature) return invalid('ground-sensor-replay')
+        }
+      }
       const yaw = a.eulerRad[2], speed = p.velocityMps[0]! * Math.cos(yaw) + p.velocityMps[1]! * Math.sin(yaw)
       if (Math.abs(speed) > 2) return invalid('ground-speed-envelope')
       if (!previous) position = [...p.positionM] as [number, number, number]
@@ -83,7 +89,9 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
         // GNSS bounds drift; encoder increments are not treated as slip-free truth.
         position = position.map((n, i) => 0.8 * n + 0.2 * p.positionM[i]!) as [number, number, number]
       }
-      previous = structuredClone(packet); signature = nextSignature
+      if (!previous || packet.sequence !== previous.sequence) {
+        previous = structuredClone(packet); signature = null
+      }
       const lateralSpeed = -p.velocityMps[0]! * Math.sin(yaw) + p.velocityMps[1]! * Math.cos(yaw) - cfg.axleBehindReferenceM * wheelYawRate
       if (Math.abs(wheelSpeed - speed) > 0.55 || Math.abs(lateralSpeed) > 0.3) slipSince ??= nowMs
       else slipSince = null

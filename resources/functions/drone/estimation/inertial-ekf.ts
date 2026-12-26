@@ -390,6 +390,13 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   const cov = new Float64Array(n * n)
   const fpScratch = new Float64Array(n * n)
   const covScratch = new Float64Array(n * n)
+  const ikhScratch = new Float64Array(n * n)
+  const maxFastM = 6
+  const phtScratch = new Float64Array(n * maxFastM)
+  const gainScratch = new Float64Array(n * maxFastM)
+  const grScratch = new Float64Array(n * maxFastM)
+  const sScratch = new Float64Array(maxFastM * maxFastM)
+  const dxScratch = new Float64Array(n)
   const diagonal = [s.positionM, s.positionM, s.positionM, s.velocityMps, s.velocityMps, s.velocityMps, ...s.attitudeRad, s.gyroBiasRadS, s.gyroBiasRadS, s.gyroBiasRadS, s.accelBiasMps2, s.accelBiasMps2, s.accelBiasMps2]
   if (baro) diagonal.push(baro.offsetSigmaM)
   diagonal.forEach((sigma, i) => { cov[i * n + i] = sigma * sigma })
@@ -406,7 +413,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   }
 
   /** Inject the error state, then apply the reset Jacobian to keep covariance in the new tangent space. */
-  function inject(dx: number[]) {
+  function inject(dx: ArrayLike<number>) {
     for (let i = 0; i < 3; i++) {
       p[i]! += dx[P + i]!
       v[i]! += dx[V + i]!
@@ -444,28 +451,103 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   function correct(h: number[], residual: number[], r: number[], gate: number, apply = true, count = true): InertialUpdateResult {
     const m = residual.length
     if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: m }
-    const ht = transpose(h, m, n)
-    const pht = multiply(cov, ht, n, n, m)
-    const innovation = multiply(h, pht, m, n, m).map((value, i) => value + r[i]!)
+    const pht = m <= maxFastM ? phtScratch : new Float64Array(n * m)
+    for (let i = 0; i < n; i++) {
+      const ci = i * n
+      for (let j = 0; j < m; j++) {
+        const hj = j * n
+        let sum = 0
+        for (let k = 0; k < n; k++) sum += cov[ci + k]! * h[hj + k]!
+        pht[i * m + j] = sum
+      }
+    }
+    const innovation = m <= maxFastM ? sScratch.subarray(0, m * m) : new Float64Array(m * m)
+    for (let i = 0; i < m; i++) {
+      const hi = i * n
+      for (let j = 0; j < m; j++) {
+        let sum = r[i * m + j]!
+        for (let k = 0; k < n; k++) sum += h[hi + k]! * pht[k * m + j]!
+        innovation[i * m + j] = sum
+      }
+    }
     symmetrize(innovation, m)
     const l = cholesky(innovation, m)
     if (!l) { if (apply && count) updates.rejected++; return { accepted: false, reason: 'innovation-not-positive-definite', nis: null, dof: m } }
     const solved = choleskySolve(l, residual, m, 1)
-    const nis = residual.reduce((sum, value, i) => sum + value * solved[i]!, 0)
+    let nis = 0
+    for (let i = 0; i < m; i++) nis += residual[i]! * solved[i]!
     if (!(nis <= gate)) { if (apply && count) updates.rejected++; return { accepted: false, reason: 'innovation-gate', nis, dof: m } }
     if (!apply) return { accepted: true, nis, dof: m }
-    // K = P H^T S^-1, solved as S K^T = H P.
-    const gain = transpose(choleskySolve(l, transpose(pht, n, m), m, n), m, n)
-    const dx = multiply(gain, residual, n, m, 1)
+    // K = P H^T S^-1, solved row-wise via S * K[col, :]^T = PHT[col, :]^T.
+    const gain = m <= maxFastM ? gainScratch : new Float64Array(n * m)
+    for (let col = 0; col < n; col++) {
+      const base = col * m
+      for (let i = 0; i < m; i++) {
+        let sum = pht[base + i]!
+        for (let k = 0; k < i; k++) sum -= l[i * m + k]! * gain[base + k]!
+        gain[base + i] = sum / l[i * m + i]!
+      }
+      for (let i = m - 1; i >= 0; i--) {
+        let sum = gain[base + i]!
+        for (let k = i + 1; k < m; k++) sum -= l[k * m + i]! * gain[base + k]!
+        gain[base + i] = sum / l[i * m + i]!
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const base = i * m
+      let sum = 0
+      for (let k = 0; k < m; k++) sum += gain[base + k]! * residual[k]!
+      dxScratch[i] = sum
+    }
     // Joseph form keeps the covariance symmetric and positive semidefinite under rounding.
-    const ikh = identity(n)
-    const kh = multiply(gain, h, n, m, n)
-    for (let i = 0; i < n * n; i++) ikh[i]! -= kh[i]!
-    const krk = multiply(multiply(gain, r, n, m, m), transpose(gain, n, m), n, m, n)
-    const updated = multiply(multiply(ikh, cov, n, n, n), transpose(ikh, n, n), n, n, n)
-    for (let i = 0; i < n * n; i++) cov[i] = updated[i]! + krk[i]!
+    for (let i = 0; i < n; i++) {
+      const gi = i * m, row = i * n
+      for (let j = 0; j < n; j++) {
+        let sum = 0
+        for (let k = 0; k < m; k++) sum += gain[gi + k]! * h[k * n + j]!
+        ikhScratch[row + j] = (i === j ? 1 : 0) - sum
+      }
+    }
+    fpScratch.fill(0)
+    for (let i = 0; i < n; i++) {
+      const iRow = i * n
+      for (let k = 0; k < n; k++) {
+        const value = ikhScratch[iRow + k]!
+        if (value === 0) continue
+        const kRow = k * n
+        for (let j = 0; j < n; j++) fpScratch[iRow + j]! += value * cov[kRow + j]!
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const iRow = i * n
+      for (let j = 0; j < n; j++) {
+        const jRow = j * n
+        let sum = 0
+        for (let k = 0; k < n; k++) sum += fpScratch[iRow + k]! * ikhScratch[jRow + k]!
+        covScratch[iRow + j] = sum
+      }
+    }
+    const gr = m <= maxFastM ? grScratch : new Float64Array(n * m)
+    for (let i = 0; i < n; i++) {
+      const gi = i * m
+      for (let j = 0; j < m; j++) {
+        let sum = 0
+        for (let k = 0; k < m; k++) sum += gain[gi + k]! * r[k * m + j]!
+        gr[gi + j] = sum
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const iRow = i * n, gi = i * m
+      for (let j = 0; j < n; j++) {
+        const gj = j * m
+        let sum = 0
+        for (let k = 0; k < m; k++) sum += gr[gi + k]! * gain[gj + k]!
+        covScratch[iRow + j]! += sum
+      }
+    }
+    cov.set(covScratch)
     symmetrize(cov, n)
-    inject(dx)
+    inject(dxScratch)
     if (!cholesky(cov, n)) fail('covariance-not-positive-definite')
     return { accepted: true, nis, dof: m }
   }

@@ -246,7 +246,7 @@ export interface AntiPoachingAuthorization {
 }
 
 export function validateAntiPoachingAuthorization(a: AntiPoachingAuthorization): AntiPoachingAuthorization {
-  if (!a || !identifier.test(a.id) || !identifier.test(a.authorityId) || !identifier.test(a.operatorId) || a.authorityId === a.operatorId || a.purpose !== 'anti-poaching-observation' || !Array.isArray(a.area?.centerM) || a.area.centerM.length !== 2 || !a.area.centerM.every(n => finite(n, -1e6, 1e6)) || !finite(a.area.radiusM, 1, 100000) || !Number.isSafeInteger(a.validFromMs) || !Number.isSafeInteger(a.validUntilMs) || a.validUntilMs <= a.validFromMs || a.validUntilMs - a.validFromMs > 24 * 3600000 || !Number.isSafeInteger(a.retentionDays) || a.retentionDays < 1 || a.retentionDays > 365) throw new TypeError('Invalid anti-poaching authorization')
+  if (!a || !identifier.test(a.id) || !identifier.test(a.authorityId) || !identifier.test(a.operatorId) || a.authorityId === a.operatorId || a.purpose !== 'anti-poaching-observation' || !Array.isArray(a.area?.centerM) || a.area.centerM.length !== 2 || !a.area.centerM.every(n => finite(n, -1e6, 1e6)) || !finite(a.area.radiusM, 1, 100000) || !Number.isSafeInteger(a.validFromMs) || a.validFromMs < 0 || !Number.isSafeInteger(a.validUntilMs) || a.validUntilMs <= a.validFromMs || a.validUntilMs - a.validFromMs > 24 * 3600000 || !Number.isSafeInteger(a.retentionDays) || a.retentionDays < 1 || a.retentionDays > 365) throw new TypeError('Invalid anti-poaching authorization')
   return structuredClone(a)
 }
 
@@ -257,7 +257,7 @@ export type PersonObservationAdmission = { admitted: true, record: PersonObserva
 
 /** Admits a person observation only under a matching authorization, and records it for review. */
 export function admitPersonObservation(authorization: AntiPoachingAuthorization | null, o: PersonObservation): PersonObservationAdmission {
-  if (!o || !Number.isSafeInteger(o.atMs) || !vector(o.observerPositionM) || !Array.isArray(o.observedNorthEast) || o.observedNorthEast.length !== 2 || !o.observedNorthEast.every(n => finite(n, -1e6, 1e6)) || !identifier.test(o.operatorId)) return { admitted: false, reason: 'invalid-observation' }
+  if (!o || !Number.isSafeInteger(o.atMs) || o.atMs < 0 || !vector(o.observerPositionM) || !Array.isArray(o.observedNorthEast) || o.observedNorthEast.length !== 2 || !o.observedNorthEast.every(n => finite(n, -1e6, 1e6)) || !identifier.test(o.operatorId)) return { admitted: false, reason: 'invalid-observation' }
   if (!authorization) return { admitted: false, reason: 'no-authorization' }
   let a: AntiPoachingAuthorization
   try { a = validateAntiPoachingAuthorization(authorization) }

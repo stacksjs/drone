@@ -122,16 +122,24 @@ export function createThermalCentring(config: AirSoaringConfig = airSoaringConfi
       if (![input.atS, ...input.positionM, input.heightM, input.floorHeightM, input.liftMps].every(Number.isFinite) || typeof input.steady !== 'boolean' || (lastAtS !== null && input.atS <= lastAtS)) throw new RangeError('Invalid thermal centring input')
       const dtS = lastAtS === null ? 0 : input.atS - lastAtS
       lastAtS = input.atS
-      samples.push({ atS: input.atS, x: input.positionM[0], y: input.positionM[1], lift: input.liftMps })
+      positions.push({ atS: input.atS, x: input.positionM[0], y: input.positionM[1] })
+      const positionWindowS = Math.max(cfg.peakWindowS, circleS) + cfg.estimateLagS + 1
+      const positionCutoff = input.atS - positionWindowS
+      let dropPositions = 0
+      while (dropPositions < positions.length && (positions[dropPositions]!.atS < positionCutoff || positions.length - dropPositions > maxSoaringBuffer)) dropPositions++
+      if (dropPositions > 0) positions.splice(0, dropPositions)
+      // Attribute lift at input.atS to the aircraft position estimateLagS seconds earlier.
+      const laggedTargetS = input.atS - cfg.estimateLagS
+      let laggedPos = positions[positions.length - 1]!
+      for (let i = positions.length - 1; i >= 0; i--) {
+        laggedPos = positions[i]!
+        if (laggedPos.atS <= laggedTargetS) break
+      }
+      samples.push({ atS: input.atS, x: laggedPos.x, y: laggedPos.y, lift: input.liftMps })
       const sampleCutoff = input.atS - circleS
       let dropSamples = 0
       while (dropSamples < samples.length && (samples[dropSamples]!.atS < sampleCutoff || samples.length - dropSamples > maxSoaringBuffer)) dropSamples++
       if (dropSamples > 0) samples.splice(0, dropSamples)
-      positions.push({ atS: input.atS, x: input.positionM[0], y: input.positionM[1] })
-      const positionCutoff = input.atS - cfg.peakWindowS - cfg.estimateLagS - 1
-      let dropPositions = 0
-      while (dropPositions < positions.length && (positions[dropPositions]!.atS < positionCutoff || positions.length - dropPositions > maxSoaringBuffer)) dropPositions++
-      if (dropPositions > 0) positions.splice(0, dropPositions)
       const shortLift = average(input.atS - cfg.averagingS)
       if (mode === 'search') {
         const peakCutoff = input.atS - cfg.peakWindowS

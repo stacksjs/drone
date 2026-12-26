@@ -1,5 +1,6 @@
 import type { SensorVector } from '../sensors/types'
 import type { VehicleControllerContext, VehicleMissionTask } from '../vehicles/types'
+import { vehicleReference } from '../vehicles/measurements'
 import { planColumnRoute } from '../navigation/planner'
 
 /** Where a carrier is and where it is going next, as its own estimator and mission report it. */
@@ -184,7 +185,7 @@ export function createCarrierReportLink(options: { carrierId: string, everyMs: n
     /** Takes the sender's latest estimate, and returns it for its own use. */
     observe(c: VehicleControllerContext) {
       const own = ownCarrierState(c)
-      if (own) latest = { own, reference: `${c.estimate.bootId}:${Object.values(c.estimate.resets).join(',')}` }
+      if (own) latest = { own, reference: vehicleReference(c.estimate) }
       return own
     },
     /** Sends when due. A carrier that finished keeps saying where it is parked. A dead one says nothing. */

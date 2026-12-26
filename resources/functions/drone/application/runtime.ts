@@ -5,6 +5,7 @@ import { createRigidBody } from '../controls/physics'
 import { quaternionEuler } from '../estimation/frames'
 import { createGroundSession, createGroundProfile } from '../vehicles/ground/profile'
 import { createGroundOdometry } from '../vehicles/ground/odometry'
+import { vehicleReference } from '../vehicles/measurements'
 import { runVehicleSimulation } from '../vehicles/runtime'
 import { createMultirotorPlant, createMultirotorProfile, createMultirotorSession } from '../vehicles/multirotor/profile'
 import { applicationNeutralTailMs, planAerialApplication, planApplication } from './planner'
@@ -72,7 +73,7 @@ function runApplication(plan: ApplicationPlan, options: Omit<ApplicationOptions,
           const v = context.measurement?.values
           const fields = ['applicationMeterSequence', 'applicationMeterAtMs', 'applicationPulseCount', 'applicationScaleRaw', 'applicationPrimaryEncoder', 'applicationMasterEncoder', 'applicationEnergyEncoder']
           const feedback: ApplicationMeterFeedback | null = v && v.applicationCalibration === config.calibration.id && fields.every(key => typeof v[key] === 'number') ? { sequence: Number(v.applicationMeterSequence), capturedAtMs: Number(v.applicationMeterAtMs), pulseCount: Number(v.applicationPulseCount), scaleRaw: Number(v.applicationScaleRaw), primaryEncoder: Number(v.applicationPrimaryEncoder), masterEncoder: Number(v.applicationMasterEncoder), energyEncoder: Number(v.applicationEnergyEncoder) } : null
-          const reference = context.measurement?.reference ?? `${context.estimate.bootId}:${Object.values(context.estimate.resets).join(',')}`
+          const reference = context.measurement?.reference ?? vehicleReference(context.estimate)
           let grant: ApplicationGrant | null = null
           if (authorizeImplement && !testMode && context.enabled && (!granted || context.nowMs - lastGrantAt >= 80) && !(scenario === 'lease-expiry' && faultAtMs !== null && context.nowMs >= faultAtMs)) {
             grant = { action: granted ? 'renew' : 'grant', sequence: ++grantSequence, issuedAtMs: context.nowMs, expiresAtMs: context.nowMs + 200, visitId, configId: config.id, materialId: config.material.id, reference }
