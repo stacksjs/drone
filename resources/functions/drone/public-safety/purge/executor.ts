@@ -4,9 +4,11 @@ import type { PurgeRow, PurgeScopeRow, PurgeItemRow } from './internal'
 import type { PurgeProgress, PurgeOutcome } from './types'
 import { randomUUID } from 'node:crypto'
 import { lstatSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { asRow, asRows, lockRow, mutationCount, resolvedDatabaseDriver, sql, writeTransaction } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { PublicSafetyAccessError } from '../access/errors'
+import { isDatabaseBusy } from '../access/http'
 import { maximumVersion } from '../access/mutations'
 import { sha256, sameRoot } from '../managed/files'
 import { purgeTables, purgeConflict, appendPurgeEvent, transitionPurge, systemPurgeActor, addProgress, purgeUuid } from './internal'
@@ -197,7 +199,7 @@ async function fileUnit(id: number, remainingBytes: number): Promise<{ progresse
     continuity(tx, context.row, claimed)
     const delta = executePurgeFile(claimed, registeredNames)
     await updateItem(tx, claimed, { state: 'verified-absent', result_code: delta.namesUnlinked > 0 ? 'observed-unlinked' : 'absence-reconciled', verified_at_iso: new Date().toISOString() })
-    await recordStep(tx, context, 'result', delta, { state: context.row.db_state === 'complete' ? 'running' : context.row.state, fs_state: 'running', outcome_code: null })
+    await recordStep(tx, context, 'result', delta, { state: context.row.db_state === 'complete' ? 'running' : context.row.state, fs_state: 'running', outcome_code: context.row.db_state === 'blocked' ? context.row.outcome_code : null })
   }, { retries: 0 })
   return { progressed: true, chargedBytes: staged.chargedBytes!, budgetBlocked: false }
 }
@@ -218,7 +220,7 @@ async function minimize(tx: TransactionHandle, context: Context, maxRows: number
     await recordStep(tx, context, 'minimize', zeroPurgeProgress(), { state: 'minimizing', fs_state: 'complete', db_state: 'complete', sealed_totals_json: JSON.stringify({ inventoryDigest: row.frozen_inventory_digest, planned: JSON.parse(row.frozen_counts_json), completed: JSON.parse(row.progress_counts_json) }) })
     return
   }
-  if (row.sealed_totals_json !== JSON.stringify({ inventoryDigest: row.frozen_inventory_digest, planned: JSON.parse(row.frozen_counts_json), completed: JSON.parse(row.progress_counts_json) })) purgeConflict()
+  if (!isDeepStrictEqual(JSON.parse(row.sealed_totals_json), { inventoryDigest: row.frozen_inventory_digest, planned: JSON.parse(row.frozen_counts_json), completed: JSON.parse(row.progress_counts_json) })) purgeConflict()
   const artifacts = asRows<{ id: number }>(await tx.selectFrom('public_safety_managed_artifacts').select('id').where('incident_id', '=', context.incident.id).orderBy('id', 'asc').limit(1).execute())
   if (artifacts.length) {
     const id = artifacts[0]!.id
@@ -312,6 +314,16 @@ export async function runPublicSafetyPurgeBatch(options: BatchOptions = {}): Pro
     }
     catch (error) {
       if (!purgeEnabled()) break
+      // Transient SQLite lock contention must not permanently block a runnable purge.
+      // Explicit 409 conflicts (such as synchronous fence drift) still transition to blocked for reconciliation.
+      if (isDatabaseBusy(error)) break
+      if (phase === 'retire') {
+        await writeTransaction(async tx => {
+          const backoff = new Date(Date.now() + 60000).toISOString()
+          await tx.updateTable(purgeTables.purge).set({ next_eligible_at_iso: backoff, updated_at: new Date().toISOString() }).where('id', '=', selected.id).where('state', '=', 'complete').execute()
+        }, { retries: 0 }).catch(() => {})
+        break
+      }
       await blockUnit(selected.id, error instanceof PurgeFileBlocked ? error.outcome : phase === 'fs' && !(error instanceof PublicSafetyAccessError) ? 'io-failed' : 'sql-failed', phase)
       units++; break
     }

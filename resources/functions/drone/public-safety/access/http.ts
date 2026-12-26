@@ -28,7 +28,7 @@ function privateResponse(response: Response): Response {
   }
   return deadline === undefined ? result : associateManagedDownload(result, deadline)
 }
-function isDatabaseBusy(error: unknown): boolean {
+export function isDatabaseBusy(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
   const code = 'code' in error ? String((error as { code?: unknown }).code ?? '') : ''
   const message = error instanceof Error ? error.message : ''
@@ -50,7 +50,10 @@ export async function incidentHttpBoundary(request: Request, next: () => Promise
   if (!path || path !== '/api/public-safety/incidents' && !path.startsWith('/api/public-safety/incidents/')) return next()
   let result: Response | null
   try { result = await next() }
-  catch (error) { result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Incident request failed'), request) }
+  catch (error) {
+    if (isDatabaseBusy(error)) return failure(error)
+    result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Incident request failed'), request)
+  }
   if (!result) return result
   if (result.status >= 400) {
     void result.body?.cancel().catch(() => {})
@@ -75,11 +78,12 @@ export async function incidentHttpBoundary(request: Request, next: () => Promise
   }
   return privateResponse(result)
 }
-export async function execute(work: () => Promise<unknown>, status = 200): Promise<Response> {
+export async function execute<T>(work: () => Promise<T>, status: number | ((value: T) => number) = 200): Promise<Response> {
   try {
     const value = await work()
     assertIncidentDeadline(value)
-    const result = associateIncidentDeadline(Response.json(value, { status, headers: privateHeaders }), incidentDeadline(value))
+    const code = typeof status === 'function' ? status(value) : status
+    const result = associateIncidentDeadline(Response.json(value, { status: code, headers: privateHeaders }), incidentDeadline(value))
     assertIncidentDeadline(result)
     return result
   }

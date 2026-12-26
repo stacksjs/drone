@@ -8,6 +8,7 @@ export default defineModel({
   indexes: [
     { name: 'public_safety_managed_event_sequence_unique', columns: ['artifact_id', 'sequence'], unique: true },
     { name: 'public_safety_managed_event_request_unique', columns: ['artifact_id', 'request_id', 'step'], unique: true },
+    { name: 'public_safety_managed_artifact_events_artifact_id_id_idx', columns: ['artifact_id', 'id'], unique: false },
   ],
   attributes: {
     artifactId: { required: true, fillable: true, foreignKey: { table: 'public_safety_managed_artifacts', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1) } },

@@ -14,7 +14,7 @@ import { PublicSafetyAccessError } from './errors'
 import { handoverInteger, handoverPlain, handoverUuid, hashHandover } from './handover-ledger'
 import { activeMember, isCoordinator, requireHandoverHuman } from './handover-policy'
 import { advance } from './mutations'
-import { assertIncidentPayload } from './policy'
+import { activeFlagValue, assertIncidentPayload } from './policy'
 import { authorizePublicSafetySector, requireSectorAccess } from './sector-policy'
 import { sectorCommands, sectorProfile } from './sector-types'
 
@@ -108,7 +108,7 @@ async function load(tx: HandoverReader, incident: IncidentRow, buildLedger = tru
 type Loaded = NonNullable<Awaited<ReturnType<typeof load>>>
 
 async function currentGenerations(tx: HandoverReader, incident: IncidentRow): Promise<Set<string>> {
-  const rows = asRows<IncidentMemberRow>(await tx.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', incident.id).where('active', '=', 1).execute())
+  const rows = asRows<IncidentMemberRow>(await tx.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', incident.id).where('active', '=', activeFlagValue()).execute())
   return new Set(rows.map(row => generation(row.user_id, row.version)))
 }
 async function projectBoard(tx: HandoverReader, access: SectorAccess, loaded: Loaded | null, nowMs: number): Promise<SectorBoard> {

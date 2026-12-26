@@ -1115,6 +1115,14 @@
               "request_id"
             ],
             "type": "unique"
+          },
+          {
+            "name": "public_safety_retention_events_scope_id_id_idx",
+            "columns": [
+              "scope_id",
+              "id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -1834,6 +1842,14 @@
               "step"
             ],
             "type": "unique"
+          },
+          {
+            "name": "public_safety_managed_artifact_events_artifact_id_id_idx",
+            "columns": [
+              "artifact_id",
+              "id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -1988,6 +2004,14 @@
               "ordinal"
             ],
             "type": "unique"
+          },
+          {
+            "name": "public_safety_managed_artifact_files_artifact_id_id_idx",
+            "columns": [
+              "artifact_id",
+              "id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -2605,6 +2629,14 @@
               "step"
             ],
             "type": "unique"
+          },
+          {
+            "name": "public_safety_purge_events_purge_id_id_idx",
+            "columns": [
+              "purge_id",
+              "id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -2912,6 +2944,14 @@
             "columns": [
               "purge_id",
               "parent_item_id",
+              "id"
+            ],
+            "type": "index"
+          },
+          {
+            "name": "public_safety_purge_items_purge_id_id_idx",
+            "columns": [
+              "purge_id",
               "id"
             ],
             "type": "index"

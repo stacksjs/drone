@@ -4,6 +4,7 @@ import type { PurgeCounts, PurgeProgress } from './types'
 import type { PurgeFileArm } from './files'
 import type { PreparedCompletedArtifactReceipt, CompletedArtifactIdentity } from '@stacksjs/storage/prepared-completed-artifact-directory'
 import { lstatSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { asRows } from '@stacksjs/database/runtime'
 import { sameRoot } from '../managed/files'
 import { addProgress, purgeConflict } from './internal'
@@ -15,7 +16,7 @@ function strictAbsent(path: string): void {
 /** Independent convergence from exact materialized plans and committed deltas, before retiring any ownership metadata. */
 export async function verifyPurgeConvergence(tx: Pick<TransactionHandle, 'selectFrom'>, row: PurgeRow): Promise<void> {
   const planned = JSON.parse(row.frozen_counts_json) as PurgeCounts, progress = JSON.parse(row.progress_counts_json) as PurgeProgress
-  if (row.build_digest !== row.frozen_inventory_digest || row.materialized_counts_json !== row.frozen_counts_json) purgeConflict()
+  if (row.build_digest !== row.frozen_inventory_digest || !isDeepStrictEqual(JSON.parse(row.materialized_counts_json), planned)) purgeConflict()
   const derived = zeroPurgeProgress()
   let artifacts = 0, expectedFiles = 0, expectedDirectories = 0, expectedBytes = 0, aliases = 0, ownedCatalogFiles = 0, after = 0
   const checkedRoots = new Set<string>()
@@ -69,7 +70,7 @@ export async function verifyPurgeConvergence(tx: Pick<TransactionHandle, 'select
     }
     if (events.length < 100) break
   }
-  if (sequence !== row.version || JSON.stringify(eventTotals) !== row.progress_counts_json) purgeConflict()
+  if (sequence !== row.version || !isDeepStrictEqual(eventTotals, progress)) purgeConflict()
   for (const field of Object.keys(derived) as (keyof PurgeProgress)[]) if (field !== 'namesUnlinked' && field !== 'namesAbsenceReconciled' && derived[field] !== progress[field]) purgeConflict()
   if (progress.namesVerifiedAbsent !== progress.namesUnlinked + progress.namesInitiallyAbsent + progress.namesAbsenceReconciled) purgeConflict()
   // Every owned artifact has one file item per registered inode. Intent-only catalogs deliberately have no inode items.

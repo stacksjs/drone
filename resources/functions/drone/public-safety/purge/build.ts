@@ -7,6 +7,7 @@ import type { PurgeInventoryHeader } from './inventory'
 import type { CompletedArtifactIdentity, PreparedCompletedArtifactReceipt } from '@stacksjs/storage/prepared-completed-artifact-directory'
 import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { asRows } from '@stacksjs/database/runtime'
 import { sha256 } from '../managed/files'
 import { requirePurgeEnabled } from './policy'
@@ -73,20 +74,23 @@ export async function buildPurgePage(tx: TransactionHandle, row: PurgeRow, incid
   if (group) {
     const limit = group === 'managedArtifacts' ? 1 : 100
     const rows = await inventoryPage(tx, incident.id, group, cursor.after, limit)
+    const at = new Date().toISOString()
+    const batch: ReturnType<typeof prepareItem>[] = []
     for (const entry of rows) {
       cursor.digest = sha256(`${cursor.digest}\n${inventoryLine(group, entry)}`)
       if (group === 'managedArtifacts') await artifactItems(tx, row, cursor, entry)
       else if (group !== 'managedFiles' && group !== 'managedEvents') {
         const sourceTable = { sources: 'source', observations: 'observation', reviews: 'review', audits: 'audit', nonCustodyMemberships: 'noncustody-membership' }[group]
-        await insertItem(tx, row, cursor, { source_table: sourceTable, source_row_id: entry.id, planned_json: JSON.stringify({ group, metadata: entry }) })
+        batch.push(prepareItem(row, cursor, { source_table: sourceTable, source_row_id: entry.id, planned_json: JSON.stringify({ group, metadata: entry }) }, at))
       }
     }
+    if (batch.length) await insertItemsBatch(tx, batch)
     inventoryAdd(counts, group, rows)
     if (rows.length < limit) { cursor.group++; cursor.after = 0 }
     else cursor.after = rows.at(-1)!.id as number
   }
   else {
-    if (cursor.digest !== row.frozen_inventory_digest || JSON.stringify(counts) !== row.frozen_counts_json) purgeConflict()
+    if (cursor.digest !== row.frozen_inventory_digest || !isDeepStrictEqual(counts, JSON.parse(row.frozen_counts_json))) purgeConflict()
     const header = JSON.parse(row.frozen_header_json) as PurgeInventoryHeader
     await insertItem(tx, row, cursor, { source_table: 'incident-payload', source_row_id: incident.id, planned_json: JSON.stringify({ configDigest: header.configDigest }) })
   }

@@ -23,7 +23,7 @@ export async function provisionIncidentAccess(input: IncidentAccessProvision) {
   // Reserve exclusive private output before granting anything. Existing paths are never replaced.
   await mkdir(root, { mode: 0o700 })
   const directoryIdentity = await lstat(root)
-  let published = false, fileIdentity: { dev: number, ino: number } | undefined
+  let published = false, fileIdentity: { dev: number, ino: number } | undefined, mintedTokenId: number | undefined
   try {
     const file = await open(tokenPath, 'wx', 0o600)
     try {
@@ -38,6 +38,7 @@ export async function provisionIncidentAccess(input: IncidentAccessProvision) {
         }
         return createToken(userId, 'public-safety-operator', scopes, { expiresInMinutes: minutes, withRefreshToken: false })
       }, { retries: 0 })
+      mintedTokenId = minted.accessToken.id
       // Write and sync token.json only after DB COMMIT so retries or rollbacks never duplicate or orphan credentials.
       await file.writeFile(`${JSON.stringify({ userId, tokenType: 'Bearer', token: minted.plainTextToken, scopes, expiresInSeconds: minted.expiresIn })}\n`)
       await file.sync()
@@ -56,6 +57,13 @@ export async function provisionIncidentAccess(input: IncidentAccessProvision) {
   }
   finally {
     if (!published) {
+      if (mintedTokenId !== undefined) {
+        const tokenId = mintedTokenId
+        await writeTransaction(async tx => {
+          await tx.deleteFrom('oauth_access_tokens').where('id', '=', tokenId).execute()
+        }, { retries: 0 }).catch(() => {})
+        flushRbacCache()
+      }
       const currentFile = await lstat(tokenPath).catch(() => null)
       if (fileIdentity && currentFile?.dev === fileIdentity.dev && currentFile.ino === fileIdentity.ino) await unlink(tokenPath).catch(() => {})
       const currentDirectory = await lstat(root).catch(() => null)
