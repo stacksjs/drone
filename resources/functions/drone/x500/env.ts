@@ -59,11 +59,11 @@ function parseEnvValue(raw: string): string {
       }
       if (ch === quote) {
         const rest = trimmed.slice(i + 1).trim()
-        if (!rest || rest.startsWith('#')) return out
-        break
+        return (!rest || rest.startsWith('#')) ? out : ''
       }
       out += ch
     }
+    return ''
   }
   const hash = trimmed.search(/\s+#/)
   return hash >= 0 ? trimmed.slice(0, hash).trim() : trimmed

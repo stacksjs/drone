@@ -270,10 +270,32 @@ def payload_main(session, full_still=False):
                             raise
 
 
+_inference_running = True
+
+
+def _parse_expected_parent_pid(argv):
+    if "--parent-pid" not in argv:
+        return None
+    idx = argv.index("--parent-pid")
+    if idx + 1 >= len(argv):
+        raise ValueError("Missing value for --parent-pid")
+    raw = argv[idx + 1]
+    if not raw.isdigit():
+        raise ValueError("Invalid --parent-pid")
+    pid = int(raw)
+    if pid <= 1:
+        raise ValueError("Invalid --parent-pid")
+    return pid
+
+
 def main():
+    global _inference_running
     # Do not leave a camera process holding the device after its Bun parent dies.
     if sys.platform == "linux":
+        expected_parent = _parse_expected_parent_pid(sys.argv)
         parent = os.getppid()
+        if parent <= 1 or (expected_parent is not None and parent != expected_parent):
+            raise RuntimeError("Camera worker parent process already exited")
         libc = ctypes.CDLL(None, use_errno=True)
         libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
         libc.prctl.restype = ctypes.c_int
@@ -290,6 +312,15 @@ def main():
         signal.signal(signal.SIGINT, stop_payload)
         payload_main(sys.argv[session_idx + 1], "--full-still" in sys.argv)
         return
+    # Install termination handlers before multi-second IMX500 firmware upload and camera.start().
+    _inference_running = True
+
+    def stop_inference(_signal, _frame):
+        global _inference_running
+        _inference_running = False
+
+    signal.signal(signal.SIGINT, stop_inference)
+    signal.signal(signal.SIGTERM, stop_inference)
     # Vendor diagnostics must not contaminate the bounded NDJSON protocol on stdout.
     with contextlib.redirect_stdout(sys.stderr):
         import cv2
@@ -302,15 +333,20 @@ def main():
                 or CnnOutputTensorInfoExported.frameCount.offset != 708
                 or CnnOutputTensorInfoExported.frameCount.size != 1):
             raise ValueError("Unsupported Picamera2 inference counter layout")
+        if not _inference_running:
+            return
         imx500 = IMX500(MODEL)
         intrinsics = imx500.network_intrinsics
         if (not intrinsics or intrinsics.task != "object detection" or intrinsics.postprocess not in (None, "")
                 or not intrinsics.labels or intrinsics.labels[0] != "person" or imx500.get_input_size() != (320, 320)):
             raise ValueError("Unsupported network output contract; use the documented SSD model")
+        if not _inference_running:
+            return
         camera = Picamera2(imx500.camera_num)
     started = [False]
     try:
-        run_inference(camera, imx500, intrinsics, CnnOutputTensorInfoExported, cv2, started, mapped_array_cls)
+        if _inference_running:
+            run_inference(camera, imx500, intrinsics, CnnOutputTensorInfoExported, cv2, started, mapped_array_cls)
     finally:
         exc_active = sys.exc_info()[0] is not None
         with contextlib.redirect_stdout(sys.stderr):
@@ -336,6 +372,7 @@ def main():
 
 
 def run_inference(camera, imx500, intrinsics, tensor_info, cv2, started=None, mapped_array_cls=None):
+    global _inference_running
     with contextlib.redirect_stdout(sys.stderr):
         config = camera.create_preview_configuration(main={"size": (WIDTH, HEIGHT), "format": "RGB888"}, controls={"FrameRate": 15}, buffer_count=4)
         camera.start(config, show_preview=False)
@@ -351,16 +388,15 @@ def run_inference(camera, imx500, intrinsics, tensor_info, cv2, started=None, ma
         crop = imx500.config.get("roi")
         if crop is None or crop.to_tuple() != (508, 0, 3040, 3040):
             raise RuntimeError("IMX500 inference crop was not confirmed by Picamera2")
-    running = True
 
     def stop(_signal, _frame):
-        nonlocal running
-        running = False
+        global _inference_running
+        _inference_running = False
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
     last_counter, sequence, job = None, 0, None
-    while running:
+    while _inference_running:
         # A capture that times out stays queued in Picamera2 and still takes a buffer when it completes.
         # Keep waiting for that one: asking again would leave its request unreleased.
         if job is None:

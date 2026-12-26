@@ -14,7 +14,7 @@ export interface CameraSource { close: () => void, closed?: Promise<void> }
 export function startImx500(callbacks: CameraSourceCallbacks): CameraSource {
   const worker = fileURLToPath(new URL('./imx500_worker.py', import.meta.url))
   const python = resolveCameraPython()
-  return startCameraProcess(callbacks, [python, '-u', worker])
+  return startCameraProcess(callbacks, [python, '-u', worker, '--parent-pid', String(process.pid)])
 }
 
 function sanitizeWorkerStderr(raw: string): string | null {
@@ -90,6 +90,7 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
       while (!stopped) {
         const { value, done } = await reader.read()
         if (done || stopped) break
+        if (pending.length + value.byteLength > 1000000) throw new RangeError('Camera worker exceeded packet limit')
         pending += decoder.decode(value, { stream: true })
         if (pending.length > 1000000) throw new RangeError('Camera worker exceeded packet limit')
         let newline
@@ -115,6 +116,7 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
       }
     }
     catch (error) {
+      await Promise.race([stderrDone, Bun.sleep(100)])
       const detail = sanitizeWorkerStderr(stderrTail) ?? (error instanceof Error ? sanitizeWorkerStderr(error.message) : null)
       fail(detail
         ? `Camera worker failed or supplied invalid/stale inference (${detail}); restart explicitly`

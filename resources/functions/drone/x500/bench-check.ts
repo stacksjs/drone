@@ -321,41 +321,65 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
   const massFiles = pickAll(/installed[-_]mass.*\.csv$/i)
   const receiptFiles = pickAll(/(serial[-_]?receipt|telemetry[-_]?receipt|connected).*\.(json|jsonl)$/i)
 
+  const mapSequential = async <T, R>(items: readonly T[], fn: (item: T) => Promise<R>): Promise<R[]> => {
+    const out: R[] = []
+    for (const item of items) out.push(await fn(item))
+    return out
+  }
+  const maxCategoryFiles = 32
+  const bounded = (files: string[]) => files.slice(0, maxCategoryFiles)
+
   const paramsItems: BenchCheckItem[] = paramsFiles.length > 0
-    ? await Promise.all(paramsFiles.map(file => checkParamsFile(file, pm02)))
+    ? await mapSequential(bounded(paramsFiles), file => checkParamsFile(file, pm02))
     : [{ id: 'px4-params', title: 'PX4 X500 v2 parameters', file: null, status: 'missing', summary: 'No .params export found in folder (export from QGroundControl).', concerns: [] }]
   const imuItems: BenchCheckItem[] = imuFiles.length > 0
-    ? await Promise.all(imuFiles.map(file => checkImuFile(file)))
+    ? await mapSequential(bounded(imuFiles), file => checkImuFile(file))
     : [{ id: 'px4-imu', title: 'Pixhawk 6C dual IMUs (ICM-42688-P + BMI088)', file: null, status: 'missing', summary: 'No sensors_status_imu CSV found (optional: ulog2csv -m sensors_status_imu).', concerns: [] }]
   const compassItems: BenchCheckItem[] = magFiles.length > 0
-    ? await Promise.all(magFiles.map(file => checkCompassFile(file, compassSku)))
+    ? await mapSequential(bounded(magFiles), file => checkCompassFile(file, compassSku))
     : [{ id: 'px4-compass', title: `M10 external compass (SKU ${compassSku})`, file: null, status: 'missing', summary: 'No sensor_mag CSV found (optional: ulog2csv -m sensor_mag).', concerns: [] }]
   const currentItems: BenchCheckItem[] = currentFiles.length > 0
-    ? await Promise.all(currentFiles.map(file => checkCurrentFile(file, currentGapLimitUs)))
+    ? await mapSequential(bounded(currentFiles), file => checkCurrentFile(file, currentGapLimitUs))
     : [{ id: 'px4-current', title: 'PM02 V3 power and current log', file: null, status: 'missing', summary: 'No battery_status CSV found (optional: ulog2csv -m battery_status).', concerns: [] }]
   const ulogStem = (filePath: string, topic: string): string | null => {
-    const name = basename(filePath)
-    const idx = name.toLowerCase().indexOf(topic)
-    return idx > 0 ? name.slice(0, idx) : null
+    const name = basename(filePath).toLowerCase()
+    const prefixed = `_${topic}`
+    const prefixedIdx = name.indexOf(prefixed)
+    if (prefixedIdx > 0) return name.slice(0, prefixedIdx)
+    if (name.startsWith(topic)) return ''
+    return null
   }
   const gpsByStem = new Map<string, string>()
   for (const gpsFile of gpsFiles) {
-    const stem = ulogStem(gpsFile, '_vehicle_gps_position')
-    if (stem && !gpsByStem.has(stem)) gpsByStem.set(stem, gpsFile)
+    const stem = ulogStem(gpsFile, 'vehicle_gps_position')
+    if (stem !== null && !gpsByStem.has(stem)) gpsByStem.set(stem, gpsFile)
   }
+  const matchedGps = new Set<string>()
   const matchGpsFile = (posFile: string): string | undefined => {
-    const stem = ulogStem(posFile, '_vehicle_local_position')
-    if (stem) return gpsByStem.get(stem)
-    return posFiles.length === 1 && gpsFiles.length === 1 ? gpsFiles[0] : undefined
+    const stem = ulogStem(posFile, 'vehicle_local_position')
+    const hit = stem !== null ? gpsByStem.get(stem) : (posFiles.length === 1 && gpsFiles.length === 1 ? gpsFiles[0] : undefined)
+    if (hit) matchedGps.add(hit)
+    return hit
   }
   const posItems: BenchCheckItem[] = posFiles.length > 0
-    ? await Promise.all(posFiles.map(file => checkPositionFile(file, positionLimitUs, matchGpsFile(file), gpsLimitUs)))
+    ? await mapSequential(bounded(posFiles), file => checkPositionFile(file, positionLimitUs, matchGpsFile(file), gpsLimitUs))
     : [{ id: 'px4-position', title: 'Local position timing and validity', file: null, status: 'missing', summary: 'No vehicle_local_position CSV found (optional: ulog2csv -m vehicle_local_position).', concerns: [] }]
+  const unmatchedGpsItems: BenchCheckItem[] = gpsFiles
+    .filter(file => !matchedGps.has(file))
+    .slice(0, maxCategoryFiles)
+    .map(file => ({
+      id: 'px4-position',
+      title: 'Unpaired GPS position CSV',
+      file: basename(file),
+      status: 'review' as const,
+      summary: `Found ${basename(file)} without a matching vehicle_local_position CSV stem.`,
+      concerns: ['Export matching vehicle_local_position and vehicle_gps_position CSVs from the same ULog so timing alignment can be verified.'],
+    }))
   const massItems: BenchCheckItem[] = massFiles.length > 0
-    ? await Promise.all(massFiles.map(file => checkMassFile(file)))
+    ? await mapSequential(bounded(massFiles), file => checkMassFile(file))
     : [{ id: 'installed-mass', title: 'Pi 5 + camera installed mass cross-check', file: null, status: 'missing', summary: 'No installed-mass CSV found (optional bench weighing worksheet).', concerns: [] }]
   const receiptItems: BenchCheckItem[] = receiptFiles.length > 0
-    ? await Promise.all(receiptFiles.map(file => checkSerialReceiptFile(file)))
+    ? await mapSequential(bounded(receiptFiles), file => checkSerialReceiptFile(file))
     : []
 
   const items: BenchCheckItem[] = [
@@ -364,6 +388,7 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
     ...compassItems,
     ...currentItems,
     ...posItems,
+    ...unmatchedGpsItems,
     ...massItems,
     ...receiptItems,
   ]

@@ -209,5 +209,5 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     if (JSON.stringify(missionAfter) !== JSON.stringify(downloaded)) throw new Error('A fence or rally transfer changed the mission')
     return { evidence: 'scripted-loopback-protocol-peer' as const, driver, transport, signed, physicalFlightEnabled: false as const, firmwareSitlValidated: false as const, hardwareValidated: false as const, capabilities, rate, interval, parameterCount: parameters.length, confirmedHome, plan: protocol.snapshot().plan, confirmations, droppedAcks: dropped, parameterBefore, parameterAfter, uploaded, downloaded, logs, logCopy, files, fileCopy, clockSamples: clock.samples, clockWithinUncertainty: true, fenceUploaded, fence, rallyUploaded, rally, resume, reposition }
   }
-  finally { clearTimeout(timeout); if (heartbeatTimer) clearInterval(heartbeatTimer); adapter?.close(); await peer.close() }
+  finally { streaming = false; clearTimeout(timeout); if (heartbeatTimer) clearInterval(heartbeatTimer); adapter?.close(); peerSigning?.close?.(); await peer.close() }
 }
