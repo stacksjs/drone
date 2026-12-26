@@ -6,7 +6,7 @@ import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { pestHash } from '../resources/functions/drone/agriculture/pests'
 import { prepareStillCorrection } from '../resources/functions/drone/payloads/rectify'
 import { runSpawnSync } from './lib/bounded-spawn'
-import { dispatchClickAt, saveDownload, setDownloadDirectory, setFileInputFiles, setOffline } from './lib/cdp-browser'
+import { dispatchClickAt, rememberExports, saveDownload, setDownloadDirectory, setFileInputFiles, setOffline } from './lib/cdp-browser'
 import { exportMarkerReview } from './export-marker-review'
 import { markerSheet } from './field-marker-sheet'
 import { fullStillFixture } from './qualify-full-still'
@@ -58,6 +58,7 @@ async function open(selector: string, files: string[]) {
 }
 const press = (selector: string) => click(cdp, { selector })
 const visit = async () => {
+  await rememberExports(cdp)
   assert(await navigate(cdp, pathToFileURL(page).href))
   await wait('!!document.querySelector("#pair")')
 }

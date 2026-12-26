@@ -7,7 +7,7 @@ import { click, navigate, waitFor } from '@stacksjs/testing/browser'
 import { exportFarmDemo } from '../export-farm-demo'
 import { reserveCamera, reserveCases, reserveField } from '../field-reserve-fixture'
 import { runSpawnSync as spawnSync } from '../lib/bounded-spawn'
-import { dispatchClickAt, setDownloadDirectory, setOffline } from '../lib/cdp-browser'
+import { dispatchClickAt, offeredFile, setDownloadDirectory, setOffline } from '../lib/cdp-browser'
 import type { FarmBrowserContext } from './context'
 
 export async function runHerdSuite(ctx: FarmBrowserContext): Promise<void> {
@@ -334,7 +334,7 @@ export async function runMappingSuite(ctx: FarmBrowserContext): Promise<void> {
     assert.equal(await cdp.evaluate('document.querySelector("[data-field-singles]").getAttribute("d")'), '')
     await waitForText('[data-field-cost]', '$105.00')
     assert.equal(await cdp.evaluate('document.querySelector("[data-field-gaps]").getAttribute("d")'), '')
-    assert.equal(await cdp.evaluate('fetch(document.querySelector("a[download]").href).then(r => r.json()).then(j => j.features.length)'), 22)
+    assert.equal(JSON.parse((await offeredFile(cdp)).toString()).features.length, 22)
     const saved = join(fieldRoot, 'survey-settings.json')
     await saveDownload(saved, 'Save settings')
     assert.deepEqual(JSON.parse(readFileSync(saved, 'utf8')), { ...settings, headingDeg: 90 })
@@ -342,7 +342,7 @@ export async function runMappingSuite(ctx: FarmBrowserContext): Promise<void> {
     assert.equal(replay.status, 0, replay.stderr)
     const repeated = JSON.parse(replay.stdout)
     assert.equal(repeated.packBudget.selected.totalCents, 10500)
-    assert.deepEqual(await cdp.evaluate('fetch(document.querySelector("a[download]").href).then(r => r.json())'), repeated.field.lanes)
+    assert.deepEqual(JSON.parse((await offeredFile(cdp)).toString()), repeated.field.lanes)
     await checkPage()
     await setField('#field-angle', '0')
     await waitForText('[data-field-direction]', '0° · 70 missed')
@@ -364,7 +364,7 @@ export async function runMappingSuite(ctx: FarmBrowserContext): Promise<void> {
       assert(await cdp.evaluate('!document.querySelector(\'a[href^="/"]\')'))
       await selectField('examples/field-survey.json')
       await waitForText('[data-field-summary]', '369.3 m² · 8 lanes · 74 planned photos')
-      assert.deepEqual(await cdp.evaluate('fetch(document.querySelector("a[download]").href).then(r => r.json())'), JSON.parse(planned.stdout).field.lanes)
+      assert.deepEqual(JSON.parse((await offeredFile(cdp)).toString()), JSON.parse(planned.stdout).field.lanes)
       await selectField('examples/field-survey.json', 'examples/field-narrow.geojson')
       await waitForText('[data-field-coverage]', '1344 of 1344')
       await waitForText('[data-field-edge]', '85 missed · 0 seen once')

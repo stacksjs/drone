@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { exportObserverPage } from './export-farm-demo'
-import { dispatchClickAt, saveDownload, setDownloadDirectory, setFileInputFiles, setOffline, type CdpPage } from './lib/cdp-browser'
+import { dispatchClickAt, rememberExports, saveDownload, setDownloadDirectory, setFileInputFiles, setOffline, type CdpPage } from './lib/cdp-browser'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { jpegFrame } from '../resources/functions/drone/agriculture/herd-jpeg'
 import { photoMarks } from '../resources/functions/drone/agriculture/herd-marks'
@@ -73,6 +73,7 @@ try {
     await waitFor(() => cdp.evaluate(`document.querySelector('[data-herd-total]')?.textContent.trim() === '${n} marked'`), 8000, { label: 'Herd count ' + n })
   }
   if (offline) await setOffline(cdp, true)
+  await rememberExports(cdp)
   assert(await navigate(cdp, offline ? base.href : new URL('/herd', base).href))
   await waitFor(() => cdp.evaluate('!!document.querySelector("#herd-jpeg")'), 5000)
   await setOffline(cdp, true)

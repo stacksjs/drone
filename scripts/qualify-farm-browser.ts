@@ -19,6 +19,7 @@ import { runIrrigationSuite, runSoilSuite } from './farm-browser/soil-and-irriga
 import { runSpawnSync as spawnSync } from './lib/bounded-spawn'
 import {
   checkViewportFit,
+  rememberExports,
   saveDownload as downloadFile,
   setField as setPageField,
   setOffline,
@@ -84,6 +85,7 @@ try {
   const browser = await launch({ shared: false, viewport: { width: 375, height: 844, mobile: true } })
   const { cdp } = browser
   close = browser.close
+  await rememberExports(cdp)
 
   function participantUrl(page: string) {
     return new URL(portable ? page + '.html' : '/' + page, base).href

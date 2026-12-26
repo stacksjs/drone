@@ -95,6 +95,32 @@ export async function checkViewportFit(cdp: CdpPage, label = 'Page must fit view
 }
 
 /**
+ * Keep every file a page offers, so a check can read it. Offline pages may not fetch anything, their own files included.
+ * Call this once, before the first page is opened.
+ */
+export async function rememberExports(cdp: CdpPage): Promise<void> {
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const offered = new Map(), create = URL.createObjectURL, revoke = URL.revokeObjectURL
+    URL.createObjectURL = file => { const url = create.call(URL, file); offered.set(url, file); return url }
+    URL.revokeObjectURL = url => { offered.delete(url); revoke.call(URL, url) }
+    Object.defineProperty(window, '__offeredFiles', { value: offered })
+  })()` })
+}
+
+/** The bytes behind a download link, found with a page expression. A released file is no longer offered. */
+export async function offeredFile(cdp: CdpPage, link = `document.querySelector('a[download]')`): Promise<Buffer> {
+  const bytes = await cdp.evaluate<number[]>(`(async () => {
+    const link = ${link}
+    if (!link?.href.startsWith('blob:')) throw new Error('Expected local export')
+    const file = window.__offeredFiles.get(link.href)
+    if (!file) throw new Error('This export was already released')
+    return Array.from(new Uint8Array(await file.arrayBuffer()))
+  })()`)
+  assert(bytes.length > 0)
+  return Buffer.from(bytes)
+}
+
+/**
  * Click a local export and wait until the file holds exactly what the page offered.
  * Chrome creates a download's file before it writes the content, so a name alone proves nothing.
  * Some pages prepare the file only when the link is used, so its content is read after the click for those.
@@ -108,18 +134,8 @@ export async function saveDownload(
   assert(!existsSync(path), 'Download target already exists')
   const name = basename(path)
   const link = `Array.from(document.querySelectorAll('a[download]')).find(a => a.download === ${JSON.stringify(name)})`
-  const content = async () => {
-    const expected = await cdp.evaluate<number[]>(`(async () => {
-      const link = ${link}
-      if (!link?.href.startsWith('blob:')) throw new Error('Expected local export')
-      const response = await fetch(link.href)
-      return Array.from(new Uint8Array(await response.arrayBuffer()))
-    })()`)
-    assert(expected.length > 0)
-    return Buffer.from(expected)
-  }
-  const early = await cdp.evaluate<boolean>(`${link}?.getAttribute('href') !== '#'`) ? await content() : null
+  const early = await cdp.evaluate<boolean>(`${link}?.getAttribute('href') !== '#'`) ? await offeredFile(cdp, link) : null
   await click(cdp, target)
-  const bytes = early ?? await content()
+  const bytes = early ?? await offeredFile(cdp, link)
   await waitFor(() => existsSync(path) && readFileSync(path).equals(bytes), timeoutMs, { label: 'Completed ' + name })
 }
