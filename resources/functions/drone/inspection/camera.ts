@@ -95,7 +95,7 @@ export function inspectCaptureQuality(plan: InspectionPlan, capture: Omit<Inspec
   // Finite zero metrics carry explicit rejection reasons when no face pixels intersect.
   const focalPx = Math.max(plan.config.calibration.intrinsics.fx * image.width / output.crop[2], plan.config.calibration.intrinsics.fy * image.height / output.crop[3])
   const blurGsdM = Number.isFinite(minGsdM) && minGsdM > 0 ? minGsdM : gsdM
-  const blurPx = capture.exposureTimeUs / 1e6 * (motion.velocityMps / Math.max(blurGsdM, 1e-12) + motion.angularRateRadS * focalPx)
+  const blurPx = capture.exposureTimeUs / 1e6 * ((blurGsdM > 0 ? motion.velocityMps / blurGsdM : 0) + motion.angularRateRadS * focalPx)
   const expected = [capture.assetObservation.centerM[0] - plan.config.standOffM, capture.assetObservation.centerM[1] + station.uM, capture.assetObservation.centerM[2] - station.vM]
   const stationOffsetM = Math.hypot(...capture.pose.positionM.map((n, i) => n - expected[i]!))
   const assetFraction = visible / (image.width * image.height), q = plan.config.quality

@@ -154,6 +154,7 @@ export function columnCrossing(geometry: LineGeometry, k: LineGeometry['conducto
   const center = camera.project(geometry.conductorPoint(k, clampedAlongM, swingRad))
   const reach = 2 * powerLineRaster.width / focalPx * (Math.max(Math.abs(center.depth), Math.abs(geometry.toSpan(geometry.conductorPoint(k, clampedAlongM)).lateral)) + 40)
   let lo = Math.max(0, aroundM - reach), hi = Math.min(geometry.spanM, aroundM + reach)
+  if (lo >= hi) return null
   const at = (x: number) => camera.project(geometry.conductorPoint(k, x, swingRad))
   let first = at(lo), last = at(hi)
   // Clip [lo, hi] to the positive-depth half-space so wide-angle views or moderate yaw do not drop visible spans.
@@ -246,9 +247,22 @@ export function simulatePowerLineFlight(input: unknown, options: { scenario?: Po
   if (!powerLineScenarios.includes(scenario) || !/^[a-z][a-z0-9-]{0,63}$/.test(visitId)) failPowerLineFlight('scenario or visit')
   const geometry = createPowerLineGeometry(plan.config), line = plan.config, { mission, headings, divertM } = compilePowerLineMission(config, plan)
   // Any station may have to divert, so each of those legs needs the same clearance as the route.
-  for (const s of plan.stations) for (let i = 0, steps = Math.ceil(lineDistance(s.positionM, divertM) / .25); i <= steps; i++) {
+  const groundDown = (p: SensorVector) => {
+    const frac = Math.max(0, Math.min(1, geometry.toSpan(p).x / geometry.spanM))
+    return line.towers[0].baseM[2] + (line.towers[1].baseM[2] - line.towers[0].baseM[2]) * frac
+  }
+  const groundMargin = line.clearance.bodyRadiusM + line.clearance.positionBoundM
+  for (const s of plan.stations) for (let i = 0, steps = Math.max(1, Math.ceil(lineDistance(s.positionM, divertM) / .25)); i <= steps; i++) {
     const p = s.positionM.map((n, axis) => n + (divertM[axis]! - n) * i / steps) as SensorVector
-    if (Math.min(...geometry.conductors.map(k => geometry.conductorDistance(p, k))) < plan.requiredConductorClearanceM || Math.min(...line.towers.map(t => geometry.towerDistance(p, t))) < plan.requiredTowerClearanceM) failPowerLineFlight('diversion is not clear')
+    if (Math.min(...geometry.conductors.map(k => geometry.conductorDistance(p, k))) < plan.requiredConductorClearanceM
+      || Math.min(...line.towers.map(t => geometry.towerDistance(p, t))) < plan.requiredTowerClearanceM
+      || p[2] + groundMargin > groundDown(p)) failPowerLineFlight('diversion is not clear')
+  }
+  const touchdownM: SensorVector = [divertM[0], divertM[1], 0]
+  for (let i = 0, steps = Math.max(1, Math.ceil(lineDistance(divertM, touchdownM) / .25)); i <= steps; i++) {
+    const p = divertM.map((n, axis) => n + (touchdownM[axis]! - n) * i / steps) as SensorVector
+    if (Math.min(...geometry.conductors.map(k => geometry.conductorDistance(p, k))) < plan.requiredConductorClearanceM
+      || Math.min(...line.towers.map(t => geometry.towerDistance(p, t))) < plan.requiredTowerClearanceM) failPowerLineFlight('diversion landing leg is not clear')
   }
   const facing = plan.stations[0]!.headingRad, windSign = scenario === 'wind-toward-line' ? 1 : scenario === 'wind-from-line' ? -1 : 0
   // Gusts are part of the design wind: the peak equals it, so the planned swing stays the outer limit.

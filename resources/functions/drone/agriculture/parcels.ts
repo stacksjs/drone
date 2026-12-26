@@ -1,6 +1,6 @@
 import type { AgricultureParcel } from './types'
 import type { VolumeXY } from '../volumes/types'
-import { volumeBounds, volumeBoundsOverlap, volumeInsideRing, volumeIntersectConvex, volumeSamePoint, volumeSegmentsTouch, volumeSignedArea, volumeTriangulateRing } from '../volumes/geometry'
+import { volumeBounds, volumeBoundsOverlap, volumeCross2D, volumeGeometryEpsilon, volumeInsideRing, volumeIntersectConvex, volumeOnSegment, volumeSamePoint, volumeSegmentsTouch, volumeSignedArea, volumeTriangulateRing } from '../volumes/geometry'
 
 export type ParcelBounds = [number, number, number, number]
 /** A convex part of an area. Holes carry weight -1. */
@@ -21,9 +21,14 @@ export function parcelRingProblem(ring: unknown): string | null {
   if (!Array.isArray(ring) || ring.length < 3 || ring.length > 64 || ring.some(p => !Array.isArray(p) || p.length !== 2 || p.some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 500))) return 'corners'
   const points = ring as VolumeXY[], next = (i: number) => points[(i + 1) % points.length]!
   if (points.some((p, i) => volumeSamePoint(p, next(i)))) return 'repeated corner'
-  for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
-    if (j === i + 1 || i === 0 && j === points.length - 1) continue
-    if (volumeSegmentsTouch(points[i]!, next(i), points[j]!, next(j))) return 'crossing edges'
+  for (let i = 0; i < points.length; i++) {
+    const prev = points[(i + points.length - 1) % points.length]!, curr = points[i]!, nxt = next(i)
+    const edgeScale = Math.max(1, Math.hypot(curr[0] - prev[0], curr[1] - prev[1]), Math.hypot(nxt[0] - curr[0], nxt[1] - curr[1]))
+    if (Math.abs(volumeCross2D(prev, curr, nxt)) < volumeGeometryEpsilon * edgeScale && !volumeOnSegment(curr, prev, nxt)) return 'crossing edges'
+    for (let j = i + 1; j < points.length; j++) {
+      if (j === i + 1 || i === 0 && j === points.length - 1) continue
+      if (volumeSegmentsTouch(curr, nxt, points[j]!, next(j))) return 'crossing edges'
+    }
   }
   if (Math.abs(volumeSignedArea(points)) < 1e-4) return 'area'
   return null

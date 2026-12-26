@@ -1,6 +1,7 @@
 import type { InspectionCapture, InspectionCaptureQuality, InspectionComparison, InspectionReview, InspectionReviewInput, InspectionRun } from './types'
 import { rotateBodyToNed } from '../controls/physics'
 import { missionLimits, replayMission } from '../missions/engine'
+import { parseStrictJson } from '../shared/browser-files'
 import { validatePlainData } from '../shared/plain-data'
 import { inspectCaptureQuality } from './camera'
 import { projectInspectionPixel } from './geometry'
@@ -141,7 +142,7 @@ export function parseInspectionRecording(text: string): InspectionRun {
   let bytes = 0
   for (const c of text) { const point = c.codePointAt(0)!; bytes += point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4; if (bytes > inspectionEvidenceLimits.recordingBytes) fail('recording exceeds 8 MiB') }
   let input: unknown
-  try { input = JSON.parse(text) }
+  try { input = parseStrictJson(text) }
   catch { throw new TypeError('Invalid inspection recording JSON') }
   return validateInspectionRun(input)
 }

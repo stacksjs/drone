@@ -22,9 +22,10 @@ function axis(position: number, start: number, step: number, count: number, radi
   // Decimal grid edges can round differently from a measured coordinate
   // (e.g. 3 * 0.1 versus 0.3). Never resolve such a tie by picking a side.
   const roundoff = 8 * Number.EPSILON * Math.max(1, Math.abs(start), Math.abs(position), count * step)
-  if (position < start - roundoff || position > end + roundoff) return 'outside'
-  const index = Math.floor((position - start) / step)
   const margin = radius + roundoff
+  if (position + margin < start || position - margin > end) return 'outside'
+  if (position - margin <= start || position + margin >= end) return 'ambiguous'
+  const index = Math.floor((position - start) / step)
   if (index < 0 || index >= count || position - margin <= start + index * step || position + margin >= start + (index + 1) * step) return 'ambiguous'
   return index
 }

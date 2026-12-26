@@ -6,6 +6,7 @@
  * range checked, not recomputed. Hashes are unsigned, so they bind content and prove no authorship.
  */
 import type { PowerLineCapture, PowerLineFlight, PowerLineScenario } from './power-line-flight'
+import { parseStrictJson } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
 import { columnCrossing, compilePowerLineMission, failPowerLineFlight, lineCamera, lineDistance, powerLineCaptureQuality, powerLineRaster, powerLineScenarios, validatePowerLineFlightConfig } from './power-line-flight'
 import { createPowerLineGeometry } from './power-line'
@@ -81,6 +82,11 @@ function validateFlightObject(parsed: unknown, mode: 'wire' | 'memory'): PowerLi
       rgba = new Uint8Array(c.rgba)
       thermalCentiKelvin = new Uint16Array(c.thermalCentiKelvin)
     }
+    for (let o = 3; o < rgba.length; o += 4) if (rgba[o] !== 255) failPowerLineFlight('recorded image alpha')
+    for (let k = 0; k < thermalCentiKelvin.length; k++) {
+      const t = thermalCentiKelvin[k]!
+      if (t !== 0 && (t < 15000 || t > 50000)) failPowerLineFlight('recorded thermal range')
+    }
     const capture = { id: c.id, stationId: c.stationId, capturedAtMs: c.capturedAtMs, acknowledgedAtMs: c.acknowledgedAtMs, positionM: [...c.positionM] as [number, number, number], yawRad: c.yawRad, pitchRad: c.pitchRad, velocityMps: c.velocityMps, ...powerLineRaster, rgba, thermalCentiKelvin }
     const quality = powerLineCaptureQuality(config, plan, capture)
     if (!same(c.quality, quality)) failPowerLineFlight('recorded quality does not match its image')
@@ -99,7 +105,7 @@ export function validatePowerLineFlight(input: unknown): PowerLineFlight {
 export function parsePowerLineRecording(text: string): PowerLineFlight {
   if (typeof text !== 'string' || text.length > powerLineRecordingBytes || utf8Encoder.encode(text).byteLength > powerLineRecordingBytes) failPowerLineFlight('recording exceeds 8 MiB')
   let parsed: unknown
-  try { parsed = JSON.parse(text) }
+  try { parsed = parseStrictJson(text) }
   catch { throw new TypeError('Invalid power-line recording JSON') }
   return validateFlightObject(parsed, 'wire')
 }
@@ -174,7 +180,8 @@ export async function validatePowerLineReview(flight: PowerLineFlight, input: un
 }
 
 /** Whether two visits photographed each station closely enough to compare by eye. It never judges change. */
-export function comparePowerLineVisits(before: PowerLineFlight, after: PowerLineFlight) {
+export function comparePowerLineVisits(beforeInput: PowerLineFlight, afterInput: PowerLineFlight) {
+  const before = validatePowerLineFlight(beforeInput), after = validatePowerLineFlight(afterInput)
   // Wind may differ between visits. The line, stations and camera may not.
   const fixed = (f: PowerLineFlight) => { const { wind: _, ...line } = f.config.line; return JSON.stringify([line, f.config.exposureTimeUs]) }
   if (before.visitId === after.visitId || fixed(before) !== fixed(after)) failPowerLineFlight('visits are the same or use a different line, route or camera')

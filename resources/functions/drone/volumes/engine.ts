@@ -22,6 +22,7 @@ export function processValidatedStockpile(request: ReturnType<typeof validateVol
   const boundaryArea = new Sum()
   for (const part of parts) boundaryArea.add(part.weight * Math.abs(volumeSignedArea(part.polygon)))
   const primitives: Primitive[] = [], excludedGridCells: VolumeReport['excludedGridCells'] = []
+  let candidates = 0
   if (surface.geometry.kind === 'tin') {
     const g = surface.geometry
     for (let index = 0; index < g.triangles.length; index++) {
@@ -49,6 +50,7 @@ export function processValidatedStockpile(request: ReturnType<typeof validateVol
           let domainArea = 0
           for (const part of parts) {
             if (!volumeBoundsOverlap(cellBox, part.bbox)) continue
+            if (++candidates > volumeLimits.clippingCandidates) throw new Error('Volume clipping candidate budget exceeded; tile the surface or simplify the boundary')
             const overlap = volumeIntersectConvex(cellPoly, part.polygon)
             if (overlap.length >= 3) domainArea += part.weight * Math.abs(volumeSignedArea(overlap))
           }
@@ -61,7 +63,6 @@ export function processValidatedStockpile(request: ReturnType<typeof validateVol
   }
   const baseAtAnchor = base.anchorM[2] + base.gradientEast * (anchor[0] - base.anchorM[0]) + base.gradientNorth * (anchor[1] - base.anchorM[1])
   const covered = new Sum(), above = new Sum(), below = new Sum(), pieces: VolumePiece[] = []
-  let candidates = 0
   for (const primitive of primitives) {
     const bbox = volumeBounds(primitive.polygon), difference = (p: VolumeXY) => primitive.top(p) - baseAtAnchor - base.gradientEast * p[0] - base.gradientNorth * p[1]
     for (const part of parts) {

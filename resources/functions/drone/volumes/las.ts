@@ -1,5 +1,5 @@
 import type { SurfaceMetadata, SurfaceGeometry } from './types'
-import { utf8ByteLengthWithin } from '../shared/browser-files'
+import { parseStrictJson, utf8ByteLengthWithin } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
 import { captureSurfaceBytes, SurfaceByteRejection } from './bytes'
 import { validateKnownSurface, validateSurfaceMetadata, volumeLimits } from './validation'
@@ -37,7 +37,10 @@ function closed(input: unknown, keys: readonly string[]): Record<string, unknown
 function declaration(text: string): LasGridDeclaration {
   if (typeof text !== 'string') return reject()
   if (!utf8ByteLengthWithin(text, 32768)) return reject('budget')
-  const d = closed(JSON.parse(text), ['version', 'profile', 'verticalReference', 'metadata', 'selection', 'grid'])
+  let parsed: unknown
+  try { parsed = parseStrictJson(text) }
+  catch { return reject() }
+  const d = closed(parsed, ['version', 'profile', 'verticalReference', 'metadata', 'selection', 'grid'])
   if (d.version !== 1 || d.profile !== 'las12-utm-mean-grid-v1' || d.verticalReference !== 'declared-sidecar') return reject()
   let metadata: SurfaceMetadata
   try { metadata = validateSurfaceMetadata(d.metadata) }

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { splitStrictAsciiLines } from '../shared/browser-files'
 import { type calculateFarmCosts, operatingSixtieths } from './cost-ledger'
 import type { compareFarmListings } from './farm-sourcing'
 
@@ -20,9 +21,8 @@ export function compareAirframes(text: string, ledger: Ledger, sourceSha256: str
   const service = ledger.results.find(row => row.name === 'service')
   if (ledger.evidence !== 'forecast' || ledger.currency !== 'USD' || ledger.task !== 'mapping'
     || !baseline || baseline.aircraft !== 1 || baseline.sharedCents || baseline.accepted !== ledger.requested
-    || !service || service.aircraft || service.purchaseCents || service.accepted !== ledger.requested
-    || text.length > airframeByteLimit || /[^\x20-\x7E\r\n]/.test(text)) invalid()
-  const rows = text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+    || !service || service.aircraft || service.purchaseCents || service.accepted !== ledger.requested) invalid()
+  const rows = splitStrictAsciiLines(text, airframeByteLimit, invalid)
   const header = /^farm-airframes-v1,USD,(433|915),([a-f0-9]{64})$/.exec(rows[0]!)
   if (rows.length !== 4 || !header || header[2] !== sourceSha256 || rows[1] !== columns) invalid()
   const band = Number(header[1])

@@ -4,13 +4,15 @@ import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { fullStill } from '../payloads/types'
+import { parseJsonSafe } from '../shared/browser-files'
 import { collectGarbageIfAvailable } from '../shared/gc'
 import { createMarkerScanner } from './coded-survey'
 import { markerAnnotations, scoreMarkers, summarizeMarkers } from './marker-annotations'
 import { fullStillLens, verifyFullStill } from './full-still'
 
+function invalidVisit(): never { throw new TypeError('Invalid full still visit') }
 function check(value: unknown): asserts value {
-  if (!value) throw new TypeError('Invalid full still visit')
+  if (!value) invalidVisit()
 }
 
 function digest(value: unknown) {
@@ -20,7 +22,7 @@ function digest(value: unknown) {
 
 function parseVisitPlan(text: string, sha256: string, archive: boolean) {
   check(pestHash(text) === digest(sha256))
-  const plan = record(JSON.parse(text), 'profile frames')
+  const plan = record(parseJsonSafe(text, invalidVisit), 'profile frames')
   const capturesOnly = archive && plan.profile === 'imx500-visit-v1'
   check((capturesOnly || plan.profile === 'field-6-visit-v1') && Array.isArray(plan.frames) && plan.frames.length > 0 && plan.frames.length <= 640)
   const names = new Set<string>(), manifests = new Set<string>()

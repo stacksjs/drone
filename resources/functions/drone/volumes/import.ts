@@ -1,5 +1,6 @@
 import type { KnownSurface, SurfaceMetadata, VolumeRequest } from './types'
 import { utf8ByteLengthWithin } from '../shared/browser-files'
+import { parseStrictJson } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
 import { validateKnownSurface, validateSurfaceMetadata, validateVolumeRequest, volumeLimits } from './engine'
 
@@ -169,7 +170,7 @@ export async function importPlySurface(text: string, input: SurfaceMetadata): Pr
 export function parseVolumeRequest(text: string): VolumeRequest {
   const source = boundedText(text, surfaceImportLimits.requestBytes)
   let request: unknown
-  try { request = JSON.parse(source) }
+  try { request = parseStrictJson(source) }
   catch (cause) { throw new Error('Invalid volume request JSON', { cause }) }
   return validateVolumeRequest(request)
 }

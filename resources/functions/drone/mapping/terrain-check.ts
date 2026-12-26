@@ -167,12 +167,19 @@ function flightLegs({ plan, flights: campaign }: TerrainSurvey): { id: string, f
   const { terrain, altitudeAglM } = plan.config, { lanes } = plan
   // A campaign climbs to survey height over home. A single mission climbs to its first lane's height.
   const flights = campaign
-    ? campaign.map((f, i) => {
-        const start = lanes.findIndex(l => l.id === f.firstLane)
-        const end = lanes.findIndex(l => l.id === f.lastLane)
-        if (start < 0 || end < start) fail('campaign flight references unknown or reversed lanes')
-        return { name: `flight-${i + 1}-`, downM: terrain.downAtOriginM - altitudeAglM, lanes: lanes.slice(start, end + 1) }
-      })
+    ? (() => {
+        if (!campaign.length) fail('campaign flights must cover every lane')
+        let expectedStart = 0
+        const mapped = campaign.map((f, i) => {
+          const start = lanes.findIndex(l => l.id === f.firstLane)
+          const end = lanes.findIndex(l => l.id === f.lastLane)
+          if (start < 0 || end < start || start !== expectedStart) fail('campaign flight references unknown, out-of-order, or reversed lanes')
+          expectedStart = end + 1
+          return { name: `flight-${i + 1}-`, downM: terrain.downAtOriginM - altitudeAglM, lanes: lanes.slice(start, end + 1) }
+        })
+        if (expectedStart !== lanes.length) fail('campaign flights do not cover all lanes')
+        return mapped
+      })()
     : [{ name: '', downM: lanes[0]!.fromM[2], lanes }]
   return flights.flatMap((flight) => {
     const overHome: SensorVector = [0, 0, flight.downM]

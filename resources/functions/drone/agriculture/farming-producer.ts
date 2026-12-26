@@ -100,6 +100,7 @@ export const farmingProducerSourcePaths = [
   'resources/functions/drone/sensors/pipeline.ts',
   'resources/functions/drone/sensors/protocol.ts',
   'resources/functions/drone/sensors/types.ts',
+  'resources/functions/drone/shared/browser-files.ts',
   'resources/functions/drone/shared/digest.ts',
   'resources/functions/drone/shared/plain-data.ts',
   'resources/functions/drone/shared/utf8.ts',

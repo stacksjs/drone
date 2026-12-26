@@ -27,11 +27,16 @@ async function checkDownloads(path: string) {
 
 export async function reviewTrialFolder(path: string, kit?: string, returns?: string) {
   const root = resolve(path)
-  const texts: string[] = [], names: string[] = []
+  const fileNames: string[] = []
   for await (const file of await directory(root)) {
-    if (!file.isFile() || !file.name.endsWith('.json') || texts.length >= groupLimit) invalid()
-    names.push(file.name.slice(0, -5))
-    texts.push(await readMissionFile(join(root, file.name), { maxBytes: reportBytes, preserveBom: true }))
+    if (!file.isFile() || !file.name.endsWith('.json') || fileNames.length >= groupLimit) invalid()
+    fileNames.push(file.name)
+  }
+  fileNames.sort()
+  const texts: string[] = [], names: string[] = []
+  for (const fileName of fileNames) {
+    names.push(fileName.slice(0, -5))
+    texts.push(await readMissionFile(join(root, fileName), { maxBytes: reportBytes, preserveBom: true }))
   }
   const { reports, summary } = trialGroup(texts)
   if (kit === undefined && returns === undefined) return { summary, reviewComplete: summary.complete }

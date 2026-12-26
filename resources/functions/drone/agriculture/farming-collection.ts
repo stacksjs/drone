@@ -10,12 +10,12 @@ import { readMissionFile } from '../missions/files'
 import { assertMissionSimulationOrigin } from '../missions/simulation'
 import { compileSurveyMission } from '../mapping/runtime'
 import { surveyDatasetLimits } from '../mapping/quality'
+import { parseStrictJson } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
 import { assertWellFormedUtf16, validatePlainData } from '../shared/plain-data'
-import { agricultureEvidenceLimits, encodeValidatedAgricultureRun, parseAgricultureRecording, validateAgricultureRun } from './evidence'
-import { buildAgricultureDataset, writeAgricultureDataset } from './export'
+import { agricultureEvidenceLimits, parseAgricultureRecording } from './evidence'
+import { buildAgricultureDataset, preparePrecomputedAgricultureExport, writeAgricultureDataset } from './export'
 import { farmingProducerSourcePaths, observeFarmingProducer } from './farming-producer'
-import { processValidatedAgriculture } from './layer'
 import { createAgriculturePlan } from './planner'
 import { agricultureScenarios, simulateAgriculture } from './runtime'
 
@@ -124,7 +124,7 @@ function declaration(text: string): { request: FarmingCollectionRequest, bytes: 
   catch { return unavailable() }
   if (bytes.byteLength > 262144) throw new RangeError('farming-collection-limit')
   let input: unknown
-  try { input = JSON.parse(text) }
+  try { input = parseStrictJson(text) }
   catch { return invalid() }
   fields(input, ['version', 'operation', 'requestId', 'context', 'geometry', 'simulation', 'config'])
   if (input.version !== 1 || input.operation !== 'agriculture-synthetic-collection') invalid()
@@ -217,16 +217,26 @@ export async function collectFarmingObservation(requestJson: string, directory: 
     // This private intended document is published only after the matching second observation.
     const producerJson = json(producer, 131072)
     // Validate the simulated run once, reuse its calibrated buffers, and verify byte limits before creating root.
-    const run = validateAgricultureRun(simulateAgriculture({ config: request.config, ...request.simulation }))
-    const recording = encodeValidatedAgricultureRun(run)
-    if (Buffer.byteLength(recording, 'utf8') > agricultureEvidenceLimits.recordingBytes) throw new RangeError('farming-collection-limit')
-    const layer = processValidatedAgriculture(run)
-    const layerJson = json(layer, 16777216, true)
+    let run: AgricultureRun
+    let precomputed: ReturnType<typeof preparePrecomputedAgricultureExport>['precomputed']
+    try {
+      const prepared = preparePrecomputedAgricultureExport(simulateAgriculture({ config: request.config, ...request.simulation }), {
+        recordingMaxBytes: agricultureEvidenceLimits.recordingBytes,
+        layerMaxBytes: 16777216,
+      })
+      run = prepared.run
+      precomputed = prepared.precomputed
+    }
+    catch (error) {
+      if (error instanceof RangeError) throw new RangeError('farming-collection-limit')
+      throw error
+    }
+    const { recording, layer, layerJson } = precomputed
     const record = collectionRecord(request, bytes, run, layer, producerJson, recording)
     ordinary(record)
     if (Buffer.byteLength(JSON.stringify(record)) + 1 > 16776192) throw new RangeError('farming-collection-limit')
     await mkdir(root, { mode: 0o700 })
-    const dataset = await writeAgricultureDataset(join(root, 'dataset'), run, [], { recording, layer, layerJson })
+    const dataset = await writeAgricultureDataset(join(root, 'dataset'), run, [], precomputed)
     // Read back sequentially. These compare exact retained bytes, not only intended in-memory hashes.
     if (await readMissionFile(join(root, 'dataset/recording.json'), { maxBytes: 16777216, preserveBom: true }) !== recording) return unavailable()
     if (await readMissionFile(join(root, 'dataset/layer.json'), { maxBytes: 16777216, preserveBom: true }) !== layerJson) return unavailable()
@@ -268,7 +278,9 @@ function identityLength(value: unknown, maximum: number, path?: string): number 
 }
 
 function checkProducer(text: string) {
-  const source: unknown = JSON.parse(text)
+  let source: unknown
+  try { source = parseStrictJson(text) }
+  catch { return unavailable() }
   if (json(source, 131072) !== text) return unavailable()
   fields(source, ['version', 'evidence', 'authenticatedExecution', 'loadedGraphAttested', 'process', 'implementation', 'observationInterval', 'observationsUnchanged'])
   if (source.version !== 1 || source.evidence !== 'observed-software-content-identities' || source.authenticatedExecution !== false || source.loadedGraphAttested !== false

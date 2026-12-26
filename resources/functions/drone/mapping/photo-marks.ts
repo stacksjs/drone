@@ -62,7 +62,7 @@ export function measurePhotoMarks(model: ReturnType<typeof photoModel>, marks: M
   requireValid(marks.length >= 3 && marks.length <= 64 && new Set(marks.map(m => m.name)).size === marks.length)
   const rays = marks.map(({ name, x, y }) => {
     const pose = model.poses.get(name)
-    if (!pose || x < 0 || x >= model.width || y < 0 || y >= model.height) throw new Error('Unmatched photo mark')
+    if (!pose || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x >= model.width || y < 0 || y >= model.height) throw new Error('Unmatched photo mark')
     return { ...fieldRay(model.parameters, pose.rotation, pose.translation, [x, y]), rotation: pose.rotation }
   })
   const point = intersectFieldRays(rays)

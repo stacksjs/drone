@@ -2,6 +2,7 @@ import type { GeodeticOrigin } from '../estimation/frames'
 import type { SurveyPlan, SurveyPoint } from './types'
 import { campaignDirection, type createSurveyCampaign } from './planner'
 import { localProjection, nedToGeodetic } from '../estimation/frames'
+import { parseStrictJson } from '../shared/browser-files'
 import { utf8ByteLength } from '../shared/utf8'
 
 function object(value: unknown): Record<string, unknown> {
@@ -24,7 +25,7 @@ export function importSurveyField(config: unknown, text: string, projection: 'ca
     throw new TypeError('Omit both boundary and holes from the configuration when using --field')
   const origin = object(settings.origin) as unknown as GeodeticOrigin
   const project = localProjection(origin, projection === 'campaign' ? campaignDirection : undefined)
-  let item = geometry(JSON.parse(text))
+  let item = geometry(parseStrictJson(text))
   if (item.type === 'FeatureCollection') {
     if (!Array.isArray(item.features) || item.features.length !== 1)
       throw new TypeError('Choose exactly one field feature')

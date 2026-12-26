@@ -7,6 +7,7 @@ import { nedToGeodetic } from '../estimation/frames'
 import { validateSurveyDataset } from '../mapping/quality'
 import { compileSurveyMission } from '../mapping/runtime'
 import { routeModels } from '../mapping/planner'
+import { parseStrictJson } from '../shared/browser-files'
 import { validatePlainData } from '../shared/plain-data'
 import { volumeInsideRing } from '../volumes/geometry'
 import { createAgriculturePlan } from './planner'
@@ -128,7 +129,7 @@ export function encodeValidatedAgricultureRun(run: AgricultureRun): string {
 export function parseAgricultureRecording(text: string): AgricultureRun {
   if (typeof text !== 'string' || text.length > agricultureEvidenceLimits.recordingBytes || utf8ByteLength(text) > agricultureEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
   let value: unknown
-  try { value = JSON.parse(text) }
+  try { value = parseStrictJson(text) }
   catch { throw new TypeError('Invalid agriculture recording JSON') }
   return checkedRun(value, 'json')
 }

@@ -8,10 +8,23 @@ import type { PayloadCaptureResult } from '../payloads/capture'
 import { validateCameraDescriptor, validateCaptureAck, validateCaptureCommand } from '../payloads/capture'
 import { matchesCorrection, prepareStillCorrection } from '../payloads/rectify'
 import { fullStill } from '../payloads/types'
+import { parseJsonSafe } from '../shared/browser-files'
+import { isPlainRecord } from '../shared/plain-data'
 import { readBytes } from './photo'
 
+const savedManifestKeys = ['profile', 'width', 'height', 'masked', 'georeferenced', 'physicalAccuracyVerified', 'requestId', 'jpegSha256', 'captureSha256', 'calibrationSha256', 'report', 'imageSha256'] as const
+const captureMetadataKeys = ['version', 'requestId', 'camera', 'command', 'capturedAtMs', 'acknowledgedAtMs', 'receivedAtMs', 'clockUncertaintyMs', 'timestampReference', 'exposureTimeUs', 'sensorTimingCalibrated', 'association', 'sha256', 'byteLength', 'physicalFlightEnabled'] as const
+
+function checkClosedRecord(value: unknown, keys: readonly string[]): Record<string, unknown> {
+  check(isPlainRecord(value))
+  const own = Reflect.ownKeys(value)
+  check(own.length === keys.length && keys.every(key => Object.hasOwn(value, key)))
+  return value
+}
+
+function invalidFullStill(): never { throw new TypeError('Invalid full still visit') }
 function check(value: unknown): asserts value {
-  if (!value) throw new TypeError('Invalid full still visit')
+  if (!value) invalidFullStill()
 }
 
 const textFile = (path: string, maxBytes = 65536) => readMissionFile(path, { maxBytes, preserveBom: true })
@@ -32,12 +45,14 @@ export async function readFullStill(root: string, frame: { directory: string, ma
   check((await lstat(directory)).isDirectory() && (await lstat(corrected)).isDirectory())
   const summary = await textFile(join(corrected, 'manifest.json'))
   check(pestHash(summary) === frame.manifestSha256)
-  const saved = JSON.parse(summary)
+  const saved = checkClosedRecord(parseJsonSafe(summary, invalidFullStill), savedManifestKeys)
   const raw = await textFile(join(directory, 'capture.json'))
   const calibration = await textFile(join(corrected, 'calibration.json'), 512 * 1024)
   const captureHash = pestHash(raw), calibrationHash = pestHash(calibration)
   check(saved.captureSha256 === captureHash && saved.calibrationSha256 === calibrationHash)
-  const capture: PayloadCaptureResult = JSON.parse(raw)
+  const parsedCapture = checkClosedRecord(parseJsonSafe(raw, invalidFullStill), captureMetadataKeys)
+  check(isPlainRecord(parsedCapture.command) && isPlainRecord(parsedCapture.camera) && isPlainRecord(parsedCapture.association))
+  const capture = parsedCapture as unknown as PayloadCaptureResult
   const { command, camera, capturedAtMs, acknowledgedAtMs, receivedAtMs, clockUncertaintyMs, exposureTimeUs, requestId } = capture
   validateCameraDescriptor(camera)
   check(capture.version === 1 && capture.physicalFlightEnabled === false && capture.association.status === 'unavailable'
@@ -55,8 +70,22 @@ export async function readFullStill(root: string, frame: { directory: string, ma
     exposureTimeUs, width: camera.width, height: camera.height, jpeg }, command, camera, receivedAtMs)
   check(saved.profile === 'brown5-nearest-v1' && saved.requestId === requestId && saved.jpegSha256 === capture.sha256
     && saved.width === fullStill.width && saved.height === fullStill.height && saved.georeferenced === false
-    && saved.physicalAccuracyVerified === false && Number.isSafeInteger(saved.masked) && saved.masked >= 0
+    && saved.physicalAccuracyVerified === false && typeof saved.masked === 'number' && Number.isSafeInteger(saved.masked) && saved.masked >= 0
     && saved.masked < fullStill.width * fullStill.height)
+  const verifiedSaved = saved as {
+    profile: string
+    width: number
+    height: number
+    masked: number
+    georeferenced: boolean
+    physicalAccuracyVerified: boolean
+    requestId: string
+    jpegSha256: string
+    captureSha256: string
+    calibrationSha256: string
+    report: Record<string, unknown>
+    imageSha256: string
+  }
   const members = [
     { path: 'capture.json', bytes: Buffer.byteLength(raw), sha256: captureHash },
     { path: 'capture.jpg', bytes: jpeg.length, sha256: capture.sha256 },
@@ -65,7 +94,7 @@ export async function readFullStill(root: string, frame: { directory: string, ma
     { path: 'corrected/manifest.json', bytes: Buffer.byteLength(summary), sha256: frame.manifestSha256 },
   ]
   const sourceBytes = members.reduce((sum, member) => sum + member.bytes, 0)
-  return { capture, correction, jpeg, saved, png, sourceBytes, members }
+  return { capture, correction, jpeg, saved: verifiedSaved, png, sourceBytes, members }
 }
 
 // Replay the original correction and check both files before any downstream use.
