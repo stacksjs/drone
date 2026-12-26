@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { parseJsonText } from '@stacksjs/router/json'
 import { Updater } from 'tuf-js'
@@ -47,21 +47,16 @@ export function enrollRuntimeTrust(options: RuntimeFirmwarePolicy & { trustedRoo
   validateMetadata(root)
   directory(dirname(output))
   mkdirSync(output, { mode: 0o700 })
-  try {
-    writeExclusive(join(output, 'root.json'), root)
-    const rootVersion = authenticatedRoot(output, policy)
-    const enrollment: Enrollment = { schema: 'drone-runtime-trust-enrollment-v1', enrollmentId: randomBytes(16).toString('hex'), policy, rootVersion }
-    syncDirectory(output)
-    const bytes = Buffer.from(`${JSON.stringify(enrollment, null, 2)}\n`)
-    writeExclusive(join(output, 'enrollment.json'), bytes)
-    syncDirectory(output)
-    syncDirectory(dirname(output))
-    return summary(enrollment, sha256(bytes))
-  }
-  catch (error) {
-    try { rmSync(output, { recursive: true, force: true }) } catch {}
-    throw error
-  }
+  // A failed output stays for inspection. The guide tells operators to preserve it and use a new directory.
+  writeExclusive(join(output, 'root.json'), root)
+  const rootVersion = authenticatedRoot(output, policy)
+  const enrollment: Enrollment = { schema: 'drone-runtime-trust-enrollment-v1', enrollmentId: randomBytes(16).toString('hex'), policy, rootVersion }
+  syncDirectory(output)
+  const bytes = Buffer.from(`${JSON.stringify(enrollment, null, 2)}\n`)
+  writeExclusive(join(output, 'enrollment.json'), bytes)
+  syncDirectory(output)
+  syncDirectory(dirname(output))
+  return summary(enrollment, sha256(bytes))
 }
 
 /** Independently verify an enrollment. A hash read from the same directory is not an independent trust pin. */
