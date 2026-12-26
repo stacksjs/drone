@@ -18,6 +18,7 @@ import type { MultirotorAllocationProfile } from './controller'
 import { createSimulatedMultirotorController, payloadStateSchedule } from './controller'
 import type { RateAxisFit, RateIdentificationSample } from './identification'
 import { identifyRateAxes, rateDoublet, rateDoubletV1, recommendRateGainScale } from './identification'
+import { utf8ByteLength } from '../shared/utf8'
 import { multirotorModel } from './model'
 import { quadXWrench } from './allocation'
 import { planJerkLimitedMove } from './trajectory'
@@ -419,7 +420,7 @@ function cargoReadiness(row: CargoPolicyRow, previous: CargoPolicyRow | undefine
   const startAtMs = count === 26 ? row.atMs - 500 : continuous ? previous.readiness.startAtMs : row.atMs
   return { qualified: count === 26, count, startAtMs, lastImuSequence: imu!.stamp.sequence, lastImuCapturedUs: imu!.stamp.capturedUs }
 }
-function cargoBytes(value: unknown): number { return new TextEncoder().encode(JSON.stringify(value)).length }
+function cargoBytes(value: unknown): number { return utf8ByteLength(JSON.stringify(value)) }
 function cargoRetain<Row>(rows: Row[], row: Row, limit: number) {
   if (rows.length >= limit || cargoBytes(row) > 2048) cargoUnavailable()
   rows.push(row)

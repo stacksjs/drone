@@ -16,7 +16,7 @@ export function renderHelicopterMeasurement(state: VehiclePlantState, atMs: numb
 export function qualifyHelicopterMeasurement(m: VehicleMeasurement | null, nowMs: number, reference: string): VehicleMeasurement {
   const v = m?.values
   if (!m || !v || m.version !== 1 || m.evidence !== 'modeled-vehicle-sensors' || m.vehicle !== 'helicopter' || !Number.isSafeInteger(m.sequence) || m.sequence <= 0 || m.reference !== reference
-    || !Number.isFinite(m.capturedAtMs) || m.receivedAtMs - m.capturedAtMs !== 40 || m.receivedAtMs > nowMs || nowMs - m.capturedAtMs > 100
+    || !Number.isSafeInteger(nowMs) || nowMs < 0 || !Number.isSafeInteger(m.capturedAtMs) || m.capturedAtMs < 0 || !Number.isSafeInteger(m.receivedAtMs) || m.receivedAtMs - m.capturedAtMs !== 40 || m.receivedAtMs > nowMs || nowMs - m.capturedAtMs > 100
     || typeof v.onSurface !== 'boolean' || typeof v.stopped !== 'boolean') {
     throw new RangeError('helicopter-sensor-invalid')
   }

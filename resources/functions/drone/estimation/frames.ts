@@ -113,3 +113,13 @@ export function rotateBodyToNed(q: Quaternion, v: SensorVector): SensorVector {
   return [v[0] + w * t[0]! + y * t[2]! - z * t[1]!, v[1] + w * t[1]! + z * t[0]! - x * t[2]!, v[2] + w * t[2]! + x * t[1]! - y * t[0]!]
 }
 export const rotateNedToBody = (q: Quaternion, v: SensorVector) => rotateBodyToNed([q[0], -q[1], -q[2], -q[3]], v)
+
+/** Rotation matrix (body to NED) for a unit quaternion, row-major 3 x 3. */
+export function quaternionMatrix(q: Quaternion): number[] {
+  const [w, x, y, z] = q
+  return [
+    1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+    2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+    2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y),
+  ]
+}

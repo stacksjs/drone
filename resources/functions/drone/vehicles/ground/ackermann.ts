@@ -44,13 +44,12 @@ export function createAckermannPlant(options: { friction?: number } = {}): Vehic
   const mu = options.friction ?? ackermannModel.grip
   if (!Number.isFinite(mu) || mu < 0.01 || mu > 1) throw new RangeError('Invalid modeled wheel friction')
   let n = 0, e = 0, yaw = 0, u = 0, v = 0, r = 0, left = 0, right = 0, leftAngle = 0, rightAngle = 0, steering = 0, mower = 0
-  let state: VehiclePlantState
-  function update(an = 0, ae = 0) {
-    state = { positionM: [n, e, 0], velocityMps: [u * Math.cos(yaw) - v * Math.sin(yaw), u * Math.sin(yaw) + v * Math.cos(yaw), 0], accelerationMps2: [an, ae, 0], angularRateRadS: [0, 0, r], quaternionWxyz: [Math.cos(yaw / 2), 0, 0, Math.sin(yaw / 2)], onSurface: true, details: { leftWheelRadS: left, rightWheelRadS: right, leftAngleRad: leftAngle, rightAngleRad: rightAngle, steeringRad: steering, speedMps: u, lateralMps: v, yawRad: yaw, mowerEnabled: mower > 0, friction: mu } }
+  let an = 0, ae = 0
+  function snapshot(): VehiclePlantState {
+    return { positionM: [n, e, 0], velocityMps: [u * Math.cos(yaw) - v * Math.sin(yaw), u * Math.sin(yaw) + v * Math.cos(yaw), 0], accelerationMps2: [an, ae, 0], angularRateRadS: [0, 0, r], quaternionWxyz: [Math.cos(yaw / 2), 0, 0, Math.sin(yaw / 2)], onSurface: true, details: { leftWheelRadS: left, rightWheelRadS: right, leftAngleRad: leftAngle, rightAngleRad: rightAngle, steeringRad: steering, speedMps: u, lateralMps: v, yawRad: yaw, mowerEnabled: mower > 0, friction: mu } }
   }
-  update()
   return {
-    snapshot: () => structuredClone(state),
+    snapshot,
     step(command, dt, environment) {
       if (!Array.isArray(command) || command.length !== 4 || !command.every(Number.isFinite) || Math.abs(command[0]!) > 1 || Math.abs(command[1]!) > 1 || command[2]! < 0 || command[2]! > 1 || command[3]! < 0 || command[3]! > 1 || !Number.isFinite(dt) || dt <= 0 || dt > 0.01 || !environment.windMps.every(Number.isFinite) || !environment.currentMps.every(Number.isFinite)) throw new RangeError('Invalid Ackermann actuator command')
       const m = ackermannModel, a = m.frontAxleM, b = m.rearAxleM
@@ -74,12 +73,11 @@ export function createAckermannPlant(options: { friction?: number } = {}): Vehic
       leftAngle += left * dt; rightAngle += right * dt
       const du = forceX / m.massKg + v * r, dv = forceY / m.massKg - u * r
       u += du * dt; v += dv * dt; r += moment / m.yawInertiaKgM2 * dt; yaw += r * dt
-      const an = (forceX * Math.cos(yaw) - forceY * Math.sin(yaw)) / m.massKg
-      const ae = (forceX * Math.sin(yaw) + forceY * Math.cos(yaw)) / m.massKg
+      an = (forceX * Math.cos(yaw) - forceY * Math.sin(yaw)) / m.massKg
+      ae = (forceX * Math.sin(yaw) + forceY * Math.cos(yaw)) / m.massKg
       n += (u * Math.cos(yaw) - v * Math.sin(yaw)) * dt; e += (u * Math.sin(yaw) + v * Math.cos(yaw)) * dt; mower = command[2]!
-      update(an, ae)
       if (![n, e, yaw, u, v, r, left, right, steering].every(Number.isFinite)) throw new RangeError('Ackermann model diverged')
-      return structuredClone(state)
+      return snapshot()
     },
   }
 }

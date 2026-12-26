@@ -117,7 +117,7 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
       }
       const groundCourse = Math.hypot(velocity[0]!, velocity[1]!) > 3 ? Math.atan2(velocity[1]!, velocity[0]!) : yaw!
       let thermal: { centreM: [number, number] } | null = null
-      if (soaring && centring) {
+      if (soaring && centring && tick.dtS > 0) {
         // Air mass lift from total energy, less the propeller's work, plus the polar sink.
         const dtS = clamp(tick.dtS, 0.001, 0.06)
         if (lastSpeed !== null) speedRate += (dtS / (soaring.speedRateTauS + dtS)) * ((speed - lastSpeed) / dtS - speedRate)
@@ -160,7 +160,7 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
         throttle = 0
         pitchTarget = clamp(trimAlpha - airSinkPolarMps(Math.max(airModel.minimumMps, speed), bankTarget) / Math.max(8, speed) + (speed - targetSpeed) * 0.04, -0.14, 0.22)
       }
-      else if (tecs && !contact) {
+      else if (tecs && !contact && tick.dtS > 0) {
         const dtS = clamp(tick.dtS, 0.001, 0.06)
         const energy = tecs.step({ dtS, heightM: -position[2]!, climbRateMps: -velocity[2]!, airspeedMps: speed, climbDemandMps: climbTarget, airspeedDemandMps: targetSpeed, minimumAirspeedMps: airModel.minimumMps, gravityMps2: airModel.gravityMps2, trimPitchRad: trimAlpha })
         throttle = energy.throttle; pitchTarget = energy.pitchRad

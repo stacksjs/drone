@@ -25,13 +25,18 @@ export type EstimatorLanePolicy = typeof estimatorLanePolicy
 export interface EstimatorLaneStatus { laneId: string, score: number, valid: boolean, gated: number }
 
 export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialEkfInitial, laneIds: readonly string[], policy: EstimatorLanePolicy = estimatorLanePolicy) {
-  if (laneIds.length < 2 || new Set(laneIds).size !== laneIds.length) throw new RangeError('Estimator lanes need at least two distinct IMUs')
+  if (!Array.isArray(laneIds) || laneIds.length < 2 || laneIds.some(id => typeof id !== 'string' || id.length === 0 || id.trim() !== id) || new Set(laneIds).size !== laneIds.length) throw new RangeError('Estimator lanes need at least two distinct IMUs')
   if (!policy || typeof policy !== 'object' || !Number.isFinite(policy.scoreWeight) || policy.scoreWeight <= 0 || policy.scoreWeight > 1
     || !Number.isFinite(policy.switchMargin) || policy.switchMargin < 0
     || !Number.isSafeInteger(policy.switchHoldUpdates) || policy.switchHoldUpdates < 1) {
     throw new RangeError('Invalid estimator lane policy')
   }
-  const lanes = laneIds.map(laneId => ({ laneId, ekf: createInertialEkf(noise, initial), score: 1, valid: true, gated: 0, betterFor: 0 }))
+  const cfg: EstimatorLanePolicy = {
+    scoreWeight: policy.scoreWeight,
+    switchMargin: policy.switchMargin,
+    switchHoldUpdates: policy.switchHoldUpdates,
+  }
+  const lanes = [...laneIds].map(laneId => ({ laneId, ekf: createInertialEkf(noise, initial), score: 1, valid: true, gated: 0, betterFor: 0 }))
   let primary = lanes[0]!
   const switches: { atUs: number, from: string, to: string }[] = []
 
@@ -44,14 +49,14 @@ export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialE
     if (result.accepted && result.nis === null) return
     const ratio = result.accepted && result.nis !== null ? result.nis / result.dof : inertialEkfModel.gnssGate
     if (!result.accepted) lane.gated++
-    lane.score = (1 - policy.scoreWeight) * lane.score + policy.scoreWeight * ratio
+    lane.score = (1 - cfg.scoreWeight) * lane.score + cfg.scoreWeight * ratio
   }
 
   function choose(atUs: number) {
     const best = lanes.filter(l => l.valid).sort((a, b) => a.score - b.score)[0]
     if (!best) return
-    for (const lane of lanes) lane.betterFor = lane === best && lane !== primary && lane.score + policy.switchMargin < primary.score ? lane.betterFor + 1 : 0
-    if (!primary.valid || best.betterFor >= policy.switchHoldUpdates) {
+    for (const lane of lanes) lane.betterFor = lane === best && lane !== primary && lane.score + cfg.switchMargin < primary.score ? lane.betterFor + 1 : 0
+    if (!primary.valid || best.betterFor >= cfg.switchHoldUpdates) {
       if (best !== primary) switches.push({ atUs, from: primary.laneId, to: best.laneId })
       primary = best
       best.betterFor = 0
@@ -72,10 +77,12 @@ export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialE
       }
     },
     gnss(sample: InertialGnssSample, atUs: number) {
+      if (!Number.isSafeInteger(atUs) || atUs < 0) throw new RangeError('Invalid GNSS update timestamp')
       for (const lane of lanes) if (lane.valid) score(lane, lane.ekf.correctGnss(sample))
       choose(atUs)
     },
     primary: () => primary.laneId,
+    valid: () => primary.valid,
     state: () => primary.ekf.state(),
     lanes: (): EstimatorLaneStatus[] => lanes.map(({ laneId, score, valid, gated }) => ({ laneId, score, valid, gated })),
     switches: () => switches.map(s => ({ ...s })),

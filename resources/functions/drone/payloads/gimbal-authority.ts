@@ -1,5 +1,6 @@
 import { types as nodeTypes } from 'node:util'
 import type { SensorVector } from '../sensors/types'
+import { utf8ByteLength } from '../shared/utf8'
 
 export type GimbalInhibitCode = 'gimbal-source-expired' | 'gimbal-command-invalid' | 'gimbal-command-replay' | 'gimbal-observation-invalid' | 'gimbal-reference-changed' | 'gimbal-clock-discontinuity' | 'gimbal-policy-gap' | 'gimbal-manual-override' | 'gimbal-operator-neutral' | 'gimbal-authority-unavailable' | 'gimbal-counter-exhausted'
 export type GimbalPhase = 'waiting' | 'active' | 'inhibited' | 'retired'
@@ -46,7 +47,7 @@ function tuple(input: unknown): SensorVector | null {
   const a: unknown = d[0]!.value, b: unknown = d[1]!.value, c: unknown = d[2]!.value
   return typeof a === 'number' && Number.isFinite(a) && typeof b === 'number' && Number.isFinite(b) && typeof c === 'number' && Number.isFinite(c) ? [a, b, c] : null
 }
-const size = (v: unknown) => new TextEncoder().encode(JSON.stringify(v) + '\n').length
+const size = (v: unknown) => utf8ByteLength(JSON.stringify(v)) + 1
 function resultUnavailable(): never { throw new RangeError('gimbal-authority-result') }
 
 /** Trusted in-process immutable writer and finite angle lease. No transport or physical watchdog. */

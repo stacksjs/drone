@@ -16,7 +16,15 @@ export function createSubseaPlant(initial: { positionM?: SensorVector, velocityM
   if (![positionM, velocityMps, angularRateRadS].every(vector) || positionM[2] < 0 || positionM[2] > 10 || Math.hypot(...positionM) > 20 || Math.hypot(...velocityMps) > 5 || Math.hypot(...angularRateRadS) > 5) throw new RangeError('Invalid initial subsea state')
   let tensionN = 0, powerW = 8
   function snapshot(): VehiclePlantState {
-    return structuredClone({ positionM, velocityMps, accelerationMps2, quaternionWxyz, angularRateRadS, onSurface: positionM[2] <= 0.02, details: { depthM: positionM[2], tetherLengthM: Math.hypot(...positionM), tetherTensionN: tensionN, bottomRangeM: Math.max(0, subseaModel.seabedDepthM - positionM[2]), structureRangeM: Math.max(0, 6 - positionM[0]), leak: false, linkConnected: true, dvlLocked: true, powerW } })
+    return {
+      positionM: [positionM[0], positionM[1], positionM[2]],
+      velocityMps: [velocityMps[0], velocityMps[1], velocityMps[2]],
+      accelerationMps2: [accelerationMps2[0], accelerationMps2[1], accelerationMps2[2]],
+      quaternionWxyz: [quaternionWxyz[0], quaternionWxyz[1], quaternionWxyz[2], quaternionWxyz[3]],
+      angularRateRadS: [angularRateRadS[0], angularRateRadS[1], angularRateRadS[2]],
+      onSurface: positionM[2] <= 0.02,
+      details: { depthM: positionM[2], tetherLengthM: Math.hypot(...positionM), tetherTensionN: tensionN, bottomRangeM: Math.max(0, subseaModel.seabedDepthM - positionM[2]), structureRangeM: Math.max(0, 6 - positionM[0]), leak: false, linkConnected: true, dvlLocked: true, powerW },
+    }
   }
   return { snapshot, step(actuators: number[], dtS: number, environment: VehicleEnvironment) {
     const wrench = subseaWrenchFromThrusters(actuators)

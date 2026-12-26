@@ -1,3 +1,4 @@
+import { symmetricEigen3 } from '../internal/math'
 import type { SensorVector } from '../sensors/types'
 import type { Quaternion } from './frames'
 import { rotateBodyToNed } from './frames'
@@ -86,8 +87,8 @@ export function estimateCameraRotation(pairs: readonly { camera: SensorVector, b
       }
     }
   }
-  const spread = symmetricEigen(scatter, 3).values.sort((x, y) => x - y)
-  const bodySpread = symmetricEigen(bodyScatter, 3).values.sort((x, y) => x - y)
+  const spread = symmetricEigen3(scatter).values
+  const bodySpread = symmetricEigen3(bodyScatter).values
   const cameraExcitation = spread[2]! > 1e-12 ? spread[1]! / spread[2]! : 0
   const bodyExcitation = bodySpread[2]! > 1e-12 ? bodySpread[1]! / bodySpread[2]! : 0
   const excitationRatio = Math.min(cameraExcitation, bodyExcitation)
@@ -105,6 +106,7 @@ export function estimateCameraRotation(pairs: readonly { camera: SensorVector, b
   const best = values.indexOf(maxEigen)
   let q = [0, 1, 2, 3].map(i => vectors[i * 4 + best]!) as Quaternion
   const norm = Math.hypot(...q)
+  if (!(norm > 1e-12 && Number.isFinite(norm))) return null
   q = q.map(x => x / norm * (q[0] < 0 ? -1 : 1)) as Quaternion
   let residual = 0
   for (const { camera, body } of usable) {
@@ -123,7 +125,9 @@ export interface CameraLatencyEstimate extends CameraRotationEstimate { latencyU
 export function estimateCameraLatency(samples: readonly { arrivedAtUs: number, camera: SensorVector }[], bodyAt: (atUs: number) => SensorVector | null, candidatesUs: readonly number[], options: { center?: boolean } = {}): CameraLatencyEstimate | null {
   let best: CameraLatencyEstimate | null = null
   for (const latencyUs of candidatesUs) {
+    if (!Number.isFinite(latencyUs)) continue
     const pairs = samples.flatMap((sample) => {
+      if (!Number.isFinite(sample.arrivedAtUs)) return []
       const body = bodyAt(sample.arrivedAtUs - latencyUs)
       return body ? [{ camera: sample.camera, body }] : []
     })

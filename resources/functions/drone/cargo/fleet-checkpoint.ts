@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { CargoFleetScenario } from './fleet'
 import { cargoFleetScenarios, openCargoFleetWorld } from './fleet'
+import { utf8ByteLength } from '../shared/utf8'
 
 type World = ReturnType<typeof openCargoFleetWorld>
 /** Everything that led to one moment of a two-carrier world, and a digest of the state it led to. */
@@ -25,7 +26,7 @@ export function saveCargoFleet(world: World): string { return `${JSON.stringify(
 
 function parse(text: string): CargoFleetCheckpoint {
   const invalid = (): never => { throw new TypeError('cargo-fleet-checkpoint-invalid') }
-  if (typeof text !== 'string' || text.length > cargoFleetCheckpointLimits.bytes) invalid()
+  if (typeof text !== 'string' || utf8ByteLength(text) > cargoFleetCheckpointLimits.bytes) invalid()
   let c: CargoFleetCheckpoint
   try { c = JSON.parse(text) as CargoFleetCheckpoint }
   catch { return invalid() }

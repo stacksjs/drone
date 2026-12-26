@@ -41,17 +41,24 @@ export function createFlowQualityQualifier(baseVariance: number, policy: FlowQua
     || !Number.isSafeInteger(policy.recoverSamples) || policy.recoverSamples < 0) {
     throw new RangeError('Invalid flow quality policy')
   }
+  const cfg: FlowQualityPolicy = {
+    maximumQuality: policy.maximumQuality,
+    minimumQuality: policy.minimumQuality,
+    qualityExponent: policy.qualityExponent,
+    maximumImageFlowRadS: policy.maximumImageFlowRadS,
+    recoverSamples: policy.recoverSamples,
+  }
   let lastAtMs = -Infinity, recovering = 0
   return {
     qualify(report: FlowQualityReport): FlowQuality {
-      const refuse = (reason: string): FlowQuality => { recovering = policy.recoverSamples; return { admitted: false, variance: null, reasons: [reason] } }
-      if (!report || !Number.isSafeInteger(report.atMs) || report.atMs < 0 || report.atMs <= lastAtMs || !Number.isFinite(report.quality) || report.quality < 0 || report.quality > policy.maximumQuality
+      const refuse = (reason: string): FlowQuality => { recovering = cfg.recoverSamples; return { admitted: false, variance: null, reasons: [reason] } }
+      if (!report || !Number.isSafeInteger(report.atMs) || report.atMs < 0 || report.atMs <= lastAtMs || !Number.isFinite(report.quality) || report.quality < 0 || report.quality > cfg.maximumQuality
         || !Array.isArray(report.flowRadS) || report.flowRadS.length !== 2 || !report.flowRadS.every(Number.isFinite)) return refuse('flow-quality-invalid')
       lastAtMs = report.atMs
-      if (report.quality < policy.minimumQuality) return refuse('flow-low-quality')
-      if (Math.hypot(...report.flowRadS) > policy.maximumImageFlowRadS) return refuse('flow-saturated')
+      if (report.quality < cfg.minimumQuality) return refuse('flow-low-quality')
+      if (Math.hypot(...report.flowRadS) > cfg.maximumImageFlowRadS) return refuse('flow-saturated')
       if (recovering > 0) { recovering--; return { admitted: false, variance: null, reasons: ['flow-recovering'] } }
-      return { admitted: true, variance: baseVariance * (policy.maximumQuality / Math.max(report.quality, 1)) ** policy.qualityExponent, reasons: [] }
+      return { admitted: true, variance: baseVariance * (cfg.maximumQuality / Math.max(report.quality, 1)) ** cfg.qualityExponent, reasons: [] }
     },
   }
 }

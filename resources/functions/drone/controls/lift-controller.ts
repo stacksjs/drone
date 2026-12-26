@@ -3,7 +3,7 @@ import { simulationLength } from '../estimation/simulation-math'
 import type { EstimatorSnapshot } from '../estimation/estimator'
 import type { SensorVector } from '../sensors/types'
 import type { Motors, Wrench } from './model'
-import { multiplyQuaternion, normalizeQuaternion, quaternionFromTilt } from '../estimation/frames'
+import { multiplyQuaternion, normalizeQuaternion, quaternionFromTilt, quaternionMatrix } from '../estimation/frames'
 import { rotateBodyToNed } from './physics'
 import { createBoundedPid } from './pid'
 import { clampControl, validVector } from './model'
@@ -52,18 +52,11 @@ function acceptableFixAge(ageMs: number, covariance: readonly { positionM2: numb
 }
 /** Small-angle match of `liftControlGains.attitude` for the SO(3) error, which is twice the quaternion vector part. */
 export const geometricAttitudeGain = liftControlGains.attitude / 2
-/** Body-to-NED rotation matrix of a unit quaternion, rows by NED axis. */
-function rotationMatrix([w, x, y, z]: readonly number[]): number[][] {
-  return [
-    [1 - 2 * (y! * y! + z! * z!), 2 * (x! * y! - w! * z!), 2 * (x! * z! + w! * y!)],
-    [2 * (x! * y! + w! * z!), 1 - 2 * (x! * x! + z! * z!), 2 * (y! * z! - w! * x!)],
-    [2 * (x! * z! - w! * y!), 2 * (y! * z! + w! * x!), 1 - 2 * (x! * x! + y! * y!)],
-  ]
-}
 /** Body-frame SO(3) attitude error vee(Rd^T R - R^T Rd) / 2 of the current attitude against the desired one. */
 export function so3AttitudeError(current: readonly number[], desired: readonly number[]): SensorVector {
-  const r = rotationMatrix(normalizeQuaternion(current as [number, number, number, number])), d = rotationMatrix(normalizeQuaternion(desired as [number, number, number, number]))
-  const e = (i: number, j: number) => [0, 1, 2].reduce((sum, k) => sum + d[k]![i]! * r[k]![j]! - r[k]![i]! * d[k]![j]!, 0)
+  const r = quaternionMatrix(normalizeQuaternion(current as [number, number, number, number]))
+  const d = quaternionMatrix(normalizeQuaternion(desired as [number, number, number, number]))
+  const e = (i: number, j: number) => d[i]! * r[j]! - r[i]! * d[j]! + d[3 + i]! * r[3 + j]! - r[3 + i]! * d[3 + j]! + d[6 + i]! * r[6 + j]! - r[6 + i]! * d[6 + j]!
   return [e(2, 1) / 2, e(0, 2) / 2, e(1, 0) / 2]
 }
 /** Half-angle vectors for roll and pitch, in the existing roll-then-pitch convention.

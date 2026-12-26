@@ -60,7 +60,14 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
     || !Number.isSafeInteger(policy.reinitializeAfter) || policy.reinitializeAfter < 1) {
     throw new RangeError('Invalid GNSS isolation policy')
   }
-  const states = new Map<string, ReceiverState>(receiverIds.map(id => [id, { votes: 0, clean: 0, isolated: false }]))
+  const ids = [...receiverIds]
+  const cfg: GnssIsolationPolicy = {
+    pairGate: policy.pairGate,
+    isolateAfter: policy.isolateAfter,
+    rejoinAfter: policy.rejoinAfter,
+    reinitializeAfter: policy.reinitializeAfter,
+  }
+  const states = new Map<string, ReceiverState>(ids.map(id => [id, { votes: 0, clean: 0, isolated: false }]))
   let commonMode = 0
 
   function validateQuaternion(quaternionWxyz?: readonly [number, number, number, number]): Quaternion | undefined {
@@ -82,8 +89,9 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
 
   function imuVelocity(sample: InertialGnssSample, quaternionWxyz?: Quaternion, angularRateRadS?: SensorVector): SensorVector {
     const lever = sample.antennaBodyM
-    if (!lever || !angularRateRadS || (lever[0] === 0 && lever[1] === 0 && lever[2] === 0)) return sample.velocityMps
+    if (!lever || (lever[0] === 0 && lever[1] === 0 && lever[2] === 0)) return sample.velocityMps
     if (!quaternionWxyz) throw new TypeError('Attitude quaternionWxyz is required when GNSS receiver declares a non-zero antennaBodyM lever arm')
+    if (!angularRateRadS) throw new TypeError('Body angularRateRadS is required when GNSS receiver declares a non-zero antennaBodyM lever arm')
     if (!lever.every(Number.isFinite) || !angularRateRadS.every(Number.isFinite)) return [Number.NaN, Number.NaN, Number.NaN]
     const cross: SensorVector = [
       angularRateRadS[1]! * lever[2]! - angularRateRadS[2]! * lever[1]!,
@@ -94,17 +102,42 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
     return [sample.velocityMps[0]! - rotated[0], sample.velocityMps[1]! - rotated[1], sample.velocityMps[2]! - rotated[2]]
   }
 
-  function agree(a: InertialGnssSample, b: InertialGnssSample, quaternionWxyz?: Quaternion): boolean {
+  function agree(a: InertialGnssSample, b: InertialGnssSample, quaternionWxyz?: Quaternion, angularRateRadS?: SensorVector): boolean {
     if (!a.velocityMps.every(Number.isFinite) || !b.velocityMps.every(Number.isFinite)) return false
     const pa = imuPosition(a, quaternionWxyz), pb = imuPosition(b, quaternionWxyz)
-    let chi = 0
+    const vaVec = imuVelocity(a, quaternionWxyz, angularRateRadS), vbVec = imuVelocity(b, quaternionWxyz, angularRateRadS)
+    let posChi = 0, velChi = 0
     for (let i = 0; i < 3; i++) {
-      const va = a.positionVariance[i]!, vb = b.positionVariance[i]!
+      const pva = a.positionVariance[i]!, pvb = b.positionVariance[i]!
       const da = pa[i]!, db = pb[i]!
-      if (!(va > 0 && vb > 0) || !Number.isFinite(va) || !Number.isFinite(vb) || !Number.isFinite(da) || !Number.isFinite(db)) return false
-      chi += (da - db) ** 2 / (va + vb)
+      if (!(pva > 0 && pvb > 0) || !Number.isFinite(pva) || !Number.isFinite(pvb) || !Number.isFinite(da) || !Number.isFinite(db)) return false
+      posChi += (da - db) ** 2 / (pva + pvb)
+      const vva = a.velocityVariance[i]!, vvb = b.velocityVariance[i]!
+      const wa = vaVec[i]!, wb = vbVec[i]!
+      if (!(vva > 0 && vvb > 0) || !Number.isFinite(vva) || !Number.isFinite(vvb) || !Number.isFinite(wa) || !Number.isFinite(wb)) return false
+      velChi += (wa - wb) ** 2 / (vva + vvb)
     }
-    return Number.isFinite(chi) && chi <= policy.pairGate
+    return Number.isFinite(posChi) && posChi <= cfg.pairGate && Number.isFinite(velChi) && velChi <= cfg.pairGate
+  }
+
+  function weightedMean(
+    entries: readonly { sample: InertialGnssSample }[],
+    pick: (s: InertialGnssSample) => SensorVector,
+    variance: (s: InertialGnssSample) => SensorVector,
+  ): SensorVector {
+    const out: SensorVector = [0, 0, 0]
+    for (let i = 0; i < 3; i++) {
+      let weightedSum = 0, totalWeight = 0
+      for (const r of entries) {
+        const v = variance(r.sample)[i]!
+        if (!Number.isFinite(v) || !(v > 0)) return [Number.NaN, Number.NaN, Number.NaN]
+        const w = 1 / v
+        weightedSum += w * pick(r.sample)[i]!
+        totalWeight += w
+      }
+      out[i] = totalWeight > 0 ? weightedSum / totalWeight : Number.NaN
+    }
+    return out
   }
 
   return {
@@ -128,34 +161,36 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
       }
       const results = known.map(e => ({ ...e, passes: test(e.sample).accepted }))
       const reasons: string[] = []
-      const consistentWith = (e: GnssReceiverEpoch, others: readonly GnssReceiverEpoch[]) => others.every(o => o === e || agree(e.sample, o.sample, q))
+      const consistentWith = (e: GnssReceiverEpoch, others: readonly GnssReceiverEpoch[]) => others.every(o => o === e || agree(e.sample, o.sample, q, omega))
 
       // Only active (non-isolated) passing receivers may vote. Falling back to isolated
       // receivers would allow an isolated spoofing receiver to outvote healthy receivers.
       const voters = results.filter(r => r.passes && !states.get(r.receiverId)!.isolated)
       for (const r of results) {
         const state = states.get(r.receiverId)!
-        const outvoted = !r.passes && voters.some(p => !agree(r.sample, p.sample, q))
+        const outvoted = !r.passes && voters.some(p => !agree(r.sample, p.sample, q, omega))
         const clean = r.passes && (!state.isolated || voters.length > 0) && consistentWith(r, voters)
         state.votes = outvoted ? state.votes + 1 : 0
         state.clean = clean ? state.clean + 1 : 0
-        if (!state.isolated && state.votes >= policy.isolateAfter) state.isolated = true
-        else if (state.isolated && state.clean >= policy.rejoinAfter) { state.isolated = false; state.votes = 0 }
+        if (!state.isolated && state.votes >= cfg.isolateAfter) state.isolated = true
+        else if (state.isolated && state.clean >= cfg.rejoinAfter) { state.isolated = false; state.votes = 0 }
       }
-      const isolated = receiverIds.filter(id => states.get(id)!.isolated)
+      const isolated = ids.filter(id => states.get(id)!.isolated)
       const active = results.filter(r => !states.get(r.receiverId)!.isolated)
       if (isolated.length) reasons.push('gnss-receiver-isolated')
 
       // Every active receiver fails the filter, yet they agree: the filter is the odd one out.
       if (active.length >= 2 && active.every(r => !r.passes) && active.every(r => consistentWith(r, active))) {
-        const mean = (pick: (s: InertialGnssSample) => SensorVector) => [0, 1, 2].map(i => active.reduce((sum, r) => sum + pick(r.sample)[i]!, 0) / active.length) as SensorVector
-        const consensus = { positionM: mean(s => imuPosition(s, q)), velocityMps: mean(s => imuVelocity(s, q, omega)) }
+        const consensus = {
+          positionM: weightedMean(active, s => imuPosition(s, q), s => s.positionVariance),
+          velocityMps: weightedMean(active, s => imuVelocity(s, q, omega), s => s.velocityVariance),
+        }
         if (!consensus.positionM.every(Number.isFinite) || !consensus.velocityMps.every(Number.isFinite)) {
           commonMode = 0
           return { action: 'withhold', fuse: [], isolated, reasons: [...reasons, 'gnss-consensus-nonfinite'], consensus: null }
         }
         commonMode++
-        if (commonMode >= policy.reinitializeAfter) {
+        if (commonMode >= cfg.reinitializeAfter) {
           commonMode = 0
           return { action: 'reinitialize', fuse: [], isolated, reasons: [...reasons, 'filter-inconsistent-with-receivers'], consensus }
         }
@@ -168,6 +203,6 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
       if (fusing.length < active.length) reasons.push('gnss-innovation-gate')
       return { action: fusing.length ? 'fuse' : 'withhold', fuse: fusing.map(({ receiverId, sample }) => ({ receiverId, sample })), isolated, reasons, consensus: null }
     },
-    isolated: () => receiverIds.filter(id => states.get(id)!.isolated),
+    isolated: () => ids.filter(id => states.get(id)!.isolated),
   }
 }

@@ -59,6 +59,7 @@ export function reduceSurfaceSurvey(rows: { atMs: number, measurement: VehicleMe
     const m = row.measurement, pose = row.measurementPose
     if (!m || !pose || seen.has(m.sequence)) continue
     if (pose.positionPredictedToMs !== pose.capturedAtMs || pose.attitudePredictedToMs !== pose.capturedAtMs || pose.attitudePrediction !== 'qualified-gyro-hold' || pose.gyroCapturedAtMs !== pose.attitudeCapturedAtMs || ![pose.positionCapturedAtMs, pose.attitudeCapturedAtMs, pose.gyroCapturedAtMs].every(at => Number.isSafeInteger(at) && at >= 0 && at <= pose.capturedAtMs) || pose.capturedAtMs - pose.positionCapturedAtMs > 200 || pose.capturedAtMs - pose.attitudeCapturedAtMs > 60) throw new RangeError('Unqualified capture pose provenance')
+    if (!Array.isArray(pose.quaternionWxyz) || pose.quaternionWxyz.length !== 4 || !pose.quaternionWxyz.every(Number.isFinite) || Math.abs(Math.hypot(...pose.quaternionWxyz) - 1) > 1e-6) throw new RangeError('Unqualified capture pose quaternion')
     const euler = quaternionEuler(pose.quaternionWxyz)
     if (tiltedPings === 'skip' && (Math.abs(euler[0]) > surfaceBeamTiltEnvelopeRad || Math.abs(euler[1]) > surfaceBeamTiltEnvelopeRad)) { skippedTilted++; seen.add(m.sequence); continue }
     const raw = surfacePingFromMeasurement(m, row.atMs)

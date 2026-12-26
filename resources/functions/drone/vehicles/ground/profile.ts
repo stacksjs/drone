@@ -1,4 +1,5 @@
 import type { VehicleControllerContext, VehicleControlOutput, VehicleMissionPlan, VehiclePayloadAck, VehiclePayloadPort, VehicleProfile, VehicleSession } from '../types'
+import { wrapAngleRad } from '../../internal/math'
 import { createVehicleControllerClock } from '../clock'
 import { createGroundPlant, groundModel } from './plant'
 import { createGroundOdometry, differentialOdometryChassis, groundStoppingEnvelope } from './odometry'
@@ -8,7 +9,6 @@ import { planGroundCoverage } from './coverage'
 export const groundScenarios = ['nominal', 'logistics', 'low-traction', 'obstacle', 'people', 'manual', 'localization-loss', 'emergency', 'implement-open', 'sensor-loss', 'host-loss'] as const
 export type GroundScenario = typeof groundScenarios[number]
 const clip = (n: number, max: number) => Math.max(-max, Math.min(max, n))
-const angle = (n: number) => Math.atan2(Math.sin(n), Math.cos(n))
 
 export function groundMission(mode: 'mowing' | 'logistics' = 'mowing'): VehicleMissionPlan {
   const move = (id: string, positionM: [number, number, number], next: string) => ({ id, kind: 'waypoint' as const, positionM, acceptanceM: 0.22, maxArrivalSpeedMps: 0.08, settleMs: 300, timeoutMs: 22000, next })
@@ -101,7 +101,7 @@ export function createGroundSession(scenario: GroundScenario = 'nominal', chassi
           return output(c, [command.drive, command.steering, mowerEnabled ? 1 : 0, command.brake], false, command.reversing ? 'ground-ackermann-reverse-maneuver' : 'ground-ackermann-pursuit')
         }
         const dn = goal[0] - o.positionM[0], de = goal[1] - o.positionM[1], distance = Math.hypot(dn, de)
-        const error = distance > 0.1 ? angle(Math.atan2(de, dn) - o.yawRad) : 0
+        const error = distance > 0.1 ? wrapAngleRad(Math.atan2(de, dn) - o.yawRad) : 0
         const targetSpeed = distance < 0.12 ? 0 : Math.min(0.65, distance * 0.7) * Math.max(0, Math.cos(error)) * (Math.abs(error) > 0.7 ? 0 : 1)
         const desiredYawRate = distance < 0.12 ? 0 : clip(error * 1.5, 0.8)
         const drive = clip(1.3 * (targetSpeed - o.speedMps) + 0.12 * targetSpeed, 0.65)

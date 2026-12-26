@@ -108,6 +108,7 @@ export function createWildlifeGuard(input: WildlifeDisturbancePolicy) {
       const s = r && sightings.get(r.sightingId)
       if (!s || !identifier.test(r.reviewerId) || !Number.isSafeInteger(r.reviewedAtMs) || r.reviewedAtMs < s.capturedAtMs || !['confirmed', 'rejected'].includes(r.decision) || typeof r.note !== 'string' || !r.note.trim() || r.note.length > 2000) throw new TypeError('Invalid wildlife review')
       if (reviews.has(r.sightingId)) throw new TypeError('Wildlife sighting already reviewed')
+      if (reviews.size >= 4096) throw new RangeError('Too many wildlife reviews')
       // A reviewer cannot review a sighting they reported.
       if (r.reviewerId === s.reporterId) throw new TypeError('Wildlife reviewer must differ from the reporter')
       reviews.set(r.sightingId, structuredClone(r))
@@ -117,6 +118,7 @@ export function createWildlifeGuard(input: WildlifeDisturbancePolicy) {
     clear(sightingId: string, operatorId: string, atMs: number, reason: string) {
       const existing = sightings.get(sightingId)
       if (!existing || !identifier.test(operatorId) || !Number.isSafeInteger(atMs) || atMs < existing.capturedAtMs || typeof reason !== 'string' || !reason.trim() || reason.length > 2000) throw new TypeError('Invalid wildlife clearance')
+      if (cleared.length >= 4096) throw new RangeError('Too many cleared wildlife sightings')
       sightings.delete(sightingId)
       cleared.push({ sightingId, operatorId, atMs, reason })
     },

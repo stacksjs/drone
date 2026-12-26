@@ -1,4 +1,5 @@
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
+import { wrapAngleRad } from '../../internal/math'
 import { createVehicleMeasurementQualifier, vehicleReference } from '../measurements'
 import { numericPacket } from './packets'
 import { createVtolHoverController } from './hover-controller'
@@ -51,7 +52,7 @@ export function createVtolVehicleHoverController(): VehicleController {
         const response = output(c, measurement!.values.onSurface === true ? [0, 0, 0, 0, 0, 0, 0, 0] : [...result.motorsN, 0, 0, 0, 0], 'hover-mode-observing', false)
         const sourceCapturedAtMs = Math.min(measurement!.capturedAtMs, c.controlRate!.capturedAtMs, c.estimate.attitude!.capturedAtMs!, c.estimate.localPosition!.capturedAtMs!)
         if (!request || sourceCapturedAtMs < request.issuedAtMs || confirmedEvent === request.eventId) return response
-        const stable = Math.hypot(...c.estimate.localPosition!.velocityMps) <= 0.2 && Math.hypot(...c.controlRate!.angularRateRadS) <= 0.1 && Math.abs(c.estimate.attitude!.eulerRad[0]) <= 0.1 && Math.abs(c.estimate.attitude!.eulerRad[1]) <= 0.1 && Math.abs(Math.atan2(Math.sin(c.estimate.attitude!.eulerRad[2] - headingRad), Math.cos(c.estimate.attitude!.eulerRad[2] - headingRad))) <= 0.1 && Math.hypot(...target.map((n, i) => n - c.estimate.localPosition!.positionM[i]!)) <= 0.3 && (measurement!.values.onSurface === false || measurement!.values.stopped === true)
+        const stable = Math.hypot(...c.estimate.localPosition!.velocityMps) <= 0.2 && Math.hypot(...c.controlRate!.angularRateRadS) <= 0.1 && Math.abs(c.estimate.attitude!.eulerRad[0]) <= 0.1 && Math.abs(c.estimate.attitude!.eulerRad[1]) <= 0.1 && Math.abs(wrapAngleRad(c.estimate.attitude!.eulerRad[2] - headingRad)) <= 0.1 && Math.hypot(...target.map((n, i) => n - c.estimate.localPosition!.positionM[i]!)) <= 0.3 && (measurement!.values.onSurface === false || measurement!.values.stopped === true)
         if (!stable) { hoverStableSince = null; observedStableSince = null }
         else { hoverStableSince ??= sourceCapturedAtMs; observedStableSince ??= c.nowMs }
         const confirmed = request.mode === 'hover' && stable && sourceCapturedAtMs - hoverStableSince! >= 200 && c.nowMs - observedStableSince! >= 200

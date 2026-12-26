@@ -86,6 +86,16 @@ export function createGnssQualityQualifier(policy: GnssQualityPolicy = gnssQuali
     || !Number.isFinite(maxEpochGapMs) || maxEpochGapMs < 0) {
     throw new RangeError('Invalid GNSS quality policy')
   }
+  const cfg: GnssQualityPolicy = {
+    ...policy,
+    floorsM: {
+      single: policy.floorsM.single,
+      dgnss: policy.floorsM.dgnss,
+      'rtk-float': policy.floorsM['rtk-float'],
+      'rtk-fixed': policy.floorsM['rtk-fixed'],
+    },
+    maximumEpochGapMs: maxEpochGapMs,
+  }
   let fixedSinceMs: number | null = null, lastAtMs = -Infinity
   return {
     qualify(report: GnssQualityReport): GnssQuality {
@@ -101,25 +111,25 @@ export function createGnssQualityQualifier(policy: GnssQualityPolicy = gnssQuali
       const reasons: string[] = []
       let kind = report.fixKind
       if (kind === 'none') { fixedSinceMs = null; return refuse('gnss-no-fix') }
-      if (report.satellites < policy.minimumSatellites) { fixedSinceMs = null; return refuse('gnss-too-few-satellites') }
-      if (report.pdop > policy.maximumPdop) { fixedSinceMs = null; return refuse('gnss-pdop') }
+      if (report.satellites < cfg.minimumSatellites) { fixedSinceMs = null; return refuse('gnss-too-few-satellites') }
+      if (report.pdop > cfg.maximumPdop) { fixedSinceMs = null; return refuse('gnss-pdop') }
       const rtk = kind === 'rtk-float' || kind === 'rtk-fixed'
-      if (rtk && report.satellites < policy.minimumRtkSatellites) { kind = 'dgnss'; reasons.push('rtk-too-few-satellites') }
-      if (rtk && kind !== 'dgnss' && (report.correctionAgeS === null || report.correctionAgeS > policy.maximumRtkCorrectionAgeS)) { kind = 'single'; reasons.push('rtk-corrections-stale') }
-      if (kind === 'dgnss' && (report.correctionAgeS === null || report.correctionAgeS > policy.maximumDgnssCorrectionAgeS)) { kind = 'single'; reasons.push('dgnss-corrections-stale') }
-      if (kind === 'rtk-fixed' && (report.baselineM === null || report.baselineM > policy.maximumRtkBaselineM)) { kind = 'rtk-float'; reasons.push('rtk-baseline') }
+      if (rtk && report.satellites < cfg.minimumRtkSatellites) { kind = 'dgnss'; reasons.push('rtk-too-few-satellites') }
+      if (rtk && (report.correctionAgeS === null || report.correctionAgeS > cfg.maximumRtkCorrectionAgeS)) { kind = 'single'; reasons.push('rtk-corrections-stale') }
+      if (kind === 'dgnss' && (report.correctionAgeS === null || report.correctionAgeS > cfg.maximumDgnssCorrectionAgeS)) { kind = 'single'; reasons.push('dgnss-corrections-stale') }
+      if (kind === 'rtk-fixed' && (report.baselineM === null || report.baselineM > cfg.maximumRtkBaselineM)) { kind = 'rtk-float'; reasons.push('rtk-baseline') }
       if (kind === 'rtk-fixed') {
         fixedSinceMs ??= report.atMs
-        if (report.atMs - fixedSinceMs < policy.fixedHoldMs && policy.reacquisition !== 'fixed') {
-          if (policy.reacquisition === 'withhold') return { admitted: false, effectiveKind: 'rtk-fixed', reasons: [...reasons, 'rtk-fixed-not-held'], positionSigmaM: null, velocitySigmaMps: null }
+        if (report.atMs - fixedSinceMs < cfg.fixedHoldMs && cfg.reacquisition !== 'fixed') {
+          if (cfg.reacquisition === 'withhold') return { admitted: false, effectiveKind: 'rtk-fixed', reasons: [...reasons, 'rtk-fixed-not-held'], positionSigmaM: null, velocitySigmaMps: null }
           kind = 'rtk-float'; reasons.push('rtk-fixed-not-held')
         }
       }
       else fixedSinceMs = null
-      const floor = kind === 'rtk-fixed' ? policy.floorsM['rtk-fixed'] + policy.rtkFixedPartsPerMillion * 1e-6 * report.baselineM! : policy.floorsM[kind as Exclude<GnssFixKind, 'none'>]
-      const horizontal = Math.max(report.horizontalAccuracyM, floor), vertical = Math.max(report.verticalAccuracyM, floor * policy.verticalFactor)
-      const speed = Math.max(report.speedAccuracyMps, policy.minimumSpeedSigmaMps)
-      return { admitted: true, effectiveKind: kind, reasons, positionSigmaM: [horizontal, horizontal, vertical], velocitySigmaMps: [speed, speed, speed * policy.verticalFactor] }
+      const floor = kind === 'rtk-fixed' ? cfg.floorsM['rtk-fixed'] + cfg.rtkFixedPartsPerMillion * 1e-6 * report.baselineM! : cfg.floorsM[kind as Exclude<GnssFixKind, 'none'>]
+      const horizontal = Math.max(report.horizontalAccuracyM, floor), vertical = Math.max(report.verticalAccuracyM, floor * cfg.verticalFactor)
+      const speed = Math.max(report.speedAccuracyMps, cfg.minimumSpeedSigmaMps)
+      return { admitted: true, effectiveKind: kind, reasons, positionSigmaM: [horizontal, horizontal, vertical], velocitySigmaMps: [speed, speed, speed * cfg.verticalFactor] }
     },
   }
 }

@@ -50,7 +50,8 @@ export function createSpacecraftController(): VehicleController {
     return { kind: 'simulated-vehicle-control', vehicle: 'spacecraft', atMs: c.nowMs, actuators, inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true }
   }
   return { step(c) {
-    if (!clock.step(c.nowMs, c.enabled).ok) latched ||= 'spacecraft-control-clock-gap'
+    const tick = clock.step(c.nowMs, c.enabled)
+    if (!tick.ok) latched ||= 'spacecraft-control-clock-gap'
     if (!c.enabled) {
       carried.fill(0)
       braking = false
@@ -84,13 +85,15 @@ export function createSpacecraftController(): VehicleController {
       const pairs = allocateSpacecraft(forceN * Math.cos(yaw) + forceE * Math.sin(yaw), -forceN * Math.sin(yaw) + forceE * Math.cos(yaw), yawNm)
       const valves = neutral()
       valves[8] = 1
-      pairs.forEach((duty, i) => {
-        for (const [thruster, share] of [[i, Math.max(0, duty)], [i + 4, Math.max(0, -duty)]] as const) {
-          // Demand in the other direction cancels what this side still owed.
-          carried[thruster] = share > 0 ? carried[thruster]! + share : 0
-          if (carried[thruster]! >= 1) { carried[thruster] = carried[thruster]! - 1; valves[thruster] = 1 }
-        }
-      })
+      if (tick.dtS > 0) {
+        pairs.forEach((duty, i) => {
+          for (const [thruster, share] of [[i, Math.max(0, duty)], [i + 4, Math.max(0, -duty)]] as const) {
+            // Demand in the other direction cancels what this side still owed.
+            carried[thruster] = share > 0 ? carried[thruster]! + share : 0
+            if (carried[thruster]! >= 1) { carried[thruster] = carried[thruster]! - 1; valves[thruster] = 1 }
+          }
+        })
+      }
       return result(c, valves, braking ? 'spacecraft-reserve-braking' : c.mission.state === 'paused' ? 'spacecraft-paused-hold' : 'spacecraft-thruster-track', false)
     }
     catch (error) { latched = error instanceof Error ? error.message : 'spacecraft-control-fault'; return result(c, neutral(), latched, true) }

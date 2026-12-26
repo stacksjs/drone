@@ -83,17 +83,16 @@ export function calibrateMagnetometer(samples: SensorVector[], options: { fieldG
   const eigen = symmetricEigen3(m)
   if (!(eigen.values[0] > 0)) return refuse('not-an-ellipsoid', coverage)
   if (eigen.values[2] / eigen.values[0] > magnetometerCalibrationModel.maximumConditionRatio ** 2) return refuse('ill-conditioned', coverage)
-  // Centre: x0 = -M^-1 n; then (x - x0)^T M (x - x0) = 1 + x0^T M x0 = k.
-  const inverse = (() => {
-    const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = m as [number, number, number, number, number, number, number, number, number]
-    const det = m0 * (m4 * m8 - m5 * m7) - m1 * (m3 * m8 - m5 * m6) + m2 * (m3 * m7 - m4 * m6)
-    return [m4 * m8 - m5 * m7, m2 * m7 - m1 * m8, m1 * m5 - m2 * m4, m5 * m6 - m3 * m8, m0 * m8 - m2 * m6, m2 * m3 - m0 * m5, m3 * m7 - m4 * m6, m1 * m6 - m0 * m7, m0 * m4 - m1 * m3].map(x => x / det)
-  })()
+  // Centre: x0 = -M^-1 n via symmetric eigendecomposition to avoid cubic determinant underflow.
+  const v = eigen.vectors
+  const inverse = Array.from({ length: 9 }, () => 0)
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    for (let e = 0; e < 3; e++) inverse[i * 3 + j]! += v[i * 3 + e]! * v[j * 3 + e]! / eigen.values[e]!
+  }
   const centre = apply(inverse, [-p, -q, -r])
   const k = 1 + centre.reduce((sum, x, i) => sum + x * apply(m, centre)[i]!, 0)
   if (!(k > 0)) return refuse('not-an-ellipsoid', coverage)
   // A = field * sqrt(M / k) in centred units, then divided by the conditioning scale.
-  const v = eigen.vectors
   const softIron = Array.from({ length: 9 }, () => 0)
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
     for (let e = 0; e < 3; e++) softIron[i * 3 + j]! += v[i * 3 + e]! * Math.sqrt(eigen.values[e]! / k) * v[j * 3 + e]!

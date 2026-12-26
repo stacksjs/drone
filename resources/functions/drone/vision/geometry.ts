@@ -2,7 +2,7 @@ import { createCalibratedCamera } from '../camera/calibrated'
 import type { Quaternion } from '../estimation/frames'
 import { rotateBodyToNed } from '../estimation/frames'
 import type { SensorVector } from '../sensors/types'
-import { validateConfirmedTrackingSnapshot } from './tracking-validation'
+import { validateConfirmedTrackingSnapshot, validVisionIdentifier } from './tracking-validation'
 import type { VisionCalibration, VisionCalibrationReport, VisionLocalizationInput, VisionMetricObservation, VisionValidationSample } from './types'
 
 function fail(message: string): never { throw new RangeError(`Unqualified vision measurement: ${message}`) }
@@ -13,7 +13,7 @@ function number(value: unknown, min: number, max: number, name: string): asserts
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) fail(name)
 }
 function identifier(value: unknown, name: string): asserts value is string {
-  if (typeof value !== 'string' || value.length < 1 || value.length > 512 || /[\u0000-\u001F\u007F]/.test(value)) fail(name)
+  if (!validVisionIdentifier(value)) fail(name)
 }
 function tuple(value: unknown, length: number, limit: number, name: string): void {
   if (!Array.isArray(value) || value.length !== length) fail(name)
