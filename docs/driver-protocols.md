@@ -710,6 +710,16 @@ development version after 4.7.
 - `CIRCLE_RATE` also limits how fast the vehicle turns, in degrees per second. The plan's ground speed and the
   allowed acceleration can make it slower.
 
+CI flies the same two circles in each direction (`--turns=clockwise`, `--turns=counterclockwise`) at a planned 2 m/s.
+Each flight first has to refuse a plan with one circle the other way. The angle counts from within 1 m of the circle:
+
+| Circle | `CIRCLE_RATE` 20 | `CIRCLE_RATE` -20 | Farthest from the circle | Fastest |
+| --- | --- | --- | --- | --- |
+| Two turns, 10 m radius | 706° clockwise | 705° counterclockwise | 0.77 m | 2.0 m/s, the plan's speed |
+| One turn, 5 m radius | 340° clockwise | 339° counterclockwise | 0.93 m | 1.8 m/s, about 20° per second |
+
+Both flights landed within 4 cm of home. There was no wind.
+
 ## Fences and rally points
 
 `uploadFence`/`downloadFence` and `uploadRally`/`downloadRally` use the same bounded exchange with mission
@@ -854,7 +864,7 @@ nothing, and an upload does not run it or depend on it.
 - **`unchecked`** names what it cannot judge: a return, a height above terrain, or one above sea level without
   `homeAltitudeM`. `clear` is `false` when there is one.
 
-In the simulated flights it has to name the place at 18 m, and nothing once the limit is 25 m.
+Before the simulated flights on both firmwares it named the place at 18 m, and nothing once the limit was 25 m.
 [The route check](#check-a-route-against-a-fence) does not look at height, so a plan needs both.
 
 ### Check a route against a fence
