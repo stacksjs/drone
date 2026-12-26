@@ -117,12 +117,11 @@ int main() {
         drone::Wire wire; TestUART uart;
         auto c = command(drone::Kind::hello, 1, 0); c.boot = 0;
         uint8_t bytes[drone::frame_size]; drone::encode(c, bytes);
-        // Header noise and fragmented input must resynchronize without exceeding 32 reads.
+        // Header noise and fragmented input must resynchronize without exceeding 64 reads per tick.
         uart.input[0] = 0xff; uart.input[1] = 'D';
         std::memcpy(uart.input + 2, bytes, drone::frame_size); uart.size = 2 + drone::frame_size;
-        wire.poll(r, 1000, uart); CHECK(uart.read_at == 32 && r.status(1000).session == 0);
-        wire.poll(r, 1000, uart); CHECK(uart.read_at == 64);
-        wire.poll(r, 1000, uart); CHECK(r.status(1000).session == 456);
+        wire.poll(r, 1000, uart); CHECK(uart.read_at == 64 && r.status(1000).session == 0);
+        wire.poll(r, 1000, uart); CHECK(uart.read_at == 66 && r.status(1000).session == 456);
         wire.report(r, 1000, false);
         uart.ready = false; wire.poll(r, 1000, uart); CHECK(uart.writes == 0);
         wire.report(r, 1000, true); // Pending TX must not be overwritten.
@@ -149,8 +148,9 @@ int main() {
         u2.input[0] = 'D'; u2.input[1] = 'R';
         std::memset(u2.input + 2, 0, 58); // Corrupt prefix bytes
         std::memcpy(u2.input + 60, valid, 4); // Start of valid frame inside corrupt 64-byte window
-        u2.size = 64; u2.read_at = 0;
+        u2.size = 32; u2.read_at = 0;
         w2.poll(r2, 1000, u2); // Receives bytes 0..31 at t=1000
+        u2.size = 64;
         w2.poll(r2, 20500, u2); // Receives bytes 32..63 at t=20500 -> decode fails -> resyncs 'DR' + 2 bytes with rx_start_us=20500
         CHECK(w2.received == 4 && w2.rx_start_us == 20500);
         // Remaining 60 bytes arrive at t=25000 (24 ms after original t=1000, but only 4.5 ms after resync).
@@ -223,8 +223,15 @@ int main() {
         auto c = command(drone::Kind::hello, 1, 0); c.boot = 0;
         uint8_t request[drone::frame_size]; drone::encode(c, request);
         std::memcpy(uart.input, request, drone::frame_size); uart.size = drone::frame_size;
-        uart.ready = false; wire.poll(r, 1000, uart); wire.poll(r, 1000, uart);
+        uart.ready = false; wire.poll(r, 1000, uart);
         CHECK(wire.response && uart.writes == 0);
+        // Verify explicit runtime fault latching revokes the active session and reports the flag.
+        drone::Runtime f(123);
+        CHECK(f.tick(1000, 1000));
+        f.receive(c, 1000);
+        CHECK(f.active() && !f.faulted());
+        f.fault(drone::deadline_fault);
+        CHECK(!f.active() && f.faulted() && (f.status(1000).flags & drone::deadline_fault) != 0);
         wire.report(r, 1000, true); CHECK(wire.tx_size == 128);
         uart.ready = true;
         for (unsigned i = 0; i < 4; ++i) { wire.poll(r, 1000, uart); CHECK(uart.writes == (i + 1) * 32); }

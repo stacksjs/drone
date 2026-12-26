@@ -130,6 +130,7 @@ int main() {
     watchdog_enable(100, false);
     uint64_t next = origin + drone::period_us;
     uint32_t iterations = 0;
+    bool fault_reported = false;
     while (true) {
         busy_wait_until(from_us_since_boot(next));
         const auto start = time_us_64();
@@ -140,7 +141,7 @@ int main() {
         // The recorded maximum execution time and trace pulse now include this work.
         if (!deltas.poll(start)) {
             healthy = false;
-            runtime.invalidate();
+            runtime.fault(drone::deadline_fault);
         }
 #endif
         if (io.take_fault()) wire.on_rx_fault(runtime);
@@ -151,7 +152,10 @@ int main() {
 #endif
         const auto pre_report = time_us_64();
         bool completed = runtime.finish_tick(start, pre_report);
-        if (!completed) wire.response = true;
+        if ((!completed || runtime.faulted()) && !fault_reported) {
+            wire.response = true;
+            fault_reported = true;
+        }
         wire.report(runtime, pre_report, ++iterations % 100 == 0);
 #if DRONE_SENSOR_BENCH
         sensors.report(wire);
@@ -159,7 +163,10 @@ int main() {
         wire.flush_tx(io);
         // Include CRC32 framing and UART TX inside the hard 500 us deadline check and max_execution_us.
         completed = runtime.finish_tick(start, time_us_64()) && completed;
-        if (!completed) wire.response = true;
+        if ((!completed || runtime.faulted()) && !fault_reported) {
+            wire.response = true;
+            fault_reported = true;
+        }
         gpio_put(trace_pin, false);
         if (healthy && completed) watchdog_update();
 #if DRONE_WATCHDOG_TEST

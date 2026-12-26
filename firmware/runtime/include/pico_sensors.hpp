@@ -96,6 +96,9 @@ struct PicoSensors {
     SensorFrame pending[3]{};
     bool available[3]{};
     bool imu_bus_fault = false;
+    bool imu_fault_deferred = false;
+    bool gnss_deferred_fault = false;
+    bool gnss_deferred_overrun = false;
     uint8_t imu_missed = 0;
     uint32_t sequences[3]{}, cycles = 0, imu_samples = 0;
     unsigned next = 0;
@@ -124,13 +127,17 @@ struct PicoSensors {
         ++cycles;
         SensorFrame frame;
         frame.captured_us = now;
+        bool imu_published_this_tick = false;
         const int result = imu.sample(spi, frame);
         if (result < 0) {
             imu_bus_fault = true;
             imu_missed = 0;
         } else if (result > 0) {
             imu_missed = 0;
-            if (++imu_samples % 20 == 0) publish(0, frame, now);
+            if (++imu_samples % 20 == 0) {
+                publish(0, frame, now);
+                imu_published_this_tick = true;
+            }
         } else if (imu.initialized) {
             // At 1 kHz ODR, >5 consecutive ticks without DATA_RDY indicates a stalled/disconnected low-MISO IMU.
             if (imu_missed < 255) ++imu_missed;
@@ -138,6 +145,10 @@ struct PicoSensors {
         }
         if (imu_bus_fault && cycles % 20 == 0) {
             imu_bus_fault = false;
+            imu_fault_deferred = true;
+        }
+        if (imu_fault_deferred && !imu_published_this_tick) {
+            imu_fault_deferred = false;
             SensorFrame fault{};
             fault.length = 16;
             publish(0, fault, now, true);
@@ -170,9 +181,15 @@ struct PicoSensors {
                 gnss_uart_overrun = false;
             }
         }
-        if (gnss_uart_error && !gnss_published_this_tick) {
+        if (gnss_uart_error && gnss_published_this_tick) {
+            if (gnss_uart_overrun) pending[2].flags |= sensor_overrun;
+            gnss_deferred_fault = true;
+            gnss_deferred_overrun = gnss_deferred_overrun || gnss_uart_overrun;
+        } else if ((gnss_uart_error || gnss_deferred_fault) && !gnss_published_this_tick) {
             frame = SensorFrame{}; frame.length = 80;
-            publish(2, frame, now, true, gnss_uart_overrun);
+            publish(2, frame, now, true, gnss_uart_overrun || gnss_deferred_overrun);
+            gnss_deferred_fault = false;
+            gnss_deferred_overrun = false;
         }
     }
     void report(Wire& wire) {
