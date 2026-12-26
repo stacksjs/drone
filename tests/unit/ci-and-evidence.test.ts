@@ -113,6 +113,54 @@ describe('CI workflow integrity, evidence snapshots and CLI output verifier', ()
     expect(driver.firmwareSitlValidated).toBe(false)
     expect(driver.hardwareValidated).toBe(false)
     expect(driver.results.length).toBe(8)
+
+    const runtime = JSON.parse(readFileSync(join(root, 'docs/runtime-evidence.json'), 'utf8')) as {
+      nativeHost: { physicalMeasurements: boolean }
+      pico2CrossBuild: { boardFlashed: boolean, gpioTimingMeasured: boolean, watchdogResetMeasured: boolean }
+      scope: string
+    }
+    expect(runtime.nativeHost.physicalMeasurements).toBe(false)
+    expect(runtime.pico2CrossBuild.boardFlashed).toBe(false)
+    expect(runtime.pico2CrossBuild.gpioTimingMeasured).toBe(false)
+    expect(runtime.pico2CrossBuild.watchdogResetMeasured).toBe(false)
+    expect(runtime.scope).toContain('Historical')
+
+    const sensor = JSON.parse(readFileSync(join(root, 'docs/sensor-evidence.json'), 'utf8')) as {
+      pico2CrossBuild: { boardFlashed: boolean, sensorCaptureMeasured: boolean, gpioTimingMeasured: boolean }
+      dataset: { actualDeviceCapture: boolean, actualCalibration: boolean, measurementEpochAligned: boolean }
+    }
+    expect(sensor.pico2CrossBuild.boardFlashed).toBe(false)
+    expect(sensor.pico2CrossBuild.sensorCaptureMeasured).toBe(false)
+    expect(sensor.pico2CrossBuild.gpioTimingMeasured).toBe(false)
+    expect(sensor.dataset.actualDeviceCapture).toBe(false)
+    expect(sensor.dataset.actualCalibration).toBe(false)
+
+    const controls = JSON.parse(readFileSync(join(root, 'docs/controls-evidence.json'), 'utf8')) as {
+      hardwareValidated: boolean
+      physicalFlightEnabled: boolean
+      boardOutputsInhibited: boolean
+      scenarios: unknown[]
+    }
+    expect(controls.hardwareValidated).toBe(false)
+    expect(controls.physicalFlightEnabled).toBe(false)
+    expect(controls.boardOutputsInhibited).toBe(true)
+    expect(controls.scenarios.length).toBeGreaterThanOrEqual(5)
+
+    const estimator = JSON.parse(readFileSync(join(root, 'docs/estimator-evidence.json'), 'utf8')) as {
+      absoluteHeadingObserved: boolean
+      hardwareValidated: boolean
+    }
+    expect(estimator.absoluteHeadingObserved).toBe(false)
+    expect(estimator.hardwareValidated).toBe(false)
+
+    const navigation = JSON.parse(readFileSync(join(root, 'docs/navigation-evidence.json'), 'utf8')) as {
+      physicalLatencyMeasured: boolean
+      physicalFlightEnabled: boolean
+      scenarios: Array<{ modeledOutputsNeutral: boolean }>
+    }
+    expect(navigation.physicalLatencyMeasured).toBe(false)
+    expect(navigation.physicalFlightEnabled).toBe(false)
+    expect(navigation.scenarios.every(item => item.modeledOutputsNeutral)).toBe(true)
   })
 
   test('verifyCliJsonOutput enforces valid JSON objects and physicalFlightEnabled === false', () => {

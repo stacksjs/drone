@@ -124,7 +124,7 @@ and frame 1. It never encodes arm, takeoff or mode-change commands.
 `physicalFlightEnabled: false`. It is deliberately public metadata and has no actuator side effects.
 
 `GET /api/x500/readiness` returns a sanitized read-only host readiness snapshot for the `/setup`
-workspace, backed by `runX500Doctor()` and `publicX500Readiness()`. Its JSON response schema is:
+workspace, backed by `x500ReadinessAsyncResponse()`, `runX500DoctorAsync()` and `publicX500Readiness()`. Its JSON response schema is:
 
 - `kind`: `'x500-readiness-v1'`
 - `overall`: `'ready' | 'review' | 'action-required'`
