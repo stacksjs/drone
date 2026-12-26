@@ -172,7 +172,8 @@ export async function runParityEvidence(audit: ParityAudit, root = process.cwd()
     const escaped = e.testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     let passed = false, detail: string
     try {
-      const result = await runParityProcess([process.execPath, 'test', `./${e.testFile}`, '--test-name-pattern', `(?:^|> )${escaped}$`], { cwd: root, env: options.env, timeoutMs: options.timeoutMs ?? 60000, stdoutBytes: 1_000_000, stderrBytes: 1_000_000, label: 'Parity evidence' })
+      // Bun joins the names of groups and their tests with a space. A longer name with the same end runs too, and then fails the count.
+      const result = await runParityProcess([process.execPath, 'test', `./${e.testFile}`, '--test-name-pattern', `(?:^| )${escaped}$`], { cwd: root, env: options.env, timeoutMs: options.timeoutMs ?? 60000, stdoutBytes: 1_000_000, stderrBytes: 1_000_000, label: 'Parity evidence' })
       const output = `${result.stdout}\n${result.stderr}`
       passed = result.exitCode === 0 && /\b1 pass\b/.test(output) && /\b0 fail\b/.test(output)
       detail = passed ? 'One selected behavior passed; evidence environment unchanged' : output.slice(-4000)

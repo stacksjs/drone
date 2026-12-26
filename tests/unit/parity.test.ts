@@ -227,6 +227,24 @@ await Bun.write(${JSON.stringify(parentPidFile)}, String(process.pid)); child.un
   }
 }, 10000)
 
+test('evidence inside a group is found, and a name that is only part of another test is not enough', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'drone-parity-groups-')), testFile = 'tests/unit/evidence.test.ts'
+  await Bun.write(join(directory, 'bunfig.toml'), 'preload = []\n[test]\nroot = "tests"\n')
+  await Bun.write(join(directory, testFile), `import { describe, test } from 'bun:test'
+describe('outer group', () => { describe('inner group', () => { test('one grouped behavior', () => {}) }) })
+test('a shared ending', () => {})
+test('not a shared ending', () => {})
+test('unshared', () => {})
+`)
+  try {
+    const a = details(), c = a.cases.find(c => c.evidence.length)!, evidence = c.evidence[0]!
+    c.evidence = ['one grouped behavior', 'a shared ending', 'shared'].map(testName => ({ ...evidence, testFile, testName }))
+    a.cases = [c]
+    expect((await runParityEvidence(a, directory)).map(r => r.passed)).toEqual([true, false, false])
+  }
+  finally { await rm(directory, { recursive: true, force: true }) }
+}, 60000)
+
 test('evidence deadlines and output limits fail the selected case, reap its child and still check the next selector', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'drone-parity-evidence-'))
   const testFile = 'tests/unit/evidence.test.ts', pidFile = join(directory, 'child.pid')
