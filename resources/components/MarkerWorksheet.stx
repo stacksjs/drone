@@ -254,7 +254,7 @@ function finish(unknown: boolean) {
     <div><p class="text-emerald-200 text-sm">Field 6 · Independent review</p><h1 id="marker-title" class="mt-1 font-semibold text-3xl">Survey marks</h1></div>
     <p id="count" class="text-sm" role="status">{{ frames().length }} {{ frames().length === 1 ? 'photo' : 'photos' }} recorded · {{ frames().filter(f => f.marks === null).length }} unsure</p>
   </div>
-  <p :if="message()" role="alert" class="py-3 text-amber-200">{{ message() }}</p>
+  <p :if="message()" id="marker-error" role="alert" class="py-3 text-amber-200">{{ message() }}</p>
   <div :if="!photo()" class="grid gap-6 mt-6 max-w-2xl">
     <p>Work from the corrected photo and your independent field notes. Keep the scan and planned IDs closed. Record every photo, including empty or uncertain ones.</p>
     <div :if="remaining()" class="grid gap-3">
@@ -280,7 +280,7 @@ function finish(unknown: boolean) {
       <button type="button" :aria-pressed="enlarged()" @click="enlarged.set(!enlarged())" class="py-2.5 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ enlarged() ? 'Fit photo' : 'Enlarge and pan' }}</button>
       <div ref="fullViewport" tabindex="0" role="region" aria-label="Scrollable corrected survey photograph viewport" class="overflow-auto max-h-[60vh]">
       <div :class="enlarged() ? 'relative min-w-[2028px]' : 'relative w-full'">
-        <img id="full" ref="fullImage" @load="loaded($event)" @error="loadFailed()" :src="photo()?.url" @click="zoom($event)" @keydown="imageCenterKey($event, 'full', zoom)" tabindex="0" role="button" aria-label="Corrected survey photograph, click or use arrow keys and Enter to open detail view" alt="Corrected survey photograph" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
+        <img id="full" ref="fullImage" @load="loaded($event)" @error="loadFailed()" :src="photo()?.url" @click="zoom($event)" @keydown="imageCenterKey($event, 'full', zoom)" tabindex="0" role="button" aria-label="Corrected survey photograph, click or use arrow keys and Enter to open detail view" alt="" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
         <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 4056 3040">
           <circle :for="p in marks()" :key="p.code" :cx="p.x" :cy="p.y" r="32" fill="none" stroke="#14b8a6" stroke-width="3" vector-effect="non-scaling-stroke" />
           <circle :if="fullCursorActive()" :cx="fullCursorX() * 4056" :cy="fullCursorY() * 3040" r="40" fill="none" stroke="#fcd34d" stroke-width="2" vector-effect="non-scaling-stroke" />
@@ -293,7 +293,7 @@ function finish(unknown: boolean) {
       <form :if="crop()" @submit.prevent="add($event)" autocomplete="off" class="grid gap-3">
         <label for="code">Tap the centre, then enter its ID</label>
         <div class="relative max-w-sm">
-          <img id="detail" ref="detailImage" :src="crop()?.url" @click="locate($event)" @keydown="imageCenterKey($event, 'detail', locate)" tabindex="0" role="button" aria-label="Magnified 96 pixel square, click or use arrow keys and Enter to place centre" alt="Magnified 96 pixel square" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
+          <img id="detail" ref="detailImage" :src="crop()?.url" @click="locate($event)" @keydown="imageCenterKey($event, 'detail', locate)" tabindex="0" role="button" aria-label="Magnified 96 pixel square, click or use arrow keys and Enter to place centre" alt="" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 96 96">
             <circle :if="dot()" :cx="dot()?.x" :cy="dot()?.y" r="2" fill="none" stroke="#f43f5e" stroke-width=".5" />
             <circle :if="detailCursorActive()" :cx="detailCursorX() * 96" :cy="detailCursorY() * 96" r="3" fill="none" stroke="#fcd34d" stroke-width="0.6" />
@@ -309,7 +309,7 @@ function finish(unknown: boolean) {
           <button type="button" @click="shift(0, 0.5)" class="py-3 bg-neutral-800 rounded">Down</button>
         </div>
         <div class="flex gap-2">
-          <input id="code" name="code" inputmode="numeric" required placeholder="0 to 607" class="p-3 min-w-0 w-full bg-neutral-900 border border-neutral-600 rounded">
+          <input id="code" name="code" inputmode="numeric" required :aria-invalid="!!message()" :aria-describedby="message() ? 'marker-error' : undefined" placeholder="0 to 607" class="p-3 min-w-0 w-full bg-neutral-900 border border-neutral-600 rounded">
           <button id="add" :disabled="!centre()" type="submit" class="px-5 text-neutral-950 bg-emerald-200 rounded disabled:opacity-50">Add</button>
         </div>
         <button type="button" @click="resetDetail(true)" class="py-3 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel detail</button>

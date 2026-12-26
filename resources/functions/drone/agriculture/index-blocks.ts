@@ -126,7 +126,7 @@ ${text(612, 638, 15, 'Northing ' + p.southM.toFixed(3) + ' to ' + p.northM.toFix
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 810" font-family="system-ui,sans-serif" fill="#132e2a">
 <title>${escapeXml(change ? 'NDVI change, ' + grid.visit + ' minus ' + change.baselineVisit : 'NDVI scouting blocks')}, north up</title>
 <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#edf3fa"/><path d="M0 6L6 0" stroke="#435777" stroke-width="2"/></pattern></defs>
-<style>.site>rect{stroke:#fff;stroke-width:.45}.card{display:none;pointer-events:none}.site:hover .card,.site:focus .card{display:block}.site:hover>rect,.site:focus>rect{stroke:#182335;stroke-width:2}.site:focus{outline:none}.sites:has(.site:hover) .site:not(:hover) .card{display:none}</style>
+<style>.site>rect{stroke:#fff;stroke-width:.45}.card{display:none;pointer-events:none}.site:hover .card,.site:focus .card,.site:focus-visible .card{display:block}.site:hover>rect{stroke:#182335;stroke-width:2}.site:focus-visible>rect{stroke:#facc15;stroke-width:3}.site:focus-visible{outline:2px solid #065f46;outline-offset:1px}.site:focus:not(:focus-visible){outline:none}.sites:has(.site:hover) .site:not(:hover) .card{display:none}</style>
 <rect width="960" height="810" fill="#f3f5ee"/>
 ${text(32, 49, 29, change ? 'NDVI change' : 'Scouting blocks', 700)}${context}
 ${text(602, 49, 16, grid.crs + ' · metres · north up', 600)}

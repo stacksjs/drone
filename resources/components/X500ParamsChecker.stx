@@ -1,0 +1,205 @@
+<script client>
+import type { Px4BrowserReviewResult, X500ControllerModel } from '../functions/drone/x500/px4-profile'
+import { generatePx4FixParams, reviewPx4ParamsText, x500CoreParams, x500Pm02Params, x500ReceiverNotes } from '../functions/drone/x500/px4-profile'
+import { readBoundedUtf8File } from '../functions/drone/shared/browser-files'
+
+const controller = state<X500ControllerModel>('pixhawk-6c')
+const includePm02 = state(true)
+const paramsText = state('')
+const checkedParamsText = state('')
+const paramsReview = state<Px4BrowserReviewResult | null>(null)
+const paramsError = state('')
+const loadingParams = state(false)
+const paramsFile = useRef<HTMLInputElement>('paramsFile')
+
+const activeReceiverNote = derived(() => x500ReceiverNotes[controller()])
+const activeParams = derived(() => includePm02() ? [...x500CoreParams, ...x500Pm02Params] : [...x500CoreParams])
+const fixPatch = derived(() => {
+  const rev = paramsReview()
+  if (!rev || rev.concerns.length === 0) return null
+  return generatePx4FixParams(rev.concerns, { includeBattery: includePm02() })
+})
+
+function runParamsCheck() {
+  const raw = paramsText().trim()
+  if (!raw) {
+    checkedParamsText.set('')
+    paramsReview.set(null)
+    paramsError.set('Paste a QGroundControl .params export or choose a local file first.')
+    return
+  }
+  try {
+    paramsReview.set(reviewPx4ParamsText(raw, { pm02: includePm02() }))
+    checkedParamsText.set(raw)
+    paramsError.set('')
+  }
+  catch (failure) {
+    checkedParamsText.set('')
+    paramsReview.set(null)
+    paramsError.set(failure instanceof Error ? failure.message : 'Unable to parse QGroundControl parameter export')
+  }
+}
+
+effect(() => {
+  const pm02 = includePm02()
+  const checked = checkedParamsText()
+  if (!checked) return
+  try {
+    paramsReview.set(reviewPx4ParamsText(checked, { pm02 }))
+    paramsError.set('')
+  }
+  catch (failure) {
+    paramsReview.set(null)
+    paramsError.set(failure instanceof Error ? failure.message : 'Unable to parse QGroundControl parameter export')
+  }
+})
+
+let paramsReadEpoch = 0
+async function openParamsFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  const epoch = ++paramsReadEpoch
+  loadingParams.set(true)
+  paramsError.set('')
+  try {
+    const text = await readBoundedUtf8File(file, 1024 * 1024, 'Parameter export')
+    if (epoch !== paramsReadEpoch) return
+    paramsText.set(text)
+    runParamsCheck()
+  }
+  catch (failure) {
+    if (epoch === paramsReadEpoch) {
+      paramsText.set('')
+      checkedParamsText.set('')
+      paramsReview.set(null)
+      paramsError.set(failure instanceof Error ? failure.message : 'Unable to read the selected file.')
+    }
+  }
+  finally {
+    if (epoch === paramsReadEpoch) loadingParams.set(false)
+  }
+}
+
+function invalidateParams() {
+  if (checkedParamsText() || paramsReview() || paramsError()) {
+    checkedParamsText.set('')
+    paramsReview.set(null)
+    paramsError.set('')
+  }
+}
+
+function clearParams() {
+  paramsReadEpoch++
+  loadingParams.set(false)
+  paramsText.set('')
+  checkedParamsText.set('')
+  paramsReview.set(null)
+  paramsError.set('')
+}
+
+onDestroy(() => { paramsReadEpoch++ })
+</script>
+
+<template>
+  <section aria-labelledby="px4-ref-title" class="pt-8 border-neutral-700 border-t">
+    <h2 id="px4-ref-title" class="font-semibold text-xl">3. QGroundControl X500 v2 parameter reference</h2>
+    <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Choose your Pixhawk model to see receiver wiring, power module details, and the exact parameters needed for receive-only Pi 5 telemetry.</p>
+
+    <div role="group" aria-label="Pixhawk controller model" class="flex flex-wrap gap-3 items-center mt-5">
+      <button type="button" :aria-pressed="controller() === 'pixhawk-6c'" @click="controller.set('pixhawk-6c')" :class="`min-h-11 px-4 py-2.5 text-sm border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${controller() === 'pixhawk-6c' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Pixhawk 6C (FMUv6C)</button>
+      <button type="button" :aria-pressed="controller() === 'pixhawk-6x'" @click="controller.set('pixhawk-6x')" :class="`min-h-11 px-4 py-2.5 text-sm border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${controller() === 'pixhawk-6x' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Pixhawk 6X (FMUv6X)</button>
+      <label class="flex gap-2 items-center ml-2 min-h-11 text-neutral-300 text-sm cursor-pointer">
+        <input type="checkbox" x-model="includePm02" class="accent-emerald-200">
+        Include PM02 V3 + 4S 5000 mAh battery rows
+      </label>
+    </div>
+
+    <dl class="grid gap-4 md:grid-cols-3 mt-5 p-4 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">
+      <div>
+        <dt class="text-neutral-400 text-xs">USB VID:PID</dt>
+        <dd class="mt-1 font-mono text-emerald-200">{{ activeReceiverNote().usbVidPid }}</dd>
+      </div>
+      <div>
+        <dt class="text-neutral-400 text-xs">Power module</dt>
+        <dd class="mt-1">{{ activeReceiverNote().powerModule }}</dd>
+      </div>
+      <div>
+        <dt class="text-neutral-400 text-xs">RC receiver link</dt>
+        <dd class="mt-1">{{ activeReceiverNote().rcProtocol }}</dd>
+      </div>
+    </dl>
+    <p class="mt-3 text-neutral-400 text-xs">{{ activeReceiverNote().details }}</p>
+
+    <div class="overflow-x-auto mt-5 border border-neutral-700 rounded-lg" tabindex="0" role="region" aria-label="QGroundControl X500 v2 parameter reference table">
+      <table class="w-full text-left text-sm">
+        <caption class="sr-only">QGroundControl X500 v2 parameter values and rationale</caption>
+        <thead>
+          <tr class="text-neutral-400 text-xs bg-neutral-900 border-b border-neutral-700">
+            <th scope="col" class="px-4 py-3">Parameter</th>
+            <th scope="col" class="px-4 py-3">Value</th>
+            <th scope="col" class="px-4 py-3">Why it matters</th>
+          </tr>
+        </thead>
+        <tbody class="divide-neutral-800 divide-y">
+          <tr :for="param in activeParams()" :key="param.name">
+            <td class="px-4 py-3 font-mono text-emerald-200">{{ param.name }}</td>
+            <td class="px-4 py-3 font-mono">{{ param.expected }}</td>
+            <td class="px-4 py-3 text-neutral-300">{{ param.why }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="params-checker-title" :aria-busy="loadingParams()" class="pt-8 border-neutral-700 border-t">
+    <h2 id="params-checker-title" class="font-semibold text-xl">4. Check your saved QGroundControl .params file</h2>
+    <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Analyze your exported vehicle.params locally in this browser tab. Nothing is uploaded, and no settings are ever written to an aircraft.</p>
+
+    <div class="flex flex-wrap gap-4 items-center mt-5">
+      <div>
+        <label for="qgc-params-file" class="block mb-2 text-sm">Open vehicle.params (up to 1 MiB)</label>
+        <input id="qgc-params-file" ref="paramsFile" type="file" accept=".params,.txt" :disabled="loadingParams()" @change="openParamsFile($event)" class="block max-w-full text-neutral-300 text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+      </div>
+    </div>
+
+    <div class="mt-4">
+      <label for="qgc-params-text" class="block mb-2 text-neutral-400 text-xs">Or paste parameter export lines directly</label>
+      <textarea id="qgc-params-text" x-model="paramsText" @input="invalidateParams()" :aria-invalid="!!paramsError()" :aria-describedby="paramsError() ? 'qgc-params-error' : undefined" rows="5" placeholder="# Onboard parameters for Vehicle 1&#10;# Stack: PX4 Pro&#10;# Version: 1.18.0 Stable" class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
+      <div class="flex flex-wrap gap-3 mt-3">
+        <button type="button" @click="runParamsCheck()" :disabled="loadingParams()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ loadingParams() ? 'Reading file...' : 'Check parameters' }}</button>
+        <button :if="paramsText() || paramsReview()" type="button" @click="clearParams()" class="px-4 py-2.5 min-h-11 text-neutral-400 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear</button>
+      </div>
+    </div>
+
+    <p :if="loadingParams()" role="status" class="mt-4 text-emerald-200 text-sm">Reading and checking QGroundControl parameter export...</p>
+    <p :if="paramsError()" id="qgc-params-error" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ paramsError() }}</p>
+
+    <div :if="paramsReview()" class="mt-6 p-5 space-y-4 bg-neutral-900 border border-neutral-700 rounded-lg">
+      <div class="flex flex-wrap gap-4 items-baseline justify-between">
+        <div>
+          <p class="text-neutral-400 text-xs">PX4 parameter check result</p>
+          <p aria-live="polite" :class="`mt-1 font-mono text-lg ${(paramsReview()?.concerns.length ?? 0) === 0 ? 'text-emerald-200' : 'text-amber-200'}`" data-params-status>{{ (paramsReview()?.concerns.length ?? 0) === 0 ? 'MATCHES X500 V2 REFERENCE' : (paramsReview()?.concerns.length + ' ITEM(S) TO FIX IN QGC') }}</p>
+        </div>
+        <p class="font-mono text-neutral-300 text-xs">PX4 {{ paramsReview()?.version }} | Airframe {{ paramsReview()?.airframe }} | Source {{ paramsReview()?.source }}</p>
+      </div>
+
+      <ul :if="(paramsReview()?.guidance.length ?? 0) > 0" class="space-y-3">
+        <li :for="item in paramsReview()?.guidance || []" :key="item.code" class="p-3 bg-neutral-950 border border-amber-400/50 rounded">
+          <p class="font-medium text-amber-200 text-sm">{{ item.title }}</p>
+          <p :if="item.parameter && item.recommendedValue" class="mt-1 font-mono text-emerald-200 text-xs">Set {{ item.parameter }} = {{ item.recommendedValue }}</p>
+          <p class="mt-1 text-neutral-300 text-xs">{{ item.action }}</p>
+        </li>
+      </ul>
+
+      <details :if="fixPatch() && (fixPatch()?.count ?? 0) > 0" class="pt-3 border-neutral-700 border-t">
+        <summary class="py-2.5 min-h-11 text-emerald-200 text-sm cursor-pointer">Show minimal QGroundControl review patch ({{ fixPatch()?.count }} row(s))</summary>
+        <a :href="'data:text/plain;charset=utf-8,' + encodeURIComponent(fixPatch()?.text ?? '')" download="x500-review-patch.params" class="inline-block mt-3 px-4 py-3 min-h-11 font-semibold text-neutral-950 text-xs bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Download .params patch</a>
+        <pre class="overflow-x-auto mt-3 p-3 font-mono text-emerald-200 text-xs bg-neutral-950 border border-neutral-800 rounded"><code>{{ fixPatch()?.text }}</code></pre>
+      </details>
+
+      <p :if="(paramsReview()?.guidance.length ?? 0) === 0" class="text-emerald-200 text-sm">All checked USB, airframe and RC authority fields match the X500 v2 reference. Verify live telemetry and RC failsafe with propellers removed.</p>
+    </div>
+  </section>
+</template>

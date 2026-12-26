@@ -117,7 +117,7 @@ function undoRemoveReading() {
     <p class="mt-3 text-neutral-300">Open soil-walk.json from the blind folder. To resume, select your last saved readings file at the same time. Files stay in this tab.</p>
     <div :if="!walk()" class="mt-5">
       <details class="mb-4 text-neutral-300 text-sm">
-        <summary class="py-2 font-semibold cursor-pointer">Combine readings from several phones</summary>
+        <summary class="py-2.5 min-h-11 font-semibold cursor-pointer">Combine readings from several phones</summary>
         <p>Use one visit and one depth at a time. Keep the originals. Name copies readings-a.json, readings-b.json and so on.</p>
         <p class="mt-2">Select soil-walk.json with 2 to 32 team copies, up to 4 MiB of readings. Use different cells and reading IDs for each team.</p>
       </details>
@@ -164,7 +164,7 @@ function undoRemoveReading() {
       </form>
     </div>
     <p :if="busy()" role="status" class="mt-4 text-emerald-200 text-sm">Checking soil walk files...</p>
-    <p :if="message()" role="alert" data-soil-error class="mt-4 text-red-200">{{ message() }}</p>
+    <p :if="message()" id="soil-error" role="alert" data-soil-error class="mt-4 text-red-200">{{ message() }}</p>
     <div :if="walk()" class="mt-6">
       <div :if="lastRemoved() && !teams().length" role="status" class="flex flex-wrap gap-3 items-center mb-3 p-3 text-sm bg-neutral-900 border border-amber-300/60 rounded">
         <span>Removed cell {{ lastRemoved()?.index }} ({{ lastRemoved()?.readingId }}).</span>

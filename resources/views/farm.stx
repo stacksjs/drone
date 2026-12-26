@@ -21,6 +21,9 @@ const pageDescription = 'Practice with simulated farm surveys or review offline 
       <a href="/mapping" class="py-3 underline" data-no-router>Inspect mapping coverage</a>
       <a href="/agriculture" class="py-3 underline" data-no-router>Compare crop survey results</a>
       <a href="/application" class="py-3 underline" data-no-router>Review simulated water coverage</a>
+      @if(!farmBuild)
+      <a href="/demo" class="py-3 underline" data-no-router>Explore the farm tour</a>
+      @endif
     </div>
   </section>
   <section class="p-6 border border-neutral-700 rounded-xl">
@@ -31,6 +34,9 @@ const pageDescription = 'Practice with simulated farm surveys or review offline 
       <a href="/moisture" class="py-3 underline" data-no-router>Record independent crop moisture</a>
       <a href="/soil" class="py-3 underline" data-no-router>Record soil moisture</a>
       <a href="/herd" class="py-3 underline" data-no-router>Count animals in a photo</a>
+      @if(!farmBuild)
+      <a href="/marking" class="py-3 underline" data-no-router>Mark survey targets</a>
+      @endif
     </div>
   </section>
   <section class="p-6 border border-neutral-700 rounded-xl">

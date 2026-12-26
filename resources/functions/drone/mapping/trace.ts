@@ -9,7 +9,7 @@ function panel(left: number, bytes: Uint8Array, width: number, height: number, c
   const scale = Math.min(440 / width, 340 / height)
   const w = width * scale, h = height * scale
   const x = left + (440 - w) / 2, y = 168 + (340 - h) / 2
-  return `<image x="${x}" y="${y}" width="${w}" height="${h}" image-rendering="pixelated" xlink:href="data:image/png;base64,${Buffer.from(bytes).toString('base64')}"/>
+  return `<image x="${x}" y="${y}" width="${w}" height="${h}" image-rendering="pixelated" href="data:image/png;base64,${Buffer.from(bytes).toString('base64')}"/>
   <g transform="translate(${x + (column + 0.5) * scale} ${y + (row + 0.5) * scale})" fill="none">
     <circle r="10" stroke="#132321" stroke-width="5"/><circle r="10" stroke="#fff763" stroke-width="2"/>
   </g>`
@@ -21,7 +21,8 @@ export async function writePixelTrace(maps: string, digest: string, visit: strin
   const { receipt, point, png, original } = await traceRgbPixel(maps, digest, visit, column, row)
   const { photo } = point
   const status = photo ? 'observed' : 'unknown'
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="620" viewBox="0 0 960 620" font-family="sans-serif" fill="#18342c">
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="620" viewBox="0 0 960 620" font-family="sans-serif" fill="#18342c">
+  <title>Pixel trace for ${escapeXml(point.sample)} (${escapeXml(visit)}), column ${column}, row ${row}</title>
   <rect width="960" height="620" fill="#f7f7ef"/>
   <text x="28" y="36" font-size="16">${escapeXml(receipt.source.toUpperCase())} / ${escapeXml(visit)}</text>
   <text x="28" y="81" font-size="30" font-weight="bold">${escapeXml(point.sample)} · ${point.views} ${point.views === 1 ? 'photo covers' : 'photos cover'} this pixel</text>

@@ -6,9 +6,16 @@ const headTitle = typeof pageTitle !== 'undefined' && pageTitle ? pageTitle : 'D
 const headDescription = typeof pageDescription !== 'undefined' && pageDescription
   ? pageDescription
   : 'Build owned vehicle autonomy with Stacks: runtime, sensors, estimation, controls, missions and Pi AI Camera tracking.'
+const isFarmBuild = process.env.DRONE_FARM_BUILD === '1'
 </script>
 <meta charset="utf-8">
+@if(isFarmBuild)
 <link rel="icon" href="/images/logos/favicon.svg" type="image/svg+xml">
+@else
+<link rel="icon" href="/images/logos/favicon.svg" type="image/svg+xml" media="(prefers-color-scheme: light)">
+<link rel="icon" href="/images/logos/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/images/logos/favicon.svg" type="image/svg+xml">
+@endif
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="{{ headDescription }}">
 <title>{{ headTitle }}</title>

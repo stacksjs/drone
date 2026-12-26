@@ -1,6 +1,7 @@
 <script client>
 import { firstStripStep, lastWaterStep, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
 import { closeFarmDemoPanel, getFarmDemoBus, subscribeFarmDemoBus } from '../functions/drone/agriculture/demo-panel-bus'
+import { prefersReducedMotion } from '../functions/drone/shared/browser-files'
 
 const bus = state(getFarmDemoBus())
 const unsubscribe = subscribeFarmDemoBus(next => bus.set(next))
@@ -29,7 +30,7 @@ const waterTimer = useInterval(() => {
   if (!open() || !runningWater()) return
   waterStep.set(Math.min(waterStep() + 5, lastWaterStep))
   if (waterStep() === lastWaterStep) runningWater.set(false)
-}, 50, { whileVisible: true, immediate: false })
+}, prefersReducedMotion() ? 250 : 50, { whileVisible: true, immediate: false })
 
 let wasOpen = false
 effect(() => {
@@ -63,7 +64,7 @@ onDestroy(() => { waterTimer.pause(); unsubscribe() })
         <button id="water-play" type="button" @click="playWater()" class="px-4 py-3 min-h-11 font-semibold text-emerald-950 bg-lime-300 rounded-lg">{{ runningWater() ? 'Pause' : waterStep() === lastWaterStep ? 'Replay' : 'Play' }}</button>
         <input id="water-seek" aria-label="Time since simulated stop requests" type="range" min="0" :max="lastWaterStep" :value="waterStep()" @input="seekWater($event)" class="min-w-0 w-full">
       </div>
-      <p aria-live="polite" class="mt-3 text-emerald-100 text-sm">2× playback · Step {{ waterStep() }} / {{ lastWaterStep }} · Additional water after each stop request · Scale 0 to 50 mL</p>
+      <p :aria-live="runningWater() ? 'off' : 'polite'" class="mt-3 text-emerald-100 text-sm">2× playback · Step {{ waterStep() }} / {{ lastWaterStep }} · Additional water after each stop request · Scale 0 to 50 mL</p>
       <button id="water-strip" type="button" @click="inspectStrip()" class="inline-flex items-center mt-2 py-2 min-h-11 font-semibold underline">Jump to first modeled water inside the protected strip</button>
       <div data-water-row :for="reading in readings()" :key="reading.name" class="mt-4">
         <div class="flex flex-wrap gap-2 items-center justify-between">

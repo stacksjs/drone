@@ -39,7 +39,8 @@ const activeRegionProfile = derived(() => x500RegionProfiles[region()])
       <button type="button" :aria-pressed="region() === 'us'" @click="region.set('us')" :class="`min-h-11 px-4 py-2.5 text-sm border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${region() === 'us' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">United States (915 MHz / FCC / FAA)</button>
       <button type="button" :aria-pressed="region() === 'eu-de'" @click="region.set('eu-de')" :class="`min-h-11 px-4 py-2.5 text-sm border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${region() === 'eu-de' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Germany / EU (433 MHz / LBT / LBA)</button>
     </div>
-    <div aria-live="polite" class="mt-5 p-5 space-y-4 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">
+    <div class="mt-5 p-5 space-y-4 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">
+      <p class="sr-only" aria-live="polite">Showing {{ region() === 'us' ? 'United States' : 'Germany / EU' }} regional radio and flight rules.</p>
       <dl class="grid gap-4 md:grid-cols-3">
         <div>
           <dt class="text-neutral-400 text-xs">Telemetry radio</dt>

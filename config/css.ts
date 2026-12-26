@@ -29,6 +29,7 @@ export default {
         '[data-theme="light"] { --focus-ring: #065f46; }',
         '.bg-emerald-950 { --focus-ring: #d9f99d; }',
         ':is(a, button, input, select, textarea, summary, [tabindex], [role="button"]):focus-visible { outline-style: solid; outline-width: 2px; outline-offset: 2px; outline-color: var(--focus-ring, #a7f3d0); }',
+        '@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }',
       ].join('\n'),
     },
   ],
