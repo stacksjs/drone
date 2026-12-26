@@ -16,12 +16,24 @@ on:
       - scripts/uploaded-mission-flight.ts
       - scripts/reap-process.ts
       - scripts/lib/**
+      - resources/functions/artifacts/visit-limits.ts
+      - resources/functions/drone/agriculture/**
+      - resources/functions/drone/authority/**
+      - resources/functions/drone/camera/calibrated.ts
+      - resources/functions/drone/controls/model.ts
       - resources/functions/drone/drivers/**
+      - resources/functions/drone/estimation/**
+      - resources/functions/drone/mapping/**
+      - resources/functions/drone/payloads/**
       - resources/functions/drone/shared/**
       - resources/functions/drone/missions/**
       - resources/functions/drone/internal/**
+      - resources/functions/drone/updates/files.ts
+      - resources/functions/drone/volumes/geometry.ts
+      - resources/functions/drone/geometry.ts
       - resources/functions/drone/mavlink.ts
       - resources/functions/drone/tcp.ts
+      - resources/functions/drone/udp.ts
       - resources/functions/drone/types.ts
       - resources/functions/drone/safety.ts
 permissions:

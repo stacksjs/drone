@@ -103,9 +103,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUDDY_BOT_TOKEN: ${{ secrets.BUDDY_BOT_TOKEN }}
+          BUDDY_STRATEGY: ${{ inputs.strategy || 'patch' }}
+          BUDDY_DRY_RUN: ${{ inputs.dry_run || false }}
         run: |
           set -euo pipefail
-          bunx @buddysh/buddy@0.11.23 update --strategy "${{ inputs.strategy || 'patch' }}" ${{ inputs.dry_run && '--dry-run' || '' }}
+          case "$BUDDY_STRATEGY" in
+            patch|minor|major|all) ;;
+            *) echo "Invalid update strategy: $BUDDY_STRATEGY" >&2; exit 1 ;;
+          esac
+          args=(update --strategy "$BUDDY_STRATEGY")
+          if [ "$BUDDY_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          bunx --bun @buddysh/buddy@0.11.23 "${args[@]}"
 
       - name: Update the dependency dashboard
         if: ${{ github.event.schedule == '15 3,15 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "dashboard"]'), inputs.job)) }}
@@ -113,9 +121,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUDDY_BOT_TOKEN: ${{ secrets.BUDDY_BOT_TOKEN }}
+          BUDDY_DRY_RUN: ${{ inputs.dry_run || false }}
         run: |
           set -euo pipefail
-          bunx @buddysh/buddy@0.11.23 dashboard ${{ inputs.dry_run && '--dry-run' || '' }}
+          args=(dashboard)
+          if [ "$BUDDY_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          bunx --bun @buddysh/buddy@0.11.23 "${args[@]}"
 
       - name: Close landed pull requests and clean up branches
         if: ${{ github.event.schedule == '0 4 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "check"]'), inputs.job)) }}
@@ -123,6 +134,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUDDY_BOT_TOKEN: ${{ secrets.BUDDY_BOT_TOKEN }}
+          BUDDY_DRY_RUN: ${{ inputs.dry_run || false }}
         run: |
           set -euo pipefail
-          bunx @buddysh/buddy@0.11.23 update-check ${{ inputs.dry_run && '--dry-run' || '' }}
+          args=(update-check)
+          if [ "$BUDDY_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          bunx --bun @buddysh/buddy@0.11.23 "${args[@]}"

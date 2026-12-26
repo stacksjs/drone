@@ -41,9 +41,9 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: bun scripts/qualify-public-safety-managed-budget.ts
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-      - run: python3 -m py_compile resources/functions/drone/camera/imx500_worker.py
+      - run: python3 -B -m py_compile resources/functions/drone/camera/imx500_worker.py tests/fixtures/camera/inference.py tests/fixtures/camera/still.py tests/fixtures/drivers/generate.py tests/fixtures/drivers/tcp-pressure-peer.py tests/hardware/check_imx500_sdk.py tests/hardware/test_imx500_bridge.py
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-      - run: python3 -m unittest discover -s tests/hardware
+      - run: python3 -B -m unittest discover -s tests/hardware
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
   check:
     runs-on: ubuntu-latest
@@ -875,8 +875,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-drone
+      - id: setup
+        uses: ./.github/actions/setup-drone
       - name: Qualify actual zero-byte and partial ENOSPC writes with fresh runtime recovery
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -897,6 +899,7 @@ jobs:
           retention-days: 7
           path: ${{ runner.temp }}/runtime-host-enospc
       - name: Qualify accepted purge with real process and mount isolation
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: sudo --non-interactive env PUBLIC_SAFETY_PURGE_NAMESPACE_TEST=1 unshare --fork --pid --mount-proc "$(command -v bun)" test ./tests/integration/public-safety-purge.test.ts
   firmware:
     runs-on: ubuntu-latest
@@ -960,13 +963,16 @@ jobs:
           cmake -S firmware/runtime -B storage/runtime-build/pico2-deltas -DDRONE_PICO2=ON -DDRONE_DELTA_BENCH=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build storage/runtime-build/pico2-deltas --parallel 2
           "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-size" storage/runtime-build/pico2-deltas/drone_runtime.elf
+          cmake -S firmware/runtime -B storage/runtime-build/pico2-watchdog -DDRONE_PICO2=ON -DDRONE_WATCHDOG_TEST=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build storage/runtime-build/pico2-watchdog --parallel 2
+          "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-size" storage/runtime-build/pico2-watchdog/drone_runtime.elf
           find storage/runtime-build/pico2-deltas -name 'imu_delta*.su' -exec cat {} +
           # Single-precision and allocation-free kernel check across all Pico 2 firmware targets.
-          for target in pico2 pico2-sensors pico2-deltas; do
+          for target in pico2 pico2-sensors pico2-deltas pico2-watchdog; do
             kernel_objects=$(find "storage/runtime-build/$target/CMakeFiles/drone_runtime.dir/src" "storage/runtime-build/$target/CMakeFiles/drone_kernel.dir/src" -type f -name '*.o')
             test -n "$kernel_objects"
             "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-nm" -u $kernel_objects | tee "$RUNNER_TEMP/kernel-symbols-$target.txt"
-            if grep -E '__aeabi_d|malloc|calloc|realloc|free|_Znw|_Zna|_Zdl|_Zda' "$RUNNER_TEMP/kernel-symbols-$target.txt"; then exit 1; fi
+            if grep -E '__aeabi_d|__aeabi_f2d|__aeabi_i2d|__aeabi_ui2d|__aeabi_l2d|__aeabi_ul2d|malloc|calloc|realloc|free|_malloc_r|_calloc_r|_realloc_r|_free_r|aligned_alloc|posix_memalign|_Znw|_Zna|_Zdl|_Zda' "$RUNNER_TEMP/kernel-symbols-$target.txt"; then exit 1; fi
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
