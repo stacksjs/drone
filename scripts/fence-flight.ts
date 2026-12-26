@@ -15,8 +15,9 @@ type Truth = () => Promise<{ north: number, east: number }>
  * Each shape is flown twice across its forbidden ground, and only the response differs between those two flights.
  * `clear` loads the circle and the notch, set to return, and reaches the same places by a detour around them.
  * The `height` flights load no shape. They set a height limit that the same plan climbs through.
+ * The `area` flights load a circle to stay inside, with one place of the plan outside it, and a closed circle off the route.
  */
-export const fenceFlights = ['report', 'return', 'notch-report', 'notch-return', 'block-report', 'block-return', 'clear', 'height-report', 'height-return'] as const
+export const fenceFlights = ['report', 'return', 'notch-report', 'notch-return', 'block-report', 'block-return', 'clear', 'height-report', 'height-return', 'area-report', 'area-return'] as const
 export type FenceFlight = typeof fenceFlights[number]
 
 const altitudeM = 12, radiusM = 6
@@ -36,6 +37,12 @@ const detour: Place[] = [[2, -12], [30, -12]]
 const plannedGapM = 4, marginM = 3
 /** The far place is 3 m above the limit and every other place is 3 m below it. */
 const limitM = 15, tallM = 18, raisedLimitM = 25
+/** The circle to stay inside holds home and the rally point, and its edge crosses the leg to `far` 18.6 m out. */
+const areaCenter: Place = [6, -6], areaM = 14, widerAreaM = 40
+const areaRegions = (radius: number): GeofenceRegion[] => [
+  { kind: 'circle', rule: 'stay-inside', center: at(...areaCenter), radiusM: radius },
+  { kind: 'circle', rule: 'stay-outside', center: at(10, 12), radiusM: 3 },
+]
 const distance = (from: { north: number, east: number }, to: Place) => Math.hypot(from.north - to[0], from.east - to[1])
 
 /**
@@ -128,6 +135,7 @@ async function followMission(adapter: Adapter, driver: AutopilotDriverId, pastLi
  */
 export async function flyFencedMission(adapter: Adapter, driver: AutopilotDriverId, flight: FenceFlight, truth?: Truth) {
   if (flight === 'height-report' || flight === 'height-return') return flyHeightLimit(adapter, driver, flight === 'height-report' ? 'report' : 'return', truth)
+  if (flight === 'area-report' || flight === 'area-return') return flyStayInside(adapter, driver, flight === 'area-report' ? 'report' : 'return', truth)
   const p = adapter.protocol, profile = flightProfiles[driver], { shared, action, values } = settings[driver]
   const clear = flight === 'clear', response: Reaction = flight.endsWith('report') ? 'report' : 'return'
   const loaded: (keyof typeof shapes)[] = clear ? ['circle', 'notch'] : [flight.startsWith('notch') ? 'notch' : flight.startsWith('block') ? 'block' : 'circle']
@@ -179,6 +187,24 @@ export async function flyFencedMission(adapter: Adapter, driver: AutopilotDriver
   return result
 }
 
+/** PX4 takes a plan with a forbidden place, names that place and then refuses to start. */
+async function refusedStart(adapter: Adapter, itemIndex: number) {
+  const p = adapter.protocol, place = `Geofence violation for waypoint ${itemIndex + 1}`
+  const deadline = performance.now() + 5000
+  let message: string | undefined
+  while (!(message = p.messages().find(({ text }) => text.includes(place))?.text)) {
+    assert(performance.now() < deadline, `PX4 did not name the forbidden place: ${JSON.stringify(p.messages().map(({ text }) => text))}`)
+    await Bun.sleep(50)
+  }
+  await p.arm()
+  const error = await p.setMode('mission').then(() => null, (reason: unknown) => reason)
+  assert(error instanceof DriverProtocolError && error.code === 'rejected', `PX4 did not refuse to start: ${String(error)}`)
+  const still = adapter.read()
+  assert(still && still.mode !== 'mission' && -still.position.down < 1, `The vehicle left the ground: ${JSON.stringify(still)}`)
+  await p.disarm()
+  return { message, error: error.message }
+}
+
 /**
  * Flies a plan that climbs through a height limit. ArduCopter takes the plan and reacts in the air.
  * PX4 takes the transfer, then finds the place above the limit and must not start. It flies the plan once the limit is raised.
@@ -197,20 +223,7 @@ async function flyHeightLimit(adapter: Adapter, driver: AutopilotDriverId, respo
 
   let refused: { message: string, error: string } | null = null
   if (driver === 'px4') {
-    const place = `Geofence violation for waypoint ${items.findIndex(item => 'altitudeM' in item && item.altitudeM === tallM) + 1}`
-    const deadline = performance.now() + 5000
-    let message: string | undefined
-    while (!(message = p.messages().find(({ text }) => text.includes(place))?.text)) {
-      assert(performance.now() < deadline, `PX4 did not name the place above the limit: ${JSON.stringify(p.messages().map(({ text }) => text))}`)
-      await Bun.sleep(50)
-    }
-    await p.arm()
-    const error = await p.setMode('mission').then(() => null, (reason: unknown) => reason)
-    assert(error instanceof DriverProtocolError && error.code === 'rejected', `PX4 did not refuse to start: ${String(error)}`)
-    const still = adapter.read()
-    assert(still && still.mode !== 'mission' && -still.position.down < 1, `The vehicle left the ground: ${JSON.stringify(still)}`)
-    await p.disarm()
-    refused = { message, error: error.message }
+    refused = await refusedStart(adapter, items.findIndex(item => 'altitudeM' in item && item.altitudeM === tallM))
     // PX4 does not check a stored plan again when a setting changes, so the plan is removed and sent again.
     written.push(await write(p, limit, raisedLimitM))
     await settingsTaken(driver)
@@ -231,6 +244,52 @@ async function flyHeightLimit(adapter: Adapter, driver: AutopilotDriverId, respo
     assert(returned && flown.leftMission, `The limit did not send the vehicle back: ${facts}`)
     assert(highestPastLimitM > 0 && highestPastLimitM < 2, `Unexpected height past the limit: ${facts}`)
     assert(flown.closestToFarM > 10, `The vehicle kept flying the plan: ${facts}`)
+    assert(flown.fromRallyM < profile.toleranceM, `The vehicle did not land on the rally point: ${facts}`)
+  }
+  return result
+}
+
+/**
+ * Flies a plan with one place outside a circle to stay inside, while a second region is loaded that it never touches.
+ * ArduCopter reacts in the air. PX4 must not start, and has to accept the stored plan once only a wider circle is sent.
+ */
+async function flyStayInside(adapter: Adapter, driver: AutopilotDriverId, response: Reaction, truth?: Truth) {
+  const p = adapter.protocol, profile = flightProfiles[driver], { shared, action, values } = settings[driver]
+  const regions = areaRegions(areaM)
+  assert.equal((await p.uploadFence(regions)).accepted, true)
+  assert.equal((await p.uploadRally([{ ...at(...rally), frame: 6, altitudeM: 0 }])).accepted, true)
+  assert.deepEqual((await p.downloadFence()).map(({ kind, rule }) => [kind, rule]), regions.map(({ kind, rule }) => [kind, rule]))
+  const written = []
+  for (const [id, value] of [...Object.entries(shared), [action, values[response]] as const]) written.push(await write(p, id, value))
+  const items = planOf(driver, [home, far, home].map(place => waypoint(driver, place)))
+  const farIndex = items.findIndex(item => item.command === 16 && item.latitudeDeg === at(...far).latitudeDeg)
+  const check = (radius: number) => checkRouteAgainstFence(items, areaRegions(radius), { driver, start: at(...home), marginM })
+  // The driver's own check has to name both legs to the outside place, and only for the circle to stay inside.
+  const route = check(areaM)
+  assert.deepEqual(route.blocked.map(leg => [leg.fromIndex, leg.toIndex, leg.region, leg.clearanceM]), [[farIndex - 1, farIndex, 0, 0], [farIndex, farIndex + 1, 0, 0]])
+  assert.equal(check(widerAreaM).clear, true)
+  await settingsTaken(driver)
+  assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
+
+  let refused: { message: string, error: string } | null = null
+  if (driver === 'px4') {
+    refused = await refusedStart(adapter, farIndex)
+    assert.equal((await p.uploadFence(areaRegions(widerAreaM))).accepted, true)
+  }
+  if (profile.requestProgress) await p.setMessageRate(42, 5)
+
+  const { deepestM: farthestOutsideM, ...flown } = await followMission(adapter, driver, position => distance(position, areaCenter) - areaM, 20, truth)
+  const result = { shape: 'area', regions: regions.length, response, settings: written, items: items.length, route, areaM, refused, farthestOutsideM, ...flown }
+  const facts = JSON.stringify(result), returned = flown.modes.includes('rtl')
+  if (driver === 'px4' || response === 'report') {
+    assert(!returned, `The vehicle was sent back: ${facts}`)
+    assert(farthestOutsideM > 8 && flown.closestToFarM < 2.5, `The plan did not leave the circle: ${facts}`)
+    assert(flown.fromHomeM < profile.toleranceM, `The plan did not end at home: ${facts}`)
+  }
+  else {
+    assert(returned && flown.leftMission, `The circle did not send the vehicle back: ${facts}`)
+    assert(farthestOutsideM > 0 && farthestOutsideM < 4.5, `Unexpected distance outside the circle: ${facts}`)
+    assert(flown.closestToFarM > 5, `The vehicle kept flying the plan: ${facts}`)
     assert(flown.fromRallyM < profile.toleranceM, `The vehicle did not land on the rally point: ${facts}`)
   }
   return result
