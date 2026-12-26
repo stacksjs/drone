@@ -126,7 +126,7 @@ function syncParent(path: string, identity: CompletedArtifactIdentity): void {
   finally { closeSync(fd) }
 }
 /** Exact synchronous effect stack. Caller must place its captured SQLite nonce fence immediately before this call. */
-export function executePurgeFile(item: PurgeItemRow, registeredNames?: Record<string, string[]>): PurgeProgress {
+export function executePurgeFile(item: PurgeItemRow, registeredNames?: Record<string, string[]>): { delta: PurgeProgress, removed: boolean } {
   requirePurgeEnabled()
   if (!item.arm_json || item.state !== 'armed') blocked('ownership-uncertain')
   const arm = JSON.parse(item.arm_json) as PurgeFileArm, { fingerprint, ...contents } = arm
@@ -139,11 +139,12 @@ export function executePurgeFile(item: PurgeItemRow, registeredNames?: Record<st
   if (current.some(alias => !alias.present && alias.remains)) blocked('identity-changed')
   const present = current.filter(alias => alias.remains)
   if (item.kind === 'directory') {
-    if (present.length) { match(plan.expected); if (readdirSync(plan.expected.path).length) blocked('unexpected-entry'); requirePurgeEnabled(); rmdirSync(plan.expected.path) }
+    const removed = present.length > 0
+    if (removed) { match(plan.expected); if (readdirSync(plan.expected.path).length) blocked('unexpected-entry'); requirePurgeEnabled(); rmdirSync(plan.expected.path) }
     syncParent(plan.expected.path, plan.ancestors.at(-1) ?? plan.root)
     if (!absent(plan.expected.path)) blocked('identity-changed')
     delta.directoriesVerifiedAbsent = 1
-    return delta
+    return { delta, removed }
   }
   const presentLinks = String(present.length)
   for (const alias of present) {
@@ -180,5 +181,5 @@ export function executePurgeFile(item: PurgeItemRow, registeredNames?: Record<st
   if (current.some(alias => !absent(alias.path))) blocked('identity-changed')
   delta.namesVerifiedAbsent = delta.namesUnlinked + delta.namesInitiallyAbsent + delta.namesAbsenceReconciled
   delta.fileInodesVerifiedAbsent = 1; delta.observedFileBytes = arm.observedBytes
-  return delta
+  return { delta, removed: delta.namesUnlinked > 0 }
 }

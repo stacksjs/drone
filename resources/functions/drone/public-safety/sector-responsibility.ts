@@ -137,23 +137,26 @@ export function createSectorLedger(input: SectorLedgerConfig) {
   function view(nowMs: number) {
     const rows = config.sectors.map(c => {
       const s = sectors.get(c.id)!
-      const pod = 1 - Math.exp(-s.coverage)
-      return { c, s, pod }
+      const remaining = Math.exp(-s.coverage)
+      const pod = 1 - remaining
+      return { c, s, pod, weight: c.poa * remaining }
     })
-    const pos = rows.reduce((t, r) => t + r.c.poa * r.pod, 0)
-    const sectorViews: SectorView[] = rows.map(({ c, s, pod }) => {
+    const sumPoa = config.sectors.reduce((t, s) => t + s.poa, 0)
+    const initialRow = Math.max(0, 1 - sumPoa)
+    const denom = rows.reduce((t, r) => t + r.weight, 0) + initialRow
+    const pos = Math.min(1, Math.max(0, 1 - denom))
+    const sectorViews: SectorView[] = rows.map(({ c, s, pod, weight }) => {
       const offer = s.offer && nowMs <= s.offer.expiresAtMs ? { ...s.offer } : null
       const status: SectorView['status'] = s.find ? 'find-reported' : s.owner ? (inContact(s.owner, nowMs) ? 'assigned' : 'out-of-contact') : offer ? 'offered' : 'unassigned'
-      return { id: c.id, initialPoa: c.poa, poa: c.poa * (1 - pod) / (1 - pos), coverage: s.coverage, pod, status, owner: s.owner, offer, revokedFrom: s.revokedFrom }
+      return { id: c.id, initialPoa: c.poa, poa: denom > 0 ? weight / denom : 0, coverage: s.coverage, pod, status, owner: s.owner, offer, revokedFrom: s.revokedFrom }
     })
-    const initialRow = 1 - config.sectors.reduce((t, s) => t + s.poa, 0)
     return {
       incidentId: config.incidentId,
       atMs: nowMs,
       findUnderReview,
       // Cumulative probability of success, and what remains outside the sectors.
       pos,
-      rowPoa: initialRow / (1 - pos),
+      rowPoa: denom > 0 ? initialRow / denom : 0,
       sectors: sectorViews,
       teams: config.teams.map(t => ({ id: t.id, inContact: inContact(t.id, nowMs), sectors: sectorViews.filter(s => s.owner === t.id).map(s => s.id) })),
       unsearched: sectorViews.filter(s => s.coverage === 0).map(s => s.id),

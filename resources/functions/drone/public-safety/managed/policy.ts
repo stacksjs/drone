@@ -10,8 +10,12 @@ import { projection } from '../access/mutations'
 import { managedAbilities } from './types'
 export type { ManagedAbility } from './types'
 
-export function managedDeadline(incident: IncidentRow): void {
-  if (!Number.isFinite(Date.parse(incident.retain_until)) || Date.parse(incident.retain_until) <= Date.now()) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
+export function managedDeadline(incident: IncidentRow, tokenDeadline?: number | null): void {
+  const now = Date.now()
+  if (tokenDeadline !== undefined && tokenDeadline !== null && (!Number.isFinite(tokenDeadline) || tokenDeadline <= now)) {
+    throw new PublicSafetyAccessError(401, 'A valid incident access token is required')
+  }
+  if (!Number.isFinite(Date.parse(incident.retain_until)) || Date.parse(incident.retain_until) <= now) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
 }
 const verifiedManagedAccess = new WeakMap<object, { userId: number, key: string, ability: ManagedAbility }>()
 

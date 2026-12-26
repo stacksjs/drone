@@ -158,7 +158,12 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
         catch (failure) {
           if (generation !== identity || version !== activity) continue
           if (failure instanceof WireFailure && [401, 403, 404].includes(failure.status)) return
-          if (failure instanceof WireFailure && [409, 422].includes(failure.status)) { refused(failure.status); return }
+          if (failure instanceof WireFailure && failure.status === 409) {
+            discard(false)
+            publish({ status: 'synchronizing', notice: 'Workspace updated during refresh. Resynchronizing current state.' })
+            return
+          }
+          if (failure instanceof WireFailure && failure.status === 422) { refused(failure.status); return }
           discard()
           publish({ status: 'reconnecting', error: 'The workspace could not be refreshed. Private content has been cleared.' })
           return

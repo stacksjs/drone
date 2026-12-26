@@ -1,6 +1,6 @@
 import type { TransactionHandle } from '@stacksjs/orm'
 import type { IncidentAbility, IncidentRole } from './types'
-import { asRow, db } from '@stacksjs/database/runtime'
+import { asRow, db, resolvedDatabaseDriver } from '@stacksjs/database/runtime'
 import { incidentAbilities } from './types'
 import { PublicSafetyAccessError } from './errors'
 import { requirePublicSafetyPrincipal } from './principal'
@@ -49,8 +49,7 @@ const verifiedIncidentAccess = new WeakMap<object, { userId: number, key: string
 const verifiedCreateAccess = new WeakMap<object, number>()
 
 export function activeFlagValue(): boolean | number {
-  const connection = (process.env.DB_CONNECTION ?? 'sqlite').toLowerCase()
-  return connection === 'postgres' || connection === 'postgresql' || connection === 'pgsql' ? true : 1
+  return resolvedDatabaseDriver() === 'postgres' ? true : 1
 }
 
 export function tagVerifiedCreatePrincipal(principal: { userId: number }): void {

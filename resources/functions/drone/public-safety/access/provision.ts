@@ -24,6 +24,7 @@ export async function provisionIncidentAccess(input: IncidentAccessProvision) {
   await mkdir(root, { mode: 0o700 })
   const directoryIdentity = await lstat(root)
   let published = false, fileIdentity: { dev: number, ino: number } | undefined, mintedTokenId: number | undefined
+  let newlyGrantedPermissionIds: number[] = []
   try {
     const file = await open(tokenPath, 'wx', 0o600)
     try {
@@ -32,10 +33,16 @@ export async function provisionIncidentAccess(input: IncidentAccessProvision) {
         const user = await tx.selectFrom('users').select('id').where('id', '=', userId).executeTakeFirst()
         if (!user) throw new TypeError('Native user does not exist')
         const store = createBqbRbacStore()
+        const existingDirect = new Set((await store.getUserDirectPermissions(userId)).map(permission => permission.id))
+        const added: number[] = []
         for (const name of permissions) {
           const permission = await store.findPermissionByName(name, 'web') ?? await store.createPermission(name, 'web')
-          await store.assignPermissionToUser(userId, permission.id)
+          if (!existingDirect.has(permission.id)) {
+            await store.assignPermissionToUser(userId, permission.id)
+            added.push(permission.id)
+          }
         }
+        newlyGrantedPermissionIds = added
         return createToken(userId, 'public-safety-operator', scopes, { expiresInMinutes: minutes, withRefreshToken: false })
       }, { retries: 0 })
       mintedTokenId = minted.accessToken.id
@@ -57,10 +64,15 @@ export async function provisionIncidentAccess(input: IncidentAccessProvision) {
   }
   finally {
     if (!published) {
-      if (mintedTokenId !== undefined) {
+      if (mintedTokenId !== undefined || newlyGrantedPermissionIds.length > 0) {
         const tokenId = mintedTokenId
+        const toRevoke = [...newlyGrantedPermissionIds]
         await writeTransaction(async tx => {
-          await tx.deleteFrom('oauth_access_tokens').where('id', '=', tokenId).execute()
+          if (tokenId !== undefined) await tx.deleteFrom('oauth_access_tokens').where('id', '=', tokenId).execute()
+          if (toRevoke.length > 0) {
+            const store = createBqbRbacStore()
+            for (const permissionId of toRevoke) await store.removePermissionFromUser(userId, permissionId)
+          }
         }, { retries: 0 }).catch(() => {})
         flushRbacCache()
       }
