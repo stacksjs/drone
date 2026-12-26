@@ -271,7 +271,7 @@ export async function runGroundSuite(ctx: FarmBrowserContext): Promise<void> {
         await waitForText('[data-ground-damage]', 'Crop damage / absent')
         await waitForText('[data-ground-count]', '12 pests on 5 plants')
         await press('Unchecked')
-        await waitForText('[data-ground-error]', 'Remove the count')
+        await waitForText('[data-ground-error]', 'remove the saved count before changing the pest finding')
         await press('Remove count')
         await waitForText('[data-ground-count]', 'No count recorded')
         await press('Reset weeds')
