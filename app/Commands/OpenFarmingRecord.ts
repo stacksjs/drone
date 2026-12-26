@@ -3,6 +3,7 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { startImx500 } from '../../resources/functions/drone/camera/imx500'
 import { recordFlight } from '../../resources/functions/drone/openfarming/record'
 import { openSerialTelemetry } from '../../resources/functions/drone/serial'
+import { optionalStringOption, parseStrictPositiveInt, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 import { createUdpAdapter } from '../../resources/functions/drone/udp'
 
 export default defineCommand({
@@ -20,22 +21,29 @@ export default defineCommand({
     const interrupt = () => { stop.abort() }
     let link: { read: () => ReturnType<ReturnType<typeof openSerialTelemetry>['read']>, close: () => void } | undefined
     try {
-      const driver = options.driver ?? 'px4'
+      const driver = optionalStringOption(options.driver, 'Select px4 or ardupilot') ?? 'px4'
       if (driver !== 'px4' && driver !== 'ardupilot') throw new Error('Select px4 or ardupilot')
-      if (!/^[1-9]\d{0,15}$/.test(missionId)) throw new Error('Name the flight by its number')
-      const origin = /^(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)$/.exec(options.origin ?? '')
-      if (!origin) throw new Error('Set --origin to a latitude and longitude, for example --origin=48.137,11.575')
-      const port = options.port ?? '14551'
-      if (options.serial !== undefined && options.port !== undefined || !/^\d{1,5}$/.test(port) || Number(port) > 65535) throw new Error('Select either a serial device or a loopback UDP port')
+      const parsedMissionId = parseStrictPositiveInt(missionId, 'Name the flight by its number')
+      const originRaw = requireStringOption(options.origin, 'Set --origin to a latitude and longitude, for example --origin=48.137,11.575')
+      const origin = /^(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)$/.exec(originRaw)
+      const latitudeDeg = origin ? Number(origin[1]) : Number.NaN
+      const longitudeDeg = origin ? Number(origin[2]) : Number.NaN
+      if (!origin || !Number.isFinite(latitudeDeg) || !Number.isFinite(longitudeDeg) || latitudeDeg < -90 || latitudeDeg > 90 || longitudeDeg < -180 || longitudeDeg > 180) {
+        throw new Error('Set --origin to a latitude and longitude, for example --origin=48.137,11.575')
+      }
+      const serial = optionalStringOption(options.serial, 'Select either a serial device or a loopback UDP port')
+      const portOption = optionalStringOption(options.port, 'Select either a serial device or a loopback UDP port')
+      const port = portOption ?? '14551'
+      if (serial !== undefined && portOption !== undefined || !/^\d{1,5}$/.test(port) || Number(port) > 65535) throw new Error('Select either a serial device or a loopback UDP port')
       process.once('SIGINT', interrupt)
       process.once('SIGTERM', interrupt)
-      link = options.serial === undefined
+      link = serial === undefined
         ? await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: Number(port) })
-        : openSerialTelemetry({ device: options.serial, driver })
+        : openSerialTelemetry({ device: serial, driver })
       const result = await recordFlight({
         root: recordings,
-        missionId: Number(missionId),
-        origin: { latitudeDeg: Number(origin[1]), longitudeDeg: Number(origin[2]), ellipsoidHeightM: 0 },
+        missionId: parsedMissionId,
+        origin: { latitudeDeg, longitudeDeg, ellipsoidHeightM: 0 },
         read: link.read,
         ...(options.camera === false ? {} : { camera: startImx500 }),
         signal: stop.signal,

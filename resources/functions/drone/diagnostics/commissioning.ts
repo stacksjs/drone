@@ -1,4 +1,5 @@
 import type { DiagnosticJournal, DiagnosticProvenance } from './types'
+import { parseStrictJson } from '../shared/browser-files'
 import { diagnosticHash, diagnosticInteger, diagnosticKeys, diagnosticObject, validateDiagnosticProvenance } from './journal'
 import { diagnoseDiagnostics } from './replay'
 
@@ -65,7 +66,7 @@ export function commissioningEvidenceName(value: unknown): string {
 }
 
 export function parseCommissioningPlan(text: string): CommissioningPlan {
-  const plan = diagnosticObject(JSON.parse(text))
+  const plan = diagnosticObject(parseStrictJson(text))
   diagnosticKeys(plan, ['format', 'version', 'source', 'aircraft', 'createdAtMs', 'validDays', 'provenance', 'accept'])
   if (plan.format !== 'drone-commissioning-plan' || plan.version !== 1 || (plan.source !== 'bench' && plan.source !== 'synthetic')) throw new TypeError('Invalid commissioning plan')
   const limits = diagnosticObject(plan.accept)
@@ -108,7 +109,7 @@ function parseResult(input: unknown): CommissioningResult {
 }
 
 export function parseCommissioningRecord(text: string): CommissioningRecord {
-  const record = diagnosticObject(JSON.parse(text))
+  const record = diagnosticObject(parseStrictJson(text))
   diagnosticKeys(record, ['format', 'version', 'planSha256', 'propellersRemoved', 'loadsDisabled', 'results'])
   if (record.format !== 'drone-commissioning-record' || record.version !== 1) throw new TypeError('Invalid commissioning record')
   if (record.propellersRemoved !== true || record.loadsDisabled !== true) throw new TypeError('Commissioning checks need propellers removed and loads disabled')

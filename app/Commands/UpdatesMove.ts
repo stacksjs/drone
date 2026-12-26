@@ -19,7 +19,8 @@ export default defineCommand({
   async handle(options, directory) {
     try {
       if (options.acknowledgeClosedStore !== true || typeof options.output !== 'string' || (options.unresolvedAttempt !== undefined && typeof options.unresolvedAttempt !== 'string')) throw new Error('Explicit acknowledgement and output required')
-      if ((options.repairClockFloor === true) !== (typeof options.timeExchange === 'string')) throw new Error('A clock floor repair and its time exchange belong together')
+      if ((options.repairClockFloor === true) !== (options.timeExchange !== undefined)) throw new Error('A clock floor repair and its time exchange belong together')
+      if (options.timeExchange !== undefined && typeof options.timeExchange !== 'string') throw new Error('A clock floor repair and its time exchange belong together')
       await printAsync(JSON.stringify(await moveRuntimeTrustStore({ ...storeCommandReference(options, directory), output: options.output, acknowledgeClosedStore: true, unresolvedAttemptId: options.unresolvedAttempt, acknowledgeLostImages: options.acknowledgeLostImages === true ? true : undefined, timeAuthority: timeAuthorityOption(options.timeAuthority), repairClock: typeof options.timeExchange === 'string' ? commandTimeExchange(options.timeExchange) : undefined })))
     }
     catch { await storeCommandFailure() }

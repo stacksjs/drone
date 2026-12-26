@@ -54,3 +54,32 @@ export function parseStrictUtcIso(value: string): number | null {
   const canonical = value.includes('.') ? value : value.replace(/Z$/, '.000Z')
   return new Date(ms).toISOString() === canonical ? ms : null
 }
+
+/** Browser-safe strict JSON parser that rejects duplicate object keys at every nesting depth. */
+export function parseStrictJson(text: string): unknown {
+  if (typeof text !== 'string') throw new TypeError('JSON text must be a string')
+  const result: unknown = JSON.parse(text)
+  const containers: (Set<string> | null)[] = []
+  for (let position = 0; position < text.length; position++) {
+    const ch = text[position]
+    if (ch === '{') containers.push(new Set())
+    else if (ch === '[') containers.push(null)
+    else if (ch === '}' || ch === ']') containers.pop()
+    else if (ch === '"') {
+      const start = position
+      while (++position < text.length) {
+        if (text[position] === '\\') position++
+        else if (text[position] === '"') break
+      }
+      let next = position + 1
+      while (next < text.length && /\s/.test(text[next]!)) next++
+      if (text[next] !== ':') continue
+      const keys = containers.at(-1)
+      if (!keys) throw new SyntaxError('Invalid JSON object key')
+      const key = JSON.parse(text.slice(start, position + 1)) as string
+      if (keys.has(key)) throw new SyntaxError('Duplicate JSON object key')
+      keys.add(key)
+    }
+  }
+  return result
+}

@@ -5,6 +5,7 @@ import { scoutDiagnostic } from '../../resources/functions/drone/agriculture/sco
 import { pestLimit } from '../../resources/functions/drone/agriculture/pests'
 import { scoutRegisteredMaps } from '../../resources/functions/drone/agriculture/pests-export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
+import { optionalStringOption, parseStrictNonNegativeInt } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'farming:scout <maps> <manifestSha256> <asOfMs> <directory>',
@@ -13,10 +14,11 @@ export default defineCommand({
   async handle(options, maps, manifestSha256, asOfMs, directory) {
     let stage: ScoutStage = 'assessment-time'
     try {
-      if (!/^(0|[1-9][0-9]{0,15})$/.test(asOfMs)) throw new TypeError('Invalid assessment time')
+      const parsedAsOfMs = parseStrictNonNegativeInt(asOfMs, 'Invalid assessment time')
       stage = 'review-input'
-      const review = options.review === undefined ? undefined : await readMissionFile(options.review, { maxBytes: pestLimit, preserveBom: true })
-      const result = await scoutRegisteredMaps(maps, manifestSha256, Number(asOfMs), directory, review, (step) => { stage = step })
+      const reviewPath = optionalStringOption(options.review, 'Invalid review path')
+      const review = reviewPath === undefined ? undefined : await readMissionFile(reviewPath, { maxBytes: pestLimit, preserveBom: true })
+      const result = await scoutRegisteredMaps(maps, manifestSha256, parsedAsOfMs, directory, review, (step) => { stage = step })
       stage = 'receipt-output'
       await printAsync(JSON.stringify(result))
       process.exitCode = result.status === 'screened' && !result.registration.unknownPixels && !result.registration.reusedPixelCells && !result.registration.unsupportedLossCells ? 0 : 2

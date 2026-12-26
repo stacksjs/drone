@@ -2,6 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
 import { telemetrySerialRates } from '../../resources/functions/drone/serial'
+import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 import { runX500BenchSnapshot } from '../../resources/functions/drone/x500/bench-session'
 
 export default defineCommand({
@@ -17,12 +18,14 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      if (!options.output) throw new TypeError('Supply --output <new-directory>')
+      const output = requireStringOption(options.output, 'Supply --output <new-directory>')
+      const serial = optionalStringOption(options.serial, 'Supply a single --serial device path')
+      const rawDriver = optionalStringOption(options.driver, 'Select --driver px4 or ardupilot')
       const rawSeconds = options.telemetrySeconds ?? '0'
       const rawBaud = options.baud ?? '115200'
       const seconds = typeof rawSeconds === 'string' && /^\d+$/.test(rawSeconds.trim()) ? Number(rawSeconds.trim()) : Number.NaN
       const baud = typeof rawBaud === 'string' && /^\d+$/.test(rawBaud.trim()) ? Number(rawBaud.trim()) : Number.NaN
-      const driver = options.driver as AutopilotDriverId | undefined
+      const driver = rawDriver as AutopilotDriverId | undefined
       if (driver !== undefined && driver !== 'px4' && driver !== 'ardupilot') {
         throw new TypeError('Select --driver px4 or ardupilot')
       }
@@ -39,9 +42,9 @@ export default defineCommand({
       let result: Awaited<ReturnType<typeof runX500BenchSnapshot>>
       try {
         result = await runX500BenchSnapshot({
-          outputDir: options.output,
+          outputDir: output,
           telemetrySeconds: seconds,
-          serialDevice: options.serial,
+          serialDevice: serial,
           driver,
           baud,
           signal: controller.signal,

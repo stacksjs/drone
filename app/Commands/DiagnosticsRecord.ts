@@ -3,6 +3,7 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseIntOption } from '@stacksjs/cli/parse'
 import type { RuntimeBenchFault } from '../../resources/functions/drone/runtime/bench'
 import { recordRuntimeDiagnostics } from '../../resources/functions/drone/diagnostics/bench'
+import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 export default defineCommand({
   name: 'diagnostics:record',
   description: 'Record a native host runtime bench into a bounded private diagnostic journal',
@@ -14,8 +15,11 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      if (!options.output) throw new TypeError('Supply --output with a new directory')
-      await printAsync(JSON.stringify(await recordRuntimeDiagnostics({ directory: options.output, project: options.project, ticks: parseIntOption(options.ticks, { name: 'ticks', min: 1, max: 100000 }), fault: options.fault as RuntimeBenchFault }), null, 2))
+      const output = requireStringOption(options.output, 'Supply --output with a new directory')
+      const project = optionalStringOption(options.project, 'Supply a single --project directory path')
+      const fault = optionalStringOption(options.fault, 'Supply a single --fault name')
+      const ticks = requireStringOption(options.ticks ?? '1000', 'Supply a single --ticks value')
+      await printAsync(JSON.stringify(await recordRuntimeDiagnostics({ directory: output, project, ticks: parseIntOption(ticks, { name: 'ticks', min: 1, max: 100000 }), fault: fault as RuntimeBenchFault }), null, 2))
     }
     catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
