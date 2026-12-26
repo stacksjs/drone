@@ -1,10 +1,13 @@
 @extends('light')
 <script server>
+const farmBuild = process.env.DRONE_FARM_BUILD === '1'
 const pageTitle = 'Farm workspace / Partner demo'
 const pageDescription = 'Play eight synthetic farm scenarios offline.'
 </script>
 @section('header')
-<header class="mx-auto px-4 py-4 sm:px-8 max-w-6xl border-b border-stone-300"><nav aria-label="Main navigation" class="flex flex-wrap gap-x-5 gap-y-1 text-sm"><a href="/" class="inline-block py-2 font-semibold underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>stacks / drone</a><a href="/farm" class="inline-block py-2 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>Farm field kit</a><a href="/agriculture" class="inline-block py-2 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>Crop survey</a><a href="/mapping" class="inline-block py-2 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>Aerial mapping</a></nav></header>
+@if(!farmBuild)
+<header data-site-nav class="mx-auto px-4 py-4 sm:px-8 max-w-6xl border-b border-stone-300"><nav aria-label="Main navigation" class="flex flex-wrap gap-x-5 gap-y-1 text-sm"><a href="/" class="inline-block py-2 font-semibold underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>stacks / drone</a><a href="/farm" class="inline-block py-2 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>Farm field kit</a><a href="/agriculture" class="inline-block py-2 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>Crop survey</a><a href="/mapping" class="inline-block py-2 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>Aerial mapping</a></nav></header>
+@endif
 @endsection
 @section('content')
 <FarmDemo />

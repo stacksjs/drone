@@ -1,6 +1,6 @@
 <script client>
 import type { MoistureWalk } from '../functions/drone/agriculture/moisture-client'
-import { addMoisture, moistureDownload, openMoistureWalk, releaseMoistureDownload, removeMoisture } from '../functions/drone/agriculture/moisture-client'
+import { addMoisture, moistureDownload, openMoistureWalk, releaseMoistureDownload, removeMoisture, restoreMoistureRow } from '../functions/drone/agriculture/moisture-client'
 
 const walk = state<MoistureWalk | null>(null)
 const cutoff = state('')
@@ -9,6 +9,7 @@ const message = state('')
 const download = state('')
 const zone = state('')
 const confirmingClear = state(false)
+const lastRemoved = state<{ sample: string, csvRow: string } | null>(null)
 const selected = derived(() => walk()?.zones.find(z => z.name === zone()))
 let generation = 0
 
@@ -22,6 +23,7 @@ function clearWalk() {
   walk.set(null)
   cutoff.set('')
   zone.set('')
+  lastRemoved.set(null)
   message.set('')
   confirmingClear.set(false)
   busy.set(false)
@@ -62,11 +64,21 @@ function loadWalk(event: Event) {
 function record(event: Event) {
   const current = walk(), form = event.target as HTMLFormElement
   if (!current || busy()) return
+  lastRemoved.set(null)
   update(addMoisture(current, new FormData(form)), 'Sample not saved. Check the ID, zone, site separation, errors, time and precision.', form)
 }
 function remove(sample: string) {
   const current = walk()
-  if (current && !busy()) update(removeMoisture(current, sample), 'Could not remove that sample.')
+  if (!current || busy()) return
+  const csvRow = current.csv.split('\n').slice(2).find(row => row.startsWith(sample + ',')) ?? null
+  lastRemoved.set(csvRow ? { sample, csvRow } : null)
+  update(removeMoisture(current, sample), 'Could not remove that sample.')
+}
+function undoRemove() {
+  const current = walk(), removed = lastRemoved()
+  if (!current || !removed || busy()) return
+  lastRemoved.set(null)
+  update(restoreMoistureRow(current, removed.csvRow), 'Could not restore the removed sample.')
 }
 </script>
 
@@ -133,6 +145,10 @@ function remove(sample: string) {
     </div>
     <p :if="message()" data-moisture-error role="alert" class="mt-4 text-red-200">{{ message() }}</p>
     <div :if="walk()" class="mt-5">
+      <div :if="lastRemoved() && !walk()?.teams.length" role="status" class="flex flex-wrap gap-3 items-center mb-3 p-3 text-sm bg-neutral-900 border border-amber-300/60 rounded">
+        <span>Removed sample {{ lastRemoved()?.sample }}.</span>
+        <button type="button" @click="undoRemove()" :disabled="busy()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Undo remove</button>
+      </div>
       <ol class="divide-neutral-800 divide-y">
         <li :for="row in walk()?.entries" :key="row.sample" class="py-3 break-words text-sm">
           <p>{{ row.zone }} / {{ row.sample }} · {{ row.reading }}</p>

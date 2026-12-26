@@ -1,7 +1,7 @@
 <script client>
 import type { Px4BrowserReviewResult, X500ControllerModel } from '../functions/drone/x500/px4-profile'
 import { generatePx4FixParams, reviewPx4ParamsText, x500CoreParams, x500Pm02Params, x500ReceiverNotes } from '../functions/drone/x500/px4-profile'
-import { readBoundedUtf8File } from '../functions/drone/shared/browser-files'
+import { readBoundedUtf8File, withTimeoutSignal } from '../functions/drone/shared/browser-files'
 
 interface ReadinessCheck {
   id: string
@@ -42,22 +42,26 @@ const fixPatch = derived(() => {
 })
 
 let activeAbort: AbortController | null = null
+let readinessEpoch = 0
 
 async function refreshReadiness() {
   if (loading()) return
   loading.set(true)
   loadError.set('')
   activeAbort?.abort()
+  const epoch = ++readinessEpoch
   const abort = new AbortController()
   activeAbort = abort
+  const timeout = withTimeoutSignal(abort.signal, 10000)
   try {
-    const response = await fetch('/api/x500/readiness', { cache: 'no-store', signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]) })
+    const response = await fetch('/api/x500/readiness', { cache: 'no-store', signal: timeout.signal })
     if (!response.ok) throw new Error(`Readiness check failed (${response.status})`)
     const data = await response.json() as ReadinessPayload
+    if (abort.signal.aborted || epoch !== readinessEpoch) return
     readiness.set(data)
   }
   catch (failure) {
-    if (abort.signal.aborted) return
+    if (abort.signal.aborted || epoch !== readinessEpoch) return
     if (failure instanceof Error && (failure.name === 'TimeoutError' || failure.name === 'AbortError')) {
       loadError.set('Readiness check timed out. Try re-running checks.')
       return
@@ -65,8 +69,11 @@ async function refreshReadiness() {
     loadError.set(failure instanceof Error ? failure.message : 'Unable to load host readiness')
   }
   finally {
-    if (activeAbort === abort) activeAbort = null
-    loading.set(false)
+    timeout.cleanup()
+    if (activeAbort === abort) {
+      activeAbort = null
+      loading.set(false)
+    }
   }
 }
 
@@ -149,6 +156,14 @@ async function openParamsFile(event: Event) {
   }
 }
 
+function invalidateParams() {
+  if (checkedParamsText() || paramsReview() || paramsError()) {
+    checkedParamsText.set('')
+    paramsReview.set(null)
+    paramsError.set('')
+  }
+}
+
 function clearParams() {
   paramsReadEpoch++
   paramsText.set('')
@@ -160,7 +175,12 @@ function clearParams() {
 onMount(() => {
   void refreshReadiness()
 })
-onDestroy(() => { activeAbort?.abort(); activeAbort = null })
+onDestroy(() => {
+  readinessEpoch++
+  paramsReadEpoch++
+  activeAbort?.abort()
+  activeAbort = null
+})
 </script>
 
 <template>
@@ -288,7 +308,7 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
 
       <div class="mt-4">
         <label for="qgc-params-text" class="block mb-2 text-neutral-400 text-xs">Or paste parameter export lines directly</label>
-        <textarea id="qgc-params-text" x-model="paramsText" rows="5" placeholder="# Onboard parameters for Vehicle 1&#10;# Stack: PX4 Pro&#10;# Version: 1.18.0 Stable" class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
+        <textarea id="qgc-params-text" x-model="paramsText" @input="invalidateParams()" rows="5" placeholder="# Onboard parameters for Vehicle 1&#10;# Stack: PX4 Pro&#10;# Version: 1.18.0 Stable" class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
         <div class="flex flex-wrap gap-3 mt-3">
           <button type="button" @click="runParamsCheck()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Check parameters</button>
           <button :if="paramsText() || paramsReview()" type="button" @click="clearParams()" class="px-4 py-2.5 min-h-11 text-neutral-400 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear</button>

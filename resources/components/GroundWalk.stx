@@ -35,6 +35,7 @@ function nextDraw() {
 const fileUrl = state('')
 const busy = state(false)
 const message = state('')
+const mapMessage = state('')
 const confirmClear = state(false)
 const site = derived(() => walk()?.sites[index()])
 const showMap = state(false)
@@ -47,9 +48,10 @@ const answered = derived(() => {
   return current ? plot().filter((_, i) => current.sites[i]?.finding !== 'unchecked').map(shape => shape.path).join(' ') : ''
 })
 function pick(event: MouseEvent) {
-  if (query().trim()) { message.set('Find the sample or clear the search before using the map.'); return }
+  if (query().trim()) { mapMessage.set('Find the sample or clear the search before using the map.'); return }
   const position = tappedSite(plot(), event)
-  if (position === null) { message.set('Tap closer to one sample or find it by ID.'); return }
+  if (position === null) { mapMessage.set('Tap closer to one sample or find it by ID.'); return }
+  mapMessage.set('')
   selectSite(position)
 }
 const progress = derived(() => fenceProgress(walk()))
@@ -65,6 +67,7 @@ function selectSite(position: number) {
   index.set(position)
   query.set('')
   message.set('')
+  mapMessage.set('')
   confirmClear.set(false)
 }
 function choose() {
@@ -97,6 +100,7 @@ function clear() {
   index.set(0)
   query.set('')
   message.set('')
+  mapMessage.set('')
   confirmClear.set(false)
   busy.set(false)
 }
@@ -109,9 +113,15 @@ function show(current: GroundWalk) {
 function prepareDownload(event: Event) {
   const current = walk()
   if (!current) { event.preventDefault(); return }
-  const url = fileUrl() || groundDownload(current)
-  if (!fileUrl()) fileUrl.set(url)
-  ;(event.currentTarget as HTMLAnchorElement).href = url
+  try {
+    const url = fileUrl() || groundDownload(current)
+    if (!fileUrl()) fileUrl.set(url)
+    ;(event.currentTarget as HTMLAnchorElement).href = url
+  }
+  catch (cause) {
+    event.preventDefault()
+    message.set(cause instanceof Error && cause.message ? cause.message : 'Unable to prepare checks download.')
+  }
 }
 function mark(finding: Finding, key: 'finding' | 'weeds' | 'damage' = 'finding') {
   const current = walk()
@@ -253,7 +263,7 @@ onDestroy(() => { generation++; release() })
           <path :d="endpoints()" stroke="#171717" fill="none" stroke-linecap="round" stroke-width="6" />
         </svg>
         <figcaption class="mt-2 text-neutral-300 text-sm">Grey unchecked · Green answered · Gold selected. Tap a sample, then verify its ID and coordinates. This overview does not track your position.</figcaption>
-        <p :if="message()" role="alert" data-map-error class="mt-2 text-amber-200">{{ message() }}</p>
+        <p :if="mapMessage()" role="alert" data-map-error class="mt-2 text-amber-200">{{ mapMessage() }}</p>
       </figure>
       <div class="mt-6 py-5 border-neutral-700 border-y">
         <h2 data-ground-site class="break-all font-semibold text-2xl">{{ site()?.sample }}</h2>
@@ -320,7 +330,7 @@ onDestroy(() => { generation++; release() })
         <button type="button" @click="next()" class="mt-3 py-3 text-emerald-200 underline">Next unchecked site</button>
       </div>
     </div>
-    <p :if="message() && !showMap()" role="alert" data-ground-error class="mt-4 text-amber-200">{{ message() }}</p>
+    <p :if="message()" role="alert" data-ground-error class="mt-4 text-amber-200">{{ message() }}</p>
     <div :if="walk()" class="mt-5">
       <p class="text-neutral-300 text-sm">Download after each stop. Closing this tab loses unsaved changes.</p>
       <p :if="draft()" class="mt-2 text-amber-200">Record or discard the entry to download.</p>

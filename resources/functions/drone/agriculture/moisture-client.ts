@@ -87,6 +87,11 @@ export async function removeMoisture(walk: MoistureWalk, sample: string) {
   return load(walk.plan, walk.cutoff, rows.join('\n'))
 }
 
+export async function restoreMoistureRow(walk: MoistureWalk, csvRow: string) {
+  if (walk.teams.length || !csvRow || /[\r\n]/.test(csvRow)) invalid()
+  return load(walk.plan, walk.cutoff, walk.csv + csvRow + '\n')
+}
+
 export function moistureDownload(walk: MoistureWalk) {
   return URL.createObjectURL(new Blob([walk.csv], { type: 'text/csv' }))
 }

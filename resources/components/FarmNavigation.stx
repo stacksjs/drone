@@ -1,6 +1,7 @@
 <script server>
 declare const current: string | undefined
 const activePath = typeof current === 'undefined' ? '' : current
+const farmBuild = process.env.DRONE_FARM_BUILD === '1'
 const links = [
   { href: '/', label: 'Farm workspace', primary: true },
   { href: '/mapping', label: 'Mapping', primary: false },
@@ -13,12 +14,14 @@ const links = [
   { href: '/scouting', label: 'Scout review', primary: false },
   { href: '/herd', label: 'Herd count', primary: false },
   { href: '/application', label: 'Water simulation', primary: false },
-  { href: '/marking', label: 'Survey marks', primary: false },
-  { href: '/demo', label: 'Farm tour', primary: false },
+  ...(farmBuild ? [] : [
+    { href: '/marking', label: 'Survey marks', primary: false },
+    { href: '/demo', label: 'Farm tour', primary: false },
+  ]),
 ]
 </script>
 <template>
-  <header class="py-4 border-b border-neutral-700">
+  <header data-site-nav class="py-4 border-b border-neutral-700">
     <nav aria-label="Farm workspace" class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
       @foreach(links as link)
         @if(link.href === activePath)

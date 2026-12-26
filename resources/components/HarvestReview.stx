@@ -44,8 +44,8 @@ async function openFiles(event: Event) {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files ?? [])
   input.value = ''
-  forgetVisit()
   if (!files.length) return
+  forgetVisit()
   const token = generation
   busy.set(true)
   try {

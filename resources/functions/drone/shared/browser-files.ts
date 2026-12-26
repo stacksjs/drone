@@ -110,3 +110,28 @@ export function parseJsonSafe(text: string, onError: () => never): unknown {
   try { return JSON.parse(text) }
   catch { onError() }
 }
+
+/** Combine an optional caller AbortSignal with a timeout, compatible with browsers lacking AbortSignal.any/timeout. */
+export function withTimeoutSignal(signal: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal, cleanup: () => void } {
+  const controller = new AbortController()
+  const onAbort = () => controller.abort(signal?.reason)
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort(signal.reason)
+      return { signal: controller.signal, cleanup: () => {} }
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  }
+  const timer = setTimeout(() => {
+    const err = new Error('Request timed out')
+    err.name = 'TimeoutError'
+    controller.abort(err)
+  }, timeoutMs)
+  return {
+    signal: controller.signal,
+    cleanup() {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+    },
+  }
+}

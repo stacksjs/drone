@@ -19,7 +19,7 @@ function clearGroup() {
 onDestroy(() => clearGroup())
 async function loadGroup(event: Event) {
   const input = event.target as HTMLInputElement
-  if (busy()) return
+  if (busy() || !input.files?.length) return
   clearGroup()
   const token = selection
   busy.set(true)

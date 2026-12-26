@@ -130,6 +130,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     for (const [key, value] of Object.entries(options)) if (value !== undefined) parameters.set(key, String(value))
     return `${base()}/workspace?${parameters}`
   }
+  let savedNotice = false
   async function refresh(): Promise<void> {
     if (!credential || !connected) return
     dirty = true
@@ -152,7 +153,9 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
           authority = nextAuthority
           scope = snapshot.scope; accountId = snapshot.viewer.accountId
           deadline(snapshot)
-          publish({ snapshot, status: 'current', error: view.confirmationRequired || fieldRefusal ? view.error : '', notice: view.confirmationRequired ? view.notice : '' })
+          const keepNotice = savedNotice
+          savedNotice = false
+          publish({ snapshot, status: 'current', error: view.confirmationRequired || fieldRefusal ? view.error : '', notice: view.confirmationRequired || keepNotice ? view.notice : '' })
         }
         catch (failure) {
           if (generation !== identity || version !== activity) continue
@@ -225,7 +228,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     if (!digest || view.status !== 'current') return
     try {
       const source = await json<SourceRead>(`${base()}/sources/${digest}`, undefined, true)
-      if (generation === identity && version === activity && view.snapshot?.selected?.source.digest === digest) publish({ source })
+      if (generation === identity && version === activity && view.snapshot?.selected?.source.digest === digest) publish({ source, error: view.confirmationRequired || fieldRefusal ? view.error : '' })
     }
     catch { if (generation === identity && version === activity) publish({ error: 'Source content is unavailable. No previous image is used.', source: null }) }
   }
@@ -240,7 +243,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
       ])
       if (generation !== identity || version !== activity || selection !== reviewSelection) return
       if (observation.sourceDigest !== digest) throw new Error('Observation source differs')
-      publish({ reviewObservation: observation, reviews })
+      publish({ reviewObservation: observation, reviews, error: view.confirmationRequired || fieldRefusal ? view.error : '' })
     }
     catch { if (generation === identity && version === activity && selection === reviewSelection) publish({ error: 'The observation review context is unavailable.', reviewObservation: null, reviews: null }) }
   }
@@ -256,6 +259,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
       if (generation !== identity || version !== activity) return false
       retry = null
       options.contextCursor = undefined
+      savedNotice = true
       publish({ busy: false, canRetryHandover: false, notice: 'Saved. Reading current responsibility and records.' })
       await refresh()
       return generation === identity && version === activity
