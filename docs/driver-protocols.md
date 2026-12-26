@@ -701,8 +701,13 @@ unknown fence outcome does not block the mission, and a message for one plan nev
 
 A fence is a list of regions to stay inside or outside: polygons of at least three vertices, or circles.
 A MAVLink fence region has no height. A download rebuilds the regions and refuses a polygon that is cut
-short or mixed with another. Fence return points are not supported, so a stored fence that has one is
-reported as unsupported. It can still be replaced. A rally point has an altitude above sea level or above
+short or mixed with another.
+
+The driver does not send fence return points, because neither vehicle would use one. [PX4 skips it](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/navigator/geofence.cpp#L258-L261) when it
+loads a fence. In ArduPilot, [only ArduPlane returns to it](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/ArduPlane/fence.cpp#L169). Use a rally point instead. A stored
+fence that has a return point is reported as unsupported and can still be replaced.
+
+A rally point has an altitude above sea level or above
 home. [ArduPilot stores it in whole metres](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_Rally/AP_Rally.h#L30),
 so its driver refuses a fraction before sending.
 
@@ -1081,7 +1086,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Serial transport | Receive-only on the Pi. A writable serial adapter is not offered. |
 | Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Both pinned firmwares took, enforced and replaced keys in simulation. Physical provisioning, trusted time and power-loss evidence remain under #7/#9. |
 | Plan IDs and external edits | Detected on PX4 before and during resume. Reading the plan back found a second client's edit on both simulated firmwares. |
-| Fence and rally plans | Transfer, readback and clearing on both simulated firmwares. [A closed circle, a stay-inside polygon and a rally point](#a-fence-and-a-rally-point-in-flight) were flown on both. Other fences are stored only. Return points are not supported. |
+| Fence and rally plans | Transfer, readback and clearing on both simulated firmwares. Both flew [closed and stay-inside areas and a rally point](#a-fence-and-a-rally-point-in-flight), [a height limit](#a-height-limit-in-flight) and [two overlapping areas](#two-areas-to-stay-inside). The driver refuses a fence region that PX4 would ignore. Neither vehicle uses fence return points. |
 | Mission commands | [All listed items](#missions) read back exactly on the simulated firmwares that have them, and a jump was flown on both. Camera, pointing, turn and terrain items were stored, not flown. |
 | Exclusive mission ownership | Not offered. Neither MAVLink nor either firmware can lock a plan, so edits are detected instead. |
 | Partial mission transfers | Not offered. PX4 has no partial upload, and a partly replaced plan is unsafe if it is interrupted. |
