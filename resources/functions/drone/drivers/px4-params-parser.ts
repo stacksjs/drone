@@ -123,9 +123,12 @@ export function parsePx4ParamsText(text: string, options: { pm02?: boolean, maxB
   if (!source) throw new Error('Unknown manual source mode')
   function seconds(name: string, limit: number) {
     const row = rows.get(name)
-    if (row?.type !== 9 || Number(row.value) < 0 || Number(row.value) > limit)
+    if (row?.type !== 9) throw new Error('Missing or invalid REAL32 ' + name)
+    const raw = Number(row.value)
+    const value = Math.fround(raw)
+    if (!Number.isFinite(value) || value < 0 || value > Math.fround(limit) || (value === 0 && /[1-9]/.test(row.value.split(/[eE]/)[0]!)))
       throw new Error('Missing or invalid REAL32 ' + name)
-    return Number(row.value)
+    return raw
   }
   const lossTimeoutSeconds = seconds('COM_RC_LOSS_T', 35)
   const actionDelaySeconds = seconds('COM_FAIL_ACT_T', 25)
@@ -144,8 +147,8 @@ export function parsePx4ParamsText(text: string, options: { pm02?: boolean, maxB
   if (!/^v?1\.18\.0(?: Stable)?$/.test(version)) concerns.push('review-firmware-version')
   if (airframe !== 4019) concerns.push('review-airframe')
   if (source !== 'rc-only') concerns.push('manual-source-is-not-rc-only')
-  if (lossTimeoutSeconds !== 0.5) concerns.push('review-loss-timeout')
-  if (actionDelaySeconds !== 5) concerns.push('review-action-delay')
+  if (Math.fround(lossTimeoutSeconds) !== Math.fround(0.5)) concerns.push('review-loss-timeout')
+  if (Math.fround(actionDelaySeconds) !== Math.fround(5)) concerns.push('review-action-delay')
   if (lossExceptions !== 0) concerns.push('review-loss-exceptions')
   if (lossAction !== 2) concerns.push('review-loss-action')
   if (usb.autoStart === null) concerns.push('missing-usb-autostart')

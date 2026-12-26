@@ -169,7 +169,7 @@ export interface SkippedMavlinkFrame {
 }
 
 /** Bounded byte-stream framing. Partial frames belong to exactly one connection. */
-export function createMavlinkStreamDecoder(signing?: MavlinkSigning, options?: { onSkippedFrame?: (frame: SkippedMavlinkFrame) => void }) {
+export function createMavlinkStreamDecoder(signing?: MavlinkSigning, options?: { onSkippedFrame?: (frame: SkippedMavlinkFrame) => void, onResync?: (decodedIndex: number) => void }) {
   // MAVLink 2: 10-byte header, 255-byte payload, CRC and 13-byte signature.
   const pending = new Uint8Array(280)
   // Only timed streams need the parallel buffer. Keep each candidate's
@@ -194,11 +194,11 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning, options?: {
         pending[used++] = byte
         while (used > 0) {
           const v2 = pending[0] === 0xFD
-          if (!v2 && pending[0] !== 0xFE) { unsynced = true; discard(1); continue }
+          if (!v2 && pending[0] !== 0xFE) { if (!unsynced) options?.onResync?.(frames.length); unsynced = true; discard(1); continue }
           if (used < (v2 ? 3 : 2)) break
           // A stray start marker (including a corrupt packet's final CRC byte)
           // cannot start a supported frame when the header flags are impossible.
-          if (v2 && (pending[2]! & ~1) !== 0) { unsynced = true; discard(1); continue }
+          if (v2 && (pending[2]! & ~1) !== 0) { if (!unsynced) options?.onResync?.(frames.length); unsynced = true; discard(1); continue }
           const length = pending[1]! + (v2 ? 12 + ((pending[2]! & 1) ? 13 : 0) : 8)
           if (used < length) break
           // Signed envelopes must not yield nested unsigned messages when signing is inactive,
@@ -228,6 +228,7 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning, options?: {
             discard(length)
           }
           else {
+            if (!recovering) options?.onResync?.(frames.length)
             recovering = Math.max(recovering, length)
             discard(1) // Scan the failed candidate for a following frame.
           }

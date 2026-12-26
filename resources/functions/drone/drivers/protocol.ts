@@ -23,7 +23,7 @@ import type { AutopilotModeName, ConfirmedVehicleState, LandedState } from './ve
 import { modeRequest, parseLandedState, unsafeCommand, vehicleStateLimits as stateLimits } from './vehicle-state'
 import { missionItemPayload, missionItems, parseMissionItem, samePlan } from './mission-items'
 import { fenceItems, fenceRegions, parsePlanItem, planItemPayload, rallyItems, rallyPoints } from './plan-items'
-import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseMissionProgress, parseParameter, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload, signingSetupPayload } from './messages'
+import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, parameterBytes, parameterId, parameterResponsePrefix, parseCapabilities, parseHome, parseMessageInterval, parseMissionProgress, parseParameter, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload, signingSetupPayload } from './messages'
 export type DriverErrorCode = 'read-only' | 'busy' | 'unavailable' | 'timeout' | 'cancelled' | 'rejected' | 'invalid-response' | 'ambiguous' | 'closed' | 'transport-lost'
 export class DriverProtocolError extends Error {
   constructor(public readonly code: DriverErrorCode, message: string) { super(message); this.name = 'DriverProtocolError' }
@@ -143,12 +143,13 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       p.attempts++; p.due = t + p.retryMs; p.resend(p.attempts)
     }
   }
-  function run<T>(key: string, operationOptions: DriverOperationOptions, setup: (o: Operation<T>) => void, discovery = false): Promise<T> {
+  let compositeLock: symbol | null = null
+  function run<T>(key: string, operationOptions: DriverOperationOptions, setup: (o: Operation<T>) => void, discovery = false, lockToken?: symbol): Promise<T> {
     tick()
     if (kind !== 'sitl') return Promise.reject(new DriverProtocolError('read-only', 'Physical telemetry is receive-only'))
     if (terminal) return Promise.reject(terminal)
     if (operationOptions.signal?.aborted) return Promise.reject(new DriverProtocolError('cancelled', 'Operation cancelled before transmission'))
-    if (pending) return Promise.reject(new DriverProtocolError('busy', 'One protocol transaction is allowed at a time'))
+    if (pending || (compositeLock !== null && compositeLock !== lockToken)) return Promise.reject(new DriverProtocolError('busy', 'One protocol transaction is allowed at a time'))
     if (!Number.isFinite(heartbeatAt) || (!discovery && !capabilities)) return Promise.reject(new DriverProtocolError('unavailable', 'Fresh matching heartbeat and capability discovery required'))
     if (uncertainKey(key)) return Promise.reject(new DriverProtocolError('ambiguous', inherited.has(key) ? 'Reconcile this uncertain transaction from an earlier session first' : 'Earlier uncertain transaction requires a new session'))
     return new Promise<T>((resolve, reject) => {
@@ -298,7 +299,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   const downloadMissionItems = (operationOptions: DriverOperationOptions, preservePlan = false) => download('mission', frame => parseMissionItem(frame, driver), items => items, operationOptions, preservePlan)
   const refusedFile = <T>(o: Operation<T>, reply: FileReply) => o.fail('rejected', `Vehicle refused the file request: ${fileRefusal(reply.refusal!)}`)
   /** Asks for one message. The answer and its acknowledgement can arrive in either order. `parse` returns null for another device. */
-  function requestMessage<T>(id: number, parse: (frame: MavlinkFrame) => T | null, operationOptions: DriverOperationOptions, { streamed = false, denied }: { streamed?: boolean, denied?: T } = {}) {
+  function requestMessage<T>(id: number, parse: (frame: MavlinkFrame) => T | null, operationOptions: DriverOperationOptions, { streamed = false, denied, lockToken }: { streamed?: boolean, denied?: T, lockToken?: symbol } = {}) {
     return run<T>('command:512', operationOptions, o => {
       let acked = false, denials = 0, answer: T | null = null
       const finish = () => { if (acked && answer !== null) o.success(answer) }
@@ -312,11 +313,21 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         else if (streamed && driver === 'px4' && acknowledged(frame, 512) === 2 && denials++ < limits.retries) { acked = true; finish() }
         else ackHandler(frame)
       })
-    })
+    }, false, lockToken)
   }
   const requireSitl = () => { if (kind !== 'sitl') throw new DriverProtocolError('read-only', 'Physical telemetry is receive-only') }
+  async function runComposite<T>(fn: (lockToken: symbol) => Promise<T>): Promise<T> {
+    tick()
+    requireSitl()
+    if (terminal) throw terminal
+    if (pending || compositeLock !== null) throw new DriverProtocolError('busy', 'One protocol transaction is allowed at a time')
+    const token = Symbol('composite')
+    compositeLock = token
+    try { return await fn(token) }
+    finally { if (compositeLock === token) compositeLock = null }
+  }
   /** Sends a command that changes arming or mode, then waits for a heartbeat that shows the change. */
-  function confirmState(command: number, params: readonly number[], reached: () => boolean, wanted: string, operationOptions: DriverOperationOptions) {
+  function confirmState(command: number, params: readonly number[], reached: () => boolean, wanted: string, operationOptions: DriverOperationOptions, lockToken?: symbol) {
     return run<ConfirmedVehicleState>(`command:${command}`, operationOptions, o => commandStage(o, command, long(command, params), () => {
       // A heartbeat can be a moment behind the acknowledgement. Several that disagree settle it, and
       // the state is then known, so the command is not left uncertain and can be sent again.
@@ -327,12 +338,12 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         else if (++others >= stateLimits.contradictingReports) o.fail('rejected', `The vehicle accepted the command but does not report ${wanted}`, false)
       }
       o.phase(() => {}, stateLimits.reportMs)
-    }))
+    }), false, lockToken)
   }
   const gimbalControl = (frame: MavlinkFrame) => parseGimbalControl(frame, 245, 191)
   const requirePx4Gimbal = () => { if (driver !== 'px4') throw new DriverProtocolError('unavailable', 'Only PX4 hands out control of its gimbal') }
   /** Changes who aims PX4's gimbal, then waits until PX4 reports it. */
-  function configureGimbal(owner: readonly [number, number], settled: (control: GimbalControl) => boolean, operationOptions: DriverOperationOptions) {
+  function configureGimbal(owner: readonly [number, number], settled: (control: GimbalControl) => boolean, operationOptions: DriverOperationOptions, lockToken?: symbol) {
     return run<GimbalControl>(`command:${gimbalControlCommand}`, operationOptions, o => commandStage(o, gimbalControlCommand, long(gimbalControlCommand, [...owner, -1, -1]), () => {
       // An older report may already be on its way, so only a matching one settles this.
       o.receive(frame => {
@@ -340,7 +351,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         else if (frame.id === 77 && messageView(frame).getUint16(0, true) === 512 && ![0, 5].includes(frame.payload[2]!)) o.fail('rejected', 'The change was accepted but gimbal control could not be read back')
       })
       o.phase(long(512, [281]))
-    }))
+    }), false, lockToken)
   }
   const api = {
     tick,
@@ -393,7 +404,11 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           heartbeatAt = receipt
           armed = (frame.payload[6]! & 128) !== 0
           customMode = messageView(frame).getUint32(0, true)
-          pending?.heartbeat?.()
+          if (pending?.heartbeat) {
+            try { pending.heartbeat() }
+            catch (error) { end(new DriverProtocolError('invalid-response', error instanceof Error ? error.message : String(error))) }
+          }
+          if (!terminal) tick()
         }
         return
       }
@@ -455,13 +470,19 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     },
     /** Arms a simulated vehicle that reports being on the ground, then waits until its heartbeat says so. */
     async arm(operationOptions: DriverOperationOptions = {}) {
-      if (await api.readLandedState(operationOptions) !== 'on-ground') throw new DriverProtocolError('unavailable', 'Arming needs a vehicle that reports being on the ground')
-      return confirmState(400, [1], () => armed, 'being armed', operationOptions)
+      return runComposite(async lockToken => {
+        if (await requestMessage<LandedState>(245, parseLandedState, operationOptions, { streamed: true, lockToken }) !== 'on-ground')
+          throw new DriverProtocolError('unavailable', 'Arming needs a vehicle that reports being on the ground')
+        return confirmState(400, [1], () => armed, 'being armed', operationOptions, lockToken)
+      })
     },
     /** Disarms on the ground only. There is no forced variant, because that stops the motors in the air. */
     async disarm(operationOptions: DriverOperationOptions = {}) {
-      if (await api.readLandedState(operationOptions) !== 'on-ground') throw new DriverProtocolError('unavailable', 'Disarming needs a vehicle that reports being on the ground')
-      return confirmState(400, [0], () => !armed, 'being disarmed', operationOptions)
+      return runComposite(async lockToken => {
+        if (await requestMessage<LandedState>(245, parseLandedState, operationOptions, { streamed: true, lockToken }) !== 'on-ground')
+          throw new DriverProtocolError('unavailable', 'Disarming needs a vehicle that reports being on the ground')
+        return confirmState(400, [0], () => !armed, 'being disarmed', operationOptions, lockToken)
+      })
     },
     /** Changes the flight mode, then waits until the heartbeat reports exactly that mode. */
     async setMode(mode: AutopilotModeName, operationOptions: DriverOperationOptions = {}) {
@@ -475,8 +496,12 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       // PX4 keeps either mode while disarmed and would fly on its next arming.
       if (driver === 'px4' && (mode === 'mission' || mode === 'takeoff') && !armed) throw new DriverProtocolError('unavailable', `PX4 needs an armed vehicle for ${mode} mode`)
       if (mode === 'takeoff') {
-        if (await api.readLandedState(operationOptions) !== 'on-ground') throw new DriverProtocolError('unavailable', 'Takeoff needs a vehicle that reports being on the ground')
-        if (driver === 'px4' && !armed) throw new DriverProtocolError('unavailable', `PX4 needs an armed vehicle for ${mode} mode`)
+        return runComposite(async lockToken => {
+          if (await requestMessage<LandedState>(245, parseLandedState, operationOptions, { streamed: true, lockToken }) !== 'on-ground')
+            throw new DriverProtocolError('unavailable', 'Takeoff needs a vehicle that reports being on the ground')
+          if (driver === 'px4' && !armed) throw new DriverProtocolError('unavailable', `PX4 needs an armed vehicle for ${mode} mode`)
+          return confirmState(176, request.params, () => customMode === request.customMode, `${mode} mode`, operationOptions, lockToken)
+        })
       }
       return confirmState(176, request.params, () => customMode === request.customMode, `${mode} mode`, operationOptions)
     },
@@ -489,22 +514,25 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       if (!(heightM >= stateLimits.minTakeoffM && heightM <= stateLimits.maxTakeoffM)) throw new RangeError(`Takeoff height must be ${stateLimits.minTakeoffM} to ${stateLimits.maxTakeoffM} m`)
       if (driver === 'px4') throw new DriverProtocolError('unavailable', 'PX4 takes off by mode. Use setMode with takeoff')
       if (!armed || customMode !== modeRequest(driver, 'guided')!.customMode) throw new DriverProtocolError('unavailable', 'Takeoff needs an armed vehicle in Guided mode')
-      if (await api.readLandedState(operationOptions) !== 'on-ground') throw new DriverProtocolError('unavailable', 'Takeoff needs a vehicle that reports being on the ground')
-      if (!armed || customMode !== modeRequest(driver, 'guided')!.customMode) throw new DriverProtocolError('unavailable', 'Takeoff needs an armed vehicle in Guided mode')
-      return run<{ landed: LandedState, confirmed: true }>('command:22', operationOptions, o => commandStage(o, 22, long(22, [0, 0, 0, 0, 0, 0, heightM]), () => {
-        pending!.heartbeat = () => { if (!armed) o.fail('rejected', 'The vehicle disarmed before it left the ground', false) }
-        o.receive(frame => {
-          const refused = acknowledged(frame, 512)
-          if (frame.id === 245) {
-            const landed = parseLandedState(frame)
-            if (landed === 'taking-off' || landed === 'in-air') o.success({ landed, confirmed: true })
-            // The motors need a moment. Each answer allows another question, up to the operation deadline.
-            else o.alive()
-          }
-          else if (refused !== null && refused !== 0 && refused !== 5) o.fail('rejected', 'Takeoff was accepted but the landed state could not be read back')
-        })
-        o.phase(long(512, [245]), stateLimits.landedPollMs)
-      }))
+      return runComposite(async lockToken => {
+        if (await requestMessage<LandedState>(245, parseLandedState, operationOptions, { streamed: true, lockToken }) !== 'on-ground')
+          throw new DriverProtocolError('unavailable', 'Takeoff needs a vehicle that reports being on the ground')
+        if (!armed || customMode !== modeRequest(driver, 'guided')!.customMode) throw new DriverProtocolError('unavailable', 'Takeoff needs an armed vehicle in Guided mode')
+        return run<{ landed: LandedState, confirmed: true }>('command:22', operationOptions, o => commandStage(o, 22, long(22, [0, 0, 0, 0, 0, 0, heightM]), () => {
+          pending!.heartbeat = () => { if (!armed) o.fail('rejected', 'The vehicle disarmed before it left the ground', false) }
+          o.receive(frame => {
+            const refused = acknowledged(frame, 512)
+            if (frame.id === 245) {
+              const landed = parseLandedState(frame)
+              if (landed === 'taking-off' || landed === 'in-air') o.success({ landed, confirmed: true })
+              // The motors need a moment. Each answer allows another question, up to the operation deadline.
+              else o.alive()
+            }
+            else if (refused !== null && refused !== 0 && refused !== 5) o.fail('rejected', 'Takeoff was accepted but the landed state could not be read back')
+          })
+          o.phase(long(512, [245]), stateLimits.landedPollMs)
+        }), false, lockToken)
+      })
     },
     async setMessageRate(messageId: number, hz: number, operationOptions: DriverOperationOptions = {}) {
       if (!Number.isInteger(messageId) || messageId < 0 || messageId > 0xFFFFFF || !Number.isFinite(hz) || hz < 0.1 || hz > 50) throw new RangeError('Message rate requires an ID and 0.1..50 Hz')
@@ -569,33 +597,36 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
      */
     async setDate(unixMs: number, operationOptions: DriverOperationOptions = {}) {
       vehicleDate(unixMs)
-      tick()
-      const startedAt = lastNow, due = () => unixMs + lastNow - startedAt
-      const before = await api.readDate(operationOptions), aheadMs = before.unixMs === null ? -Infinity : before.unixMs - due()
-      if (Math.abs(aheadMs) <= services.dateDifferenceMs) return { ...before, changed: false }
-      if (aheadMs > 0) throw new DriverProtocolError('rejected', 'The vehicle is already past this date, and this message cannot move its clock back')
-      if (armed !== false) throw new DriverProtocolError('unavailable', 'The date can be set only while disarmed')
-      return run<DriverDate & { changed: boolean }>('date', operationOptions, o => {
-        let different = 0, phaseCounted = false
-        o.receive(frame => {
-          const refused = acknowledged(frame, 512)
-          if (frame.id !== 2 && (refused === null || refused === 0 || refused === 5)) return
-          const seen = frame.id === 2 ? parseDate(frame) : { unixMs: null }
-          if (seen.unixMs !== null && Math.abs(seen.unixMs - due()) <= services.dateConfirmMs) return o.success({ ...seen, changed: true })
-          // An older report may already be on its way, so count at most one mismatch per retry phase.
-          if (phaseCounted) return
-          phaseCounted = true
-          if (++different > limits.retries) o.fail('rejected', 'The vehicle kept its own date. Another source or its settings can decide it', false)
-        })
-        o.phase(confirmation => {
-          phaseCounted = false
-          emit(2, datePayload(due()))
-          emit(76, commandPayload(512, [2], systemId, componentId, confirmation))
-        })
+      return runComposite(async lockToken => {
+        const startedAt = lastNow, due = () => unixMs + lastNow - startedAt
+        const before = await requestMessage<DriverDate>(2, parseDate, operationOptions, { denied: { unixMs: null }, lockToken })
+        const aheadMs = before.unixMs === null ? -Infinity : before.unixMs - due()
+        if (Math.abs(aheadMs) <= services.dateDifferenceMs) return { ...before, changed: false }
+        if (aheadMs > 0) throw new DriverProtocolError('rejected', 'The vehicle is already past this date, and this message cannot move its clock back')
+        if (armed !== false) throw new DriverProtocolError('unavailable', 'The date can be set only while disarmed')
+        return run<DriverDate & { changed: boolean }>('date', operationOptions, o => {
+          let different = 0, phaseCounted = false
+          o.receive(frame => {
+            const refused = acknowledged(frame, 512)
+            if (frame.id !== 2 && (refused === null || refused === 0 || refused === 5)) return
+            const seen = frame.id === 2 ? parseDate(frame) : { unixMs: null }
+            if (seen.unixMs !== null && Math.abs(seen.unixMs - due()) <= services.dateConfirmMs) return o.success({ ...seen, changed: true })
+            // An older report may already be on its way, so count at most one mismatch per retry phase.
+            if (phaseCounted) return
+            phaseCounted = true
+            if (++different > limits.retries) o.fail('rejected', 'The vehicle kept its own date. Another source or its settings can decide it', false)
+          })
+          o.phase(confirmation => {
+            phaseCounted = false
+            emit(2, datePayload(due()))
+            emit(76, commandPayload(512, [2], systemId, componentId, confirmation))
+          })
+        }, false, lockToken)
       })
     },
     /** Who may aim PX4's gimbal, by its last report. A change made milliseconds ago can still be missing. */
     async readGimbalControl(operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       requirePx4Gimbal()
       return requestMessage<GimbalControl>(281, gimbalControl, operationOptions)
     },
@@ -604,17 +635,26 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
      * refuses unless `takeOver` is set. A client that claims it between the check and the change still loses it.
      */
     async claimGimbal({ takeOver = false }: { takeOver?: boolean } = {}, operationOptions: DriverOperationOptions = {}) {
-      const { holder, held } = await api.readGimbalControl(operationOptions)
-      if (holder && !held && !takeOver) throw new DriverProtocolError('rejected', `Gimbal is controlled by ${holder.systemId}/${holder.componentId}`)
-      return configureGimbal([245, 191], control => control.held, operationOptions)
+      requireSitl()
+      requirePx4Gimbal()
+      return runComposite(async lockToken => {
+        const { holder, held } = await requestMessage<GimbalControl>(281, gimbalControl, operationOptions, { lockToken })
+        if (holder && !held && !takeOver) throw new DriverProtocolError('rejected', `Gimbal is controlled by ${holder.systemId}/${holder.componentId}`)
+        return configureGimbal([245, 191], control => control.held, operationOptions, lockToken)
+      })
     },
     /** Gives up control of PX4's gimbal, which stays where it points. Does nothing when another client has it. */
     async releaseGimbal(operationOptions: DriverOperationOptions = {}) {
-      const control = await api.readGimbalControl(operationOptions)
-      return control.held ? configureGimbal([-3, -3], seen => !seen.held, operationOptions) : control
+      requireSitl()
+      requirePx4Gimbal()
+      return runComposite(async lockToken => {
+        const control = await requestMessage<GimbalControl>(281, gimbalControl, operationOptions, { lockToken })
+        return control.held ? configureGimbal([-3, -3], seen => !seen.held, operationOptions, lockToken) : control
+      })
     },
     /** Where PX4 drives the gimbal servos. Compare this with the request, because PX4's attitude report repeats it. */
     async readGimbalOutput(operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       requirePx4Gimbal()
       return requestMessage<GimbalOutput>(265, parseGimbalOutput, operationOptions, { streamed: true })
     },
@@ -653,7 +693,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         }
         o.receive(frame => {
           // PX4 opens its list with a table hash (or unindexed parameter notice) that has no index.
-          if (frame.id !== 22 || parameterResponseId(frame) === '_HASH_CHECK') return
+          if (frame.id !== 22 || parameterResponsePrefix(frame) === '_HASH_CHECK') return
           const value = parseParameter(frame, capabilities!.parameterEncoding, driver, true)
           if (mistyped(value)) return
           if (value.index === null) return
@@ -704,6 +744,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     },
     /** Reads part of a log listed in this session. Lost packets are requested again by offset. */
     async readLog(id: number, offset: number, length: number, operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       const log = logs?.get(id)
       if (!log) throw new RangeError('Read a log that this session listed')
       if (![offset, length].every(Number.isInteger) || offset < 0 || length < 1 || length > services.logReadBytes || offset + length > log.sizeBytes) throw new RangeError('Log range is outside the log or its 256 KiB limit')
@@ -727,9 +768,14 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           // PX4 fills the last packet past the requested range, so a longer one is normal and a shorter one is not.
           const needed = Math.min(size, length - at)
           if (packet.data.length < needed) return o.fail('invalid-response', 'Log ended before its listed size')
-          if (!have[index]) { have[index] = 1; received++; bytes.set(packet.data.subarray(0, needed), at); o.alive() }
-          if (received === packets) o.success(bytes)
-          else if (index === windowEnd - 1) o.phase(request)
+          if (!have[index]) {
+            have[index] = 1
+            received++
+            bytes.set(packet.data.subarray(0, needed), at)
+            o.alive()
+            if (received === packets) o.success(bytes)
+            else if (index === windowEnd - 1) o.phase(request)
+          }
         })
         o.phase(request)
       })
@@ -821,6 +867,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
      * session that still has the earlier key.
      */
     async provisionSigning(target: MavlinkSigningOptions, operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       if (armed) throw new DriverProtocolError('unavailable', 'Change a signing key only while the vehicle is disarmed')
       const candidate = createMavlinkSigning(target)
       let next: bigint
@@ -844,13 +891,15 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       finally { payload.fill(0) }
     },
     async readParameter(id: string, operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       parameterId(id)
       return run<DriverParameter>(`parameter:${id}`, operationOptions, o => {
-        o.receive(frame => { if (frame.id !== 22 || parameterResponseId(frame) !== id) return; const value = parseParameter(frame, capabilities!.parameterEncoding, driver); if (value.id === id && !mistyped(value)) o.success(value) })
+        o.receive(frame => { if (frame.id !== 22 || parameterResponsePrefix(frame) !== id) return; const value = parseParameter(frame, capabilities!.parameterEncoding, driver); if (value.id === id && !mistyped(value)) o.success(value) })
         o.phase(() => emit(20, readParameterPayload(id, systemId, componentId)))
       })
     },
     async writeParameter(id: string, value: number, type: ParameterType, operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       parameterId(id)
       if (!capabilities) throw new DriverProtocolError('unavailable', 'Capability discovery required')
       const encoding = capabilities.parameterEncoding
@@ -859,7 +908,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       return run<DriverParameter>(`parameter:${id}`, operationOptions, o => {
         let writing = false
         o.receive(frame => {
-          if (frame.id !== 22 || parameterResponseId(frame) !== id) return
+          if (frame.id !== 22 || parameterResponsePrefix(frame) !== id) return
           const current = parseParameter(frame, encoding, driver)
           if (current.id !== id || mistyped(current)) return
           if (current.type !== type) return o.fail('rejected', 'Parameter metadata type does not match requested write', false)
@@ -875,6 +924,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       })
     },
     async uploadMission(items: readonly MissionItem[], operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       requireMission()
       if (!Array.isArray(items) || items.length > limits.missionItems) throw new RangeError('Mission exceeds 128 item budget')
       const sent = missionItems(items, driver)
@@ -884,6 +934,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       return accepted
     },
     async downloadMission(operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       requireMission()
       planItems = null
       const stored = await downloadMissionItems(operationOptions)
@@ -896,6 +947,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
      * An edited plan blocks `resumeMission` until it is transferred again.
      */
     async checkPlan(operationOptions: DriverOperationOptions = {}): Promise<DriverPlan> {
+      requireSitl()
       requireMission()
       const expected = planItems, before = plan, edited = before?.changed && (planSeen || before.id === null)
       if (!expected || !before) throw new DriverProtocolError('unavailable', 'Transfer a plan in this session before checking it')
@@ -908,25 +960,30 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     },
     /** Replaces every stored fence region. An empty list removes the fence. It does not switch fence checking on or off. */
     async uploadFence(regions: readonly GeofenceRegion[], operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       requirePlanKind('fence')
       const items = fenceItems(regions)
       return upload('fence', items.length, seq => planItemPayload(items[seq]!, seq, planTypes.fence, systemId, componentId), operationOptions)
     },
     async downloadFence(operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       requirePlanKind('fence')
       return download('fence', parsePlanItem, fenceRegions, operationOptions)
     },
     /** Replaces every stored rally point. The autopilot's own settings decide whether a return uses one. */
     async uploadRally(points: readonly RallyPoint[], operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       requirePlanKind('rally')
       const items = rallyItems(points, driver)
       return upload('rally', items.length, seq => planItemPayload(items[seq]!, seq, planTypes.rally, systemId, componentId), operationOptions)
     },
     async downloadRally(operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       requirePlanKind('rally')
       return download('rally', parsePlanItem, rallyPoints, operationOptions)
     },
     async resumeMission(index: number, operationOptions: DriverOperationOptions = {}) {
+      requireSitl()
       requireMission()
       if (!Number.isInteger(index) || index < 0 || plan === null || index >= plan.count) throw new RangeError('Resume requires a valid index in a mission transferred this session')
       requirePlan()

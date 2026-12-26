@@ -54,14 +54,17 @@ export function inspectPx4Imu(text: string) {
         const priority = uint(field('priority'), 255)
         const healthy = uint(field('healthy'), 1)
         const difference = field(axis === 'accel' ? 'inconsistency_m_s_s' : 'inconsistency_rad_s')
-        if (!/^(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(difference) || !Number.isFinite(Math.fround(Number(difference)))) invalid()
+        const isNan = difference === 'nan'
+        if (!isNan && (!/^(?:-?0(?:\.0+)?|(?:0|[1-9]\d*)(?:\.\d+)?)(?:[eE][+-]?\d+)?$/.test(difference) || !Number.isFinite(Math.fround(Number(difference))))) invalid()
+        const numericDifference = isNan ? Number.NaN : (Number(difference) === 0 ? 0 : Number(difference))
         if (id === 0) {
-          if (priority || healthy || Number(difference)) problems.add(axis + '-inconsistent-empty-slot')
+          if (priority || healthy || (isNan ? false : numericDifference !== 0)) problems.add(axis + '-inconsistent-empty-slot')
         }
         else {
           if (id !== icm && id !== bosch[axis]) problems.add(axis + '-unexpected-device')
           if (!healthy) problems.add(axis + '-unhealthy')
           if (!priority) problems.add(axis + '-zero-priority')
+          if (isNan) problems.add(axis + '-inconsistency-nan')
         }
         return id
       })

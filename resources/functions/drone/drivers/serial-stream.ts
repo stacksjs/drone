@@ -80,10 +80,14 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   const { driver, signing: signingOptions, systemId = 1, componentId = 1, now = () => performance.now() } = options
   const signing = signingOptions ? createMavlinkSigning(signingOptions) : undefined
   const skippedAt = new Map<number, number>()
+  const resyncedAt = new Set<number>()
   const decoder = createMavlinkStreamDecoder(signing, {
     onSkippedFrame(skipped) {
       if (skipped.systemId !== systemId || skipped.componentId !== componentId) return
       skippedAt.set(skipped.decodedIndex, (skippedAt.get(skipped.decodedIndex) ?? 0) + 1)
+    },
+    onResync(decodedIndex) {
+      resyncedAt.add(decodedIndex)
     },
   })
   const session = createAutopilotSession({ kind: 'telemetry-only', driver, systemId, componentId, now }, signing, {
@@ -174,6 +178,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
     const receivedMs = readAt - start
     accountUntil(receivedMs)
     skippedAt.clear()
+    resyncedAt.clear()
     const frames = decoder.push(chunk, readAt)
     if (signing?.fault) return close('protocol-fault')
     readNumber++
@@ -181,6 +186,10 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
     input.decodedFrames += frames.length
     let batchSpan = 0, hasPosition = false
     for (let i = 0; i < frames.length; i++) {
+      if (resyncedAt.has(i) && heartbeatSequence !== null) {
+        framesSinceHeartbeat = Math.max(framesSinceHeartbeat, 255)
+        framesSinceBattery = Math.max(framesSinceBattery, 255)
+      }
       const skippedBefore = skippedAt.get(i) ?? 0
       if (skippedBefore > 0 && heartbeatSequence !== null) {
         framesSinceHeartbeat += skippedBefore
