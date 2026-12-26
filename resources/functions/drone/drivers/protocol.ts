@@ -23,6 +23,7 @@ import type { AutopilotModeName, ConfirmedVehicleState, LandedState } from './ve
 import { modeRequest, parseLandedState, unsafeCommand, vehicleStateLimits as stateLimits } from './vehicle-state'
 import { missionItemPayload, missionItems, parseMissionItem, samePlan } from './mission-items'
 import { fenceItems, fenceRegions, parsePlanItem, planItemPayload, rallyItems, rallyPoints } from './plan-items'
+import { regionsBrokenAt } from './route-fence'
 import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, parameterBytes, parameterId, parameterResponsePrefix, parseCapabilities, parseHome, parseMessageInterval, parseMissionProgress, parseParameter, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload, signingSetupPayload } from './messages'
 export type DriverErrorCode = 'read-only' | 'busy' | 'unavailable' | 'timeout' | 'cancelled' | 'rejected' | 'invalid-response' | 'ambiguous' | 'closed' | 'transport-lost'
 export class DriverProtocolError extends Error {
@@ -958,11 +959,25 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       plan = unchanged ? { ...after, checkedAtMs: lastNow } : { ...before, changed: true }
       return { ...plan }
     },
-    /** Replaces every stored fence region. An empty list removes the fence. It does not switch fence checking on or off. */
-    async uploadFence(regions: readonly GeofenceRegion[], operationOptions: DriverOperationOptions = {}) {
+    /**
+     * Replaces every stored fence region. An empty list removes the fence. It does not switch fence checking on or off.
+     *
+     * PX4 accepts and stores a region whose rule home breaks, then ignores it. Such a fence is refused before
+     * anything is sent, unless `allowIgnoredRegions` is set. Home can still move after the upload.
+     */
+    async uploadFence(regions: readonly GeofenceRegion[], operationOptions: DriverOperationOptions & { allowIgnoredRegions?: boolean } = {}) {
       requireSitl()
       requirePlanKind('fence')
       const items = fenceItems(regions)
+      if (driver === 'px4' && items.length > 0 && operationOptions.allowIgnoredRegions !== true) {
+        // PX4 refuses this request only while it has no home. It then has nothing to compare and keeps every region.
+        const home = await api.readHome(operationOptions).catch((error: unknown) => {
+          if (error instanceof DriverProtocolError && error.code === 'rejected') return null
+          throw error
+        })
+        const ignored = home ? regionsBrokenAt(home, fenceRegions(items)) : []
+        if (ignored.length > 0) throw new DriverProtocolError('unavailable', `PX4 would ignore fence region ${ignored.join(', ')}, because home breaks its rule`)
+      }
       return upload('fence', items.length, seq => planItemPayload(items[seq]!, seq, planTypes.fence, systemId, componentId), operationOptions)
     },
     async downloadFence(operationOptions: DriverOperationOptions = {}) {

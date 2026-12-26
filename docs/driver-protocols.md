@@ -782,7 +782,7 @@ second. Every place in the plan is inside at least one of them.
 
 > **PX4 ignores an area to stay inside that does not contain home.** The upload is accepted and a download returns the
 > area, but it limits nothing. The only sign is the vehicle message `Geofence invalid, doesn't contain Home position`.
-> Read the vehicle messages after every fence upload.
+> `uploadFence` therefore reads home first and refuses such a fence on PX4 before anything is sent.
 
 | Result | ArduCopter 4.7.3 | PX4 1.18.0 |
 | --- | --- | --- |
@@ -790,6 +790,8 @@ second. Every place in the plan is inside at least one of them.
 | Either circle accepted (`FENCE_OPTIONS` 2) | Finished the plan at least 3.1 m inside one of them, landed at home | No such setting |
 | Only the second circle | Not flown | Armed outside it, flew up to 12.5 m outside it, finished the plan, landed at home |
 
+- **The refusal covers home at the time of the upload.** It cannot see a home that moves later. PX4 without a home keeps
+  every area, so the driver sends the fence then. CI passes `allowIgnoredRegions` to show what PX4 does without the check.
 - **The fence action was to return in every case.** PX4 did not react, because no area was left to leave.
 - **[PX4's source](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/navigator/geofence.cpp#L334-L371) drops areas in two more cases:** a closed area that contains home, and an area that the
   current position would violate when a fence arrives while the vehicle is off the ground and the fence action is not

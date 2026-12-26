@@ -316,7 +316,12 @@ async function flyOverlap(adapter: Adapter, driver: AutopilotDriverId, truth?: T
       await Bun.sleep(50)
     }
   }
-  assert.equal((await p.uploadFence(regions)).accepted, true)
+  if (driver === 'px4') {
+    // The driver knows that PX4 would ignore the second circle, and leaves the stored fence alone.
+    await assert.rejects(p.uploadFence(regions), (error: unknown) => error instanceof DriverProtocolError && error.message.includes('ignore fence region 1,'))
+    assert.deepEqual(await p.downloadFence(), [])
+  }
+  assert.equal((await p.uploadFence(regions, { allowIgnoredRegions: true })).accepted, true)
   assert.equal((await p.uploadRally([{ ...at(...rally), frame: 6, altitudeM: 0 }])).accepted, true)
   const written = []
   for (const [id, value] of [...Object.entries(shared), ...driver === 'ardupilot' ? [['FENCE_OPTIONS', 0] as const] : [], [action, values.return] as const]) written.push(await write(p, id, value))
@@ -334,7 +339,7 @@ async function flyOverlap(adapter: Adapter, driver: AutopilotDriverId, truth?: T
     // It names the place outside the first circle, and not an earlier one that is outside the second.
     refused = await refusedStart(adapter, items.findIndex(item => item.command === 16 && item.latitudeDeg === at(...far).latitudeDeg))
     // Only the circle without home is left, so any limit it still sets would keep the vehicle on the ground.
-    assert.equal((await p.uploadFence([second])).accepted, true)
+    assert.equal((await p.uploadFence([second], { allowIgnoredRegions: true })).accepted, true)
   }
   else {
     const error = await p.arm().then(() => null, (reason: unknown) => reason)

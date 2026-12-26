@@ -74,6 +74,15 @@ function clearance(region: GeofenceRegion, a: Point, b: Point, map: (place: Driv
   }))
 }
 
+/** Positions of the regions whose rule a place breaks: outside one to stay inside, or inside a closed one. */
+export function regionsBrokenAt(place: DriverPosition, regions: readonly GeofenceRegion[]): number[] {
+  const map = flatMap(place), here: Point = [0, 0]
+  return regions.flatMap((region, index) => {
+    const inside = region.kind === 'circle' ? Math.hypot(...map(region.center)) < region.radiusM : insidePolygon(here, region.vertices.map(map))
+    return inside === (region.rule === 'stay-inside') ? [] : [index]
+  })
+}
+
 /**
  * Checks the straight legs of a plan against a fence before it is uploaded. Both firmwares accept a plan whose
  * places are allowed and whose route is not. This sends nothing and does not stop an upload.

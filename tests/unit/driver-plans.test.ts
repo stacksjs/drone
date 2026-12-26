@@ -30,7 +30,18 @@ async function session(driver: AutopilotDriverId = 'px4', flags = 57356n) {
   const request = (seq: number, type: number) => deliver(51, missionCountPayload(seq, 245, 191, type))
   const count = (total: number, type: number) => deliver(44, missionCountPayload(total, 245, 191, type))
   const accept = (type: number, result = 0) => deliver(47, missionAckPayload(result, 245, 191, type))
-  return { protocol, sent, deliver, request, count, accept, advance }
+  /** Answers the home request that a PX4 fence upload sends first, then waits for the next step. */
+  const answerHome = async (place: { latitudeDeg: number, longitudeDeg: number } | null) => {
+    const reply = new Uint8Array(10), position = new Uint8Array(52), v = new DataView(position.buffer)
+    new DataView(reply.buffer).setUint16(0, 512, true); reply.set([place ? 0 : 2], 2); reply.set([245, 191], 8)
+    if (place) { v.setInt32(0, Math.round(place.latitudeDeg * 1e7), true); v.setInt32(4, Math.round(place.longitudeDeg * 1e7), true) }
+    expect(sent.map(f => f.id)).toEqual([76])
+    sent.length = 0
+    deliver(77, reply)
+    if (place) deliver(242, position)
+    await Bun.sleep(0)
+  }
+  return { protocol, sent, deliver, request, count, accept, advance, answerHome }
 }
 const settle = (operation: Promise<unknown>) => operation.then(value => ({ value }), error => ({ error }))
 
@@ -80,6 +91,7 @@ test('a plan the autopilot does not advertise is never attempted', async () => {
 
 test('only messages for the same plan can advance or accept a fence upload', async () => {
   const s = await session(), upload = settle(s.protocol.uploadFence([mast]))
+  await s.answerHome(home)
   s.request(0, 0); s.request(0, 2); s.accept(0)
   expect(s.sent.map(f => f.id)).toEqual([44])
   s.accept(1) // Too early: the item has not been requested.
@@ -92,10 +104,51 @@ test('only messages for the same plan can advance or accept a fence upload', asy
   expect(await upload).toEqual({ value: { count: 1, accepted: true } })
 })
 
+test('PX4 fence regions that home breaks are refused before the fence is touched', async () => {
+  const inField = { latitudeDeg: 47.3975, longitudeDeg: 8.5465 }, around: GeofenceRegion = { ...mast, center: inField }
+  for (const [place, regions, ignored] of [
+    [{ latitudeDeg: 47.5, longitudeDeg: 8.5 }, [mast, field], '1'],
+    [inField, [field, around], '1'],
+    [mast.center, [field, mast], '0, 1'],
+  ] as const) {
+    const s = await session(), refused = settle(s.protocol.uploadFence(regions))
+    await s.answerHome(place)
+    expect(await refused).toMatchObject({ error: { code: 'unavailable', message: `PX4 would ignore fence region ${ignored}, because home breaks its rule` } })
+    expect(s.sent).toEqual([])
+    expect(s.protocol.snapshot().quarantined).toEqual([])
+  }
+})
+
+test('a PX4 fence is sent when home keeps it, is not set, or the caller allows an ignored region', async () => {
+  for (const place of [{ latitudeDeg: 47.3975, longitudeDeg: 8.5465 }, null, 'allowed'] as const) {
+    const s = await session(), upload = settle(s.protocol.uploadFence([field], { allowIgnoredRegions: place === 'allowed' }))
+    if (place !== 'allowed') await s.answerHome(place)
+    for (let seq = 0; seq < 4; seq++) s.request(seq, 1)
+    s.accept(1)
+    expect(await upload).toEqual({ value: { count: 4, accepted: true } })
+    expect(s.sent.map(f => f.id)).toEqual([44, 73, 73, 73, 73])
+  }
+})
+
+test('a PX4 fence is not sent when home does not arrive, and removing or ArduPilot fences do not ask', async () => {
+  const s = await session(), silent = settle(s.protocol.uploadFence([field]))
+  s.advance(10000)
+  expect(await silent).toMatchObject({ error: { code: 'timeout' } })
+  expect(s.sent.every(f => f.id === 76)).toBe(true)
+  const cleared = await session(), removed = settle(cleared.protocol.uploadFence([]))
+  cleared.accept(1)
+  expect(await removed).toEqual({ value: { count: 0, accepted: true } })
+  const other = await session('ardupilot'), upload = settle(other.protocol.uploadFence([mast]))
+  other.request(0, 1); other.accept(1)
+  expect(await upload).toEqual({ value: { count: 1, accepted: true } })
+})
+
 test('a fence transfer leaves the known mission and its uncertainty alone', async () => {
   const s = await session(), mission = s.protocol.uploadMission([waypoint])
   s.request(0, 0); s.accept(0); await mission
+  s.sent.length = 0
   const fence = settle(s.protocol.uploadFence([mast]))
+  await s.answerHome(home)
   s.advance(3000)
   expect(await fence).toMatchObject({ error: { code: 'timeout' } })
   expect(s.protocol.snapshot()).toMatchObject({ quarantined: ['fence'], knownMissionCount: 1 })
