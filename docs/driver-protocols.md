@@ -773,8 +773,29 @@ that place, and only for the first circle.
 - **PX4 checks a stored plan again when a new fence arrives.** Only the wider circle was sent, and the plan that it had
   refused then started. [A height limit](#a-height-limit-in-flight) is a setting, and there the plan has to be sent again.
 - **The closed circle changed nothing.** With several regions loaded, both pinned sources require the vehicle to be inside
-  every region to stay inside and outside every closed one. ArduPilot can accept any one region to stay inside instead,
-  with a bit in `FENCE_OPTIONS`. No flight used that bit or two overlapping regions to stay inside.
+  every region to stay inside and outside every closed one. The next flight shows an exception in each firmware.
+
+### Two areas to stay inside
+
+CI loads two overlapping 14 m circles to stay inside (`--fence=overlap`). Home is inside the first and outside the
+second. Every place in the plan is inside at least one of them.
+
+> **PX4 ignores an area to stay inside that does not contain home.** The upload is accepted and a download returns the
+> area, but it limits nothing. The only sign is the vehicle message `Geofence invalid, doesn't contain Home position`.
+> Read the vehicle messages after every fence upload.
+
+| Result | ArduCopter 4.7.3 | PX4 1.18.0 |
+| --- | --- | --- |
+| Both circles | Refused to arm: `Vehicle breaching Polygon fence` | Dropped the second circle, then refused the plan for the place outside the first |
+| Either circle accepted (`FENCE_OPTIONS` 2) | Finished the plan at least 3.1 m inside one of them, landed at home | No such setting |
+| Only the second circle | Not flown | Armed outside it, flew up to 12.5 m outside it, finished the plan, landed at home |
+
+- **The fence action was to return in every case.** PX4 did not react, because no area was left to leave.
+- **[PX4's source](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/navigator/geofence.cpp#L334-L371) drops areas in two more cases:** a closed area that contains home, and an area that the
+  current position would violate when a fence arrives while the vehicle is off the ground and the fence action is not
+  none. Neither was flown.
+- **[The route check](#check-a-route-against-a-fence) named both circles.** It asks for every area, so it is stricter than
+  PX4 here, and than ArduCopter with that option.
 
 ### A height limit in flight
 
