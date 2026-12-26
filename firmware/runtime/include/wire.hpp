@@ -37,8 +37,9 @@ struct Wire {
         if (received > 0 && (now < rx_start_us || now - rx_start_us > 20000)) {
             on_rx_fault(runtime);
         }
-        // 32 bytes per tick bounds work even under a continuous sender.
-        for (unsigned i = 0; i < 32 && io.readable(); ++i) {
+        // 64 bytes per tick keeps pace with 460800 baud (~46 B/ms) while bounding work to at most one 64-byte frame.
+        constexpr unsigned max_rx_per_tick = 64;
+        for (unsigned i = 0; i < max_rx_per_tick && io.readable(); ++i) {
             auto byte = io.read();
             if ((received == 0 && byte != 'D') || (received == 1 && byte != 'R')) {
                 const bool had_session = runtime.active();

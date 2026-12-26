@@ -6,8 +6,8 @@ import { runBoundedHostProcess } from '../../host/process'
 export const picoSdkRevision = '079c6f39023649b154152db30f1d781e884879bc'
 export interface RuntimeBuildOptions { project?: string, target?: 'host' | 'pico2', sdk?: string, toolchain?: string, watchdogTest?: boolean, sensors?: boolean, deltas?: boolean, force?: boolean }
 
-async function run(stage: string, args: string[], cwd: string, env = process.env) {
-  const result = await runBoundedHostProcess(args, { cwd, env, timeoutMs: 120000, stdoutBytes: 2_000_000, stderrBytes: 2_000_000, label: `Runtime build ${stage}` })
+async function run(stage: string, args: string[], cwd: string, env = process.env, timeoutMs = 120000) {
+  const result = await runBoundedHostProcess(args, { cwd, env, timeoutMs, stdoutBytes: 2_000_000, stderrBytes: 2_000_000, label: `Runtime build ${stage}` })
   if (result.exitCode !== 0) throw new Error(`Runtime build ${stage}: ${args[0]} exited ${result.exitCode}:\n${(result.stdout + result.stderr).slice(-8000)}`, { cause: result })
   return result.stdout.trim()
 }
@@ -120,19 +120,28 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
     await mkdir(buildRoot, { recursive: true })
     const lockDir = join(buildRoot, `.${basename(directory)}.lock`)
     await withBuildLock(lockDir, async () => {
+      if (options.force) await rm(directory, { recursive: true, force: true }).catch(() => {})
       await run(`${target} configure`, ['cmake', '-S', firmwareDir, '-B', directory, '-DCMAKE_BUILD_TYPE=Release', '-DDRONE_PICO2=ON', `-DDRONE_WATCHDOG_TEST=${options.watchdogTest ? 'ON' : 'OFF'}`, `-DDRONE_SENSOR_BENCH=${options.sensors ? 'ON' : 'OFF'}`, `-DDRONE_DELTA_BENCH=${options.deltas ? 'ON' : 'OFF'}`], project, env)
-      await run(`${target} compile`, ['cmake', '--build', directory, '--parallel', '2'], project, env)
+      await run(`${target} compile`, ['cmake', '--build', directory, '--parallel', '2'], project, env, 300_000)
     })
     return { target, directory, artifact, physicalFlightEnabled: false as const }
   }
 
   if (options.watchdogTest || options.sensors || options.deltas) throw new Error('Sensor, delta and watchdog firmware profiles are only available for pico2')
 
+  const exe = process.platform === 'win32' ? '.exe' : ''
+  const hostArtifactNames = [
+    artifactName,
+    `drone_runtime_tests${exe}`,
+    `drone_sensor_tests${exe}`,
+    `drone_imu_delta_tests${exe}`,
+  ]
+
   const prebuiltDir = env.DRONE_HOST_RUNTIME_DIR?.trim()
   if (prebuiltDir && !sanitizers && !options.force && !options.project) {
     const resolvedPrebuilt = resolve(prebuiltDir)
     const prebuiltArtifact = join(resolvedPrebuilt, artifactName)
-    if (await Bun.file(prebuiltArtifact).exists()) {
+    if ((await Promise.all(hostArtifactNames.map(name => Bun.file(join(resolvedPrebuilt, name)).exists()))).every(Boolean)) {
       const prebuiltStamp = await readFile(join(resolvedPrebuilt, '.drone-host-stamp'), 'utf8').catch(() => '')
       const inputDigest = await hashFirmwareInputs(firmwareDir, env)
       if (prebuiltStamp.trim() === inputDigest) {
@@ -144,13 +153,7 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
   await mkdir(buildRoot, { recursive: true })
   const stampPath = join(directory, '.drone-host-stamp')
   const lockDir = join(buildRoot, `.${basename(directory)}.lock`)
-  const exe = process.platform === 'win32' ? '.exe' : ''
-  const expectedArtifacts = [
-    artifact,
-    join(directory, `drone_runtime_tests${exe}`),
-    join(directory, `drone_sensor_tests${exe}`),
-    join(directory, `drone_imu_delta_tests${exe}`),
-  ]
+  const expectedArtifacts = hostArtifactNames.map(name => join(directory, name))
   await withBuildLock(lockDir, async () => {
     const inputDigest = await hashFirmwareInputs(firmwareDir, env)
     if (!options.force && (await Promise.all(expectedArtifacts.map(file => Bun.file(file).exists()))).every(Boolean)) {

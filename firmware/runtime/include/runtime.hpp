@@ -11,6 +11,7 @@ public:
     bool finish_tick(uint64_t start, uint64_t finish);
     void receive(const Frame& command, uint64_t now);
     void invalidate();
+    void fault(uint32_t flag);
     Frame status(uint64_t now);
     bool active() const { return session_ != 0; }
     bool faulted() const { return faults_ != 0; }
