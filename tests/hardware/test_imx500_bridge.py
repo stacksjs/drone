@@ -88,7 +88,8 @@ class PayloadContract(unittest.TestCase):
         meta = {"SensorTimestamp": 11020000000, "ExposureTime": 1000}
         timing = bridge.payload_timestamp(meta, 11040000000, 1040000000, 1042000000, 1000)
         self.assertEqual(timing, (1021.0, 1.0, 1000))
-        self.assertIsNone(bridge.payload_timestamp(meta, 11040000000, 1040000000, 1042000000, 1020))
+        # Earliest possible exposure start is 1020.0 ms, so not_before_ms = 1021 ms is pre-trigger.
+        self.assertIsNone(bridge.payload_timestamp(meta, 11040000000, 1040000000, 1042000000, 1021))
 
     def test_timestamp_missing_stale_future_or_uncertain_fails(self):
         meta = {"SensorTimestamp": 1020000000, "ExposureTime": 1000}
@@ -107,6 +108,13 @@ class PayloadContract(unittest.TestCase):
         timing = bridge.payload_timestamp(meta, 11_020_000_000, 2_020_000_000, 2_022_000_000, 0)
         self.assertIsNotNone(timing)
         self.assertEqual(timing[2], 800_000)
+        # Valid post-trigger long exposure (started at 1100 ms, after not_before_ms = 1000 ms) must not double-subtract exposure.
+        post_trigger = bridge.payload_timestamp(
+            {"SensorTimestamp": 11_100_000_000, "ExposureTime": 800_000},
+            11_920_000_000, 1_920_000_000, 1_922_000_000, 1000,
+        )
+        self.assertIsNotNone(post_trigger)
+        self.assertAlmostEqual(post_trigger[0], 1101.0, places=3)
 
 
 class PayloadSdkBoundary(unittest.TestCase):

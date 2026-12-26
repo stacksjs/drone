@@ -155,11 +155,20 @@ int main(int argc, char** argv) {
         set_tow(449999000u);
         for (unsigned i = 0; i < 100; ++i) CHECK(cold_boot.feed(ubx[i], 3000 + i, frame) == (i == 99));
         CHECK(frame.flags & drone::sensor_source_time_error);
-        // Dropping valid bits cannot re-trigger a free jump once validated.
+        // Dropping valid bits cannot re-trigger a free jump or poison last_tow once validated.
         ubx[17] = 0x00;
         set_tow(449998000u);
         for (unsigned i = 0; i < 100; ++i) CHECK(cold_boot.feed(ubx[i], 4000 + i, frame) == (i == 99));
         CHECK(frame.flags & drone::sensor_source_time_error);
+        // Unvalidated forward iTOW after lock must be flagged without advancing last_tow.
+        set_tow(460000000u);
+        for (unsigned i = 0; i < 100; ++i) CHECK(cold_boot.feed(ubx[i], 5000 + i, frame) == (i == 99));
+        CHECK(frame.flags & drone::sensor_source_time_error);
+        // Real GPS re-lock at 450001000 must succeed without a false reversal fault.
+        ubx[17] = 0x03;
+        set_tow(450001000u);
+        for (unsigned i = 0; i < 100; ++i) CHECK(cold_boot.feed(ubx[i], 6000 + i, frame) == (i == 99));
+        CHECK(!(frame.flags & drone::sensor_source_time_error));
         ubx[17] = 0x00;
     }
     std::puts("Sensor register drivers, bounds, conversion lifecycle and UBX parsing passed");

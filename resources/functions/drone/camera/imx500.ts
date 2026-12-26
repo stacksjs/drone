@@ -85,18 +85,24 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
     const reader = child.stdout.getReader()
     activeReader = reader
     const decoder = new TextDecoder('utf-8', { fatal: true })
+    const packetLimit = 1000000
     let pending = ''
     try {
       while (!stopped) {
         const { value, done } = await reader.read()
         if (done || stopped) break
-        if (pending.length + value.byteLength > 1000000) throw new RangeError('Camera worker exceeded packet limit')
-        pending += decoder.decode(value, { stream: true })
-        if (pending.length > 1000000) throw new RangeError('Camera worker exceeded packet limit')
-        let newline
-        while (!stopped && (newline = pending.indexOf('\n')) >= 0) {
-          const line = pending.slice(0, newline)
-          pending = pending.slice(newline + 1)
+        let offset = 0
+        while (!stopped && offset < value.byteLength) {
+          const nl = value.indexOf(0x0a, offset)
+          const end = nl >= 0 ? nl : value.byteLength
+          const slice = value.subarray(offset, end)
+          if (pending.length + slice.byteLength > packetLimit) throw new RangeError('Camera worker exceeded packet limit')
+          pending += decoder.decode(slice, { stream: nl < 0 })
+          if (pending.length > packetLimit) throw new RangeError('Camera worker exceeded packet limit')
+          if (nl < 0) break
+          const line = pending
+          pending = ''
+          offset = nl + 1
           if (!line) continue
           const packet: unknown = JSON.parse(line)
           // Sample the local clock first so a scheduling gap can only age a frame.
@@ -116,8 +122,10 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
       }
     }
     catch (error) {
+      terminate()
       await Promise.race([stderrDone, Bun.sleep(100)])
-      const detail = sanitizeWorkerStderr(stderrTail) ?? (error instanceof Error ? sanitizeWorkerStderr(error.message) : null)
+      const messageDetail = error instanceof Error ? sanitizeWorkerStderr(error.message) : null
+      const detail = messageDetail ?? sanitizeWorkerStderr(stderrTail)
       fail(detail
         ? `Camera worker failed or supplied invalid/stale inference (${detail}); restart explicitly`
         : 'Camera worker failed or supplied invalid/stale inference; restart explicitly')

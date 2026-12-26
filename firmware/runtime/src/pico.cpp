@@ -121,7 +121,7 @@ int main() {
     irq_set_enabled(UART0_IRQ, true);
     uart_set_irq_enables(uart0, true, false);
     const auto origin = time_us_64();
-    auto& runtime = *new (runtime_storage) drone::Runtime(boot, watchdog_caused_reboot(), origin);
+    auto& runtime = *new (runtime_storage) drone::Runtime(boot, watchdog_enable_caused_reboot(), origin);
 #if DRONE_DELTA_BENCH
     auto& deltas = *new (deltas_storage) drone::DeltaBench(origin);
 #endif
