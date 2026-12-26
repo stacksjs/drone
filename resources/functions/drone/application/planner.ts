@@ -1,7 +1,7 @@
 import type { AerialApplicationAircraft, AerialApplicationPlan, ApplicationConfig, ApplicationPlan } from './types'
 import type { VolumeXY } from '../volumes/types'
 import type { VehicleMissionPlan, VehicleMissionTask } from '../vehicles/types'
-import { volumeBounds, volumeIntersectConvex, volumeOnSegment, volumeSegmentsTouch, volumeSignedArea, volumeTriangulateRing } from '../volumes/geometry'
+import { gridExtentCount, volumeBounds, volumeIntersectConvex, volumeOnSegment, volumeSegmentsTouch, volumeSignedArea, volumeTriangulateRing } from '../volumes/geometry'
 import { validateVehicleMission } from '../missions/vehicle'
 import { multirotorModel } from '../controls/model'
 import { validatePlainData } from '../shared/plain-data'
@@ -101,7 +101,7 @@ export function validateApplicationConfig(input: unknown): ApplicationConfig {
   }
   number(c.gridResolutionM, .05, 10, 'grid resolution')
   const [n0, e0, n1, e1] = volumeBounds(c.boundary)
-  if (Math.ceil((n1 - n0) / c.gridResolutionM) * Math.ceil((e1 - e0) / c.gridResolutionM) > 512) fail('512 cell grid budget')
+  if (gridExtentCount(n0, n1, c.gridResolutionM) * gridExtentCount(e0, e1, c.gridResolutionM) > 512) fail('512 cell grid budget')
   fields(c.material, ['id', 'batch', 'kind', 'unit', 'densityKgPerL', 'initialAmount']); id(c.material.id); id(c.material.batch)
   fields(c.implement, ['type', 'swathM', 'footprintLengthM', 'fallTimeS', 'minSpeedMps', 'maxSpeedMps'])
   const liquid = c.implement.type === 'sprayer'

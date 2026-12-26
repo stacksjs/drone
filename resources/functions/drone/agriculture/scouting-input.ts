@@ -1,3 +1,5 @@
+import { splitStrictAsciiLines } from '../shared/browser-files'
+
 export const scoutingByteLimit = 262144
 export const tasks = ['pest', 'animal-presence', 'fence-damage', 'irrigation-need', 'harvest-ready'] as const
 export const sources = ['synthetic', 'benchmark', 'field'] as const
@@ -10,8 +12,7 @@ export function label<T extends string>(value: string | undefined, allowed: read
 }
 
 export function lines(text: string, limit = scoutingByteLimit) {
-  if (typeof text !== 'string' || text.length > limit || /[^\x20-\x7E\r\n]/.test(text)) invalid()
-  const rows = text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+  const rows = splitStrictAsciiLines(text, limit, invalid)
   if (rows.length < 3 || rows.length > 10002) invalid()
   return rows
 }

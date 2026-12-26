@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { splitStrictAsciiLines } from '../shared/browser-files'
 import type { analyzeFarmCosts } from './cost-ledger'
 
 type Analysis = ReturnType<typeof analyzeFarmCosts>
@@ -52,8 +53,7 @@ function cuts(fleet: Cost, reference: Cost) {
 }
 
 export function auditCrewTime(text: string, digest: string, { attempts, report }: Analysis) {
-  if (!text || text.length > crewByteLimit || /[^\x20-\x7E\r\n]/.test(text)) invalid()
-  const lines = text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+  const lines = splitStrictAsciiLines(text, crewByteLimit, invalid)
   if (lines[0] !== 'farm-crew-v1,' + digest || lines[1] !== 'attempt,worker,activity,startUtc,endUtc' || lines.length < 3) invalid()
   const rows = lines.slice(2).map(line => {
     const fields = line.split(',')

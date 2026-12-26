@@ -5,7 +5,7 @@ import type { ParcelBounds } from './parcels'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { nearestView } from '../mapping/nearest-view'
 import { nedToGeodetic } from '../estimation/frames'
-import { volumeBounds, volumeBoundsOverlap, volumeInsideRing } from '../volumes/geometry'
+import { gridCellBounds, gridExtentCount, volumeBounds, volumeBoundsOverlap, volumeInsideRing } from '../volumes/geometry'
 import { areaPieces, intersectPieces, piecesArea } from './parcels'
 import { cachedAgricultureCalibration, validateAgricultureRun } from './evidence'
 import { calibrateAgricultureImage } from './radiometry'
@@ -18,7 +18,7 @@ export function processAgriculture(input: AgricultureRun): AgricultureLayer {
 export function processValidatedAgriculture(run: AgricultureRun): AgricultureLayer {
   const config = run.plan.config, survey = config.survey
   const [northMinM, eastMinM, northMaxM, eastMaxM] = volumeBounds(survey.boundary), resolutionM = config.gridResolutionM
-  const rows = Math.ceil((northMaxM - northMinM) / resolutionM), columns = Math.ceil((eastMaxM - eastMinM) / resolutionM)
+  const rows = gridExtentCount(northMinM, northMaxM, resolutionM), columns = gridExtentCount(eastMinM, eastMaxM, resolutionM)
   if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(columns) || rows < 1 || columns < 1 || rows * columns > 4096) throw new RangeError('Agriculture layer exceeds 4096 cells')
   const field = areaPieces(survey.boundary, survey.holes)
   function support(bounds: ParcelBounds, pieces = field) {
@@ -41,7 +41,7 @@ export function processValidatedAgriculture(run: AgricultureRun): AgricultureLay
   const cells: AgricultureCell[] = []
   let fieldAreaM2 = 0, observedAreaM2 = 0, weightedNdvi = 0
   for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
-    const n1 = northMaxM - row * resolutionM, n0 = Math.max(northMinM, n1 - resolutionM), e0 = eastMinM + column * resolutionM, e1 = Math.min(eastMaxM, e0 + resolutionM)
+    const [n0, e0, n1, e1] = gridCellBounds(northMinM, eastMinM, northMaxM, eastMaxM, resolutionM, row, column, rows, columns)
     const north = (n0 + n1) / 2, east = (e0 + e1) / 2
     const positionM: SensorVector = [north, east, survey.terrain.downAtOriginM + survey.terrain.gradient[0] * north + survey.terrain.gradient[1] * east]
     const bounds: ParcelBounds = [n0, e0, n1, e1], areaM2 = support(bounds)

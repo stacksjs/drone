@@ -1,3 +1,4 @@
+import { splitStrictAsciiLines } from '../shared/browser-files'
 import { countScouting } from './scouting-counts'
 
 export const harvestByteLimit = 1024 * 1024
@@ -7,8 +8,7 @@ async function hash(text: string) {
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 function lines(text: string) {
-  if (typeof text !== 'string' || text.length > harvestByteLimit || /[^\x20-\x7E\r\n]/.test(text)) invalid()
-  return text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+  return splitStrictAsciiLines(text, harvestByteLimit, invalid)
 }
 function fields(row: string | undefined, count: number) {
   const values = row?.split(',')

@@ -14,6 +14,7 @@ import type { SurfaceGeometry, SurfaceMetadata } from '../volumes/types'
 import type { SurveyLane, SurveyPlan } from './types'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { nedToGeodetic } from '../estimation/frames'
+import { isPlainRecord } from '../shared/plain-data'
 import { volumeLimits } from '../volumes/validation'
 import { createUtmProjector, utmPoint } from './utm'
 
@@ -66,14 +67,44 @@ export interface TerrainCheck {
 
 function fail(reason: string): never { throw new TypeError(`Invalid terrain check: ${reason}`) }
 export function validateTerrainRequest(input: unknown): TerrainCheckRequest {
-  const r = input as TerrainCheckRequest, keys = ['version', 'surface', 'clearanceM', 'horizontalM', 'verticalM', 'launchReliefM', 'minimumOverlap']
-  if (!r || typeof r !== 'object' || Object.keys(r).length !== keys.length || keys.some(k => !Object.hasOwn(r, k)) || r.version !== 1 || !['highest-object', 'bare-ground'].includes(r.surface)) fail('request fields')
-  const within = (n: unknown, min: number, max: number, name: string) => { if (typeof n !== 'number' || !Number.isFinite(n) || n < min || n > max) fail(name) }
-  within(r.clearanceM, .5, 100, 'clearance'); within(r.horizontalM, .1, 50, 'horizontal margin'); within(r.verticalM, 0, 50, 'vertical margin'); within(r.launchReliefM, 0, 2, 'launch relief')
-  if (!r.minimumOverlap || typeof r.minimumOverlap !== 'object' || Object.keys(r.minimumOverlap).length !== 3) fail('overlap')
-  within(r.minimumOverlap.front, .05, .9, 'front overlap'); within(r.minimumOverlap.side, .05, .9, 'side overlap')
-  within(r.minimumOverlap.share, .5, 1, 'overlap share')
-  return structuredClone(r)
+  const keys = ['version', 'surface', 'clearanceM', 'horizontalM', 'verticalM', 'launchReliefM', 'minimumOverlap'] as const
+  if (!isPlainRecord(input) || Object.getOwnPropertySymbols(input).length > 0 || Object.keys(input).length !== keys.length) fail('request fields')
+  const values: Record<string, unknown> = {}
+  for (const k of keys) {
+    const desc = Object.getOwnPropertyDescriptor(input, k)
+    if (!desc?.enumerable || !('value' in desc)) fail('request fields')
+    values[k] = desc.value
+  }
+  if (values.version !== 1 || (values.surface !== 'highest-object' && values.surface !== 'bare-ground')) fail('request fields')
+  const within = (n: unknown, min: number, max: number, name: string): number => {
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < min || n > max) fail(name)
+    return n
+  }
+  const clearanceM = within(values.clearanceM, .5, 100, 'clearance')
+  const horizontalM = within(values.horizontalM, .1, 50, 'horizontal margin')
+  const verticalM = within(values.verticalM, 0, 50, 'vertical margin')
+  const launchReliefM = within(values.launchReliefM, 0, 2, 'launch relief')
+  const rawOverlap = values.minimumOverlap
+  const overlapKeys = ['front', 'side', 'share'] as const
+  if (!isPlainRecord(rawOverlap) || Object.getOwnPropertySymbols(rawOverlap).length > 0 || Object.keys(rawOverlap).length !== overlapKeys.length) fail('overlap')
+  const overlapValues: Record<string, unknown> = {}
+  for (const k of overlapKeys) {
+    const desc = Object.getOwnPropertyDescriptor(rawOverlap, k)
+    if (!desc?.enumerable || !('value' in desc)) fail('overlap')
+    overlapValues[k] = desc.value
+  }
+  const front = within(overlapValues.front, .05, .9, 'front overlap')
+  const side = within(overlapValues.side, .05, .9, 'side overlap')
+  const share = within(overlapValues.share, .5, 1, 'overlap share')
+  return {
+    version: 1,
+    surface: values.surface,
+    clearanceM,
+    horizontalM,
+    verticalM,
+    launchReliefM,
+    minimumOverlap: { front, side, share },
+  }
 }
 
 /** Flatten a row-major elevation grid once into a Float64Array (`null` -> `NaN`). */
@@ -224,7 +255,7 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
   const exact = flattenGrid(grid)
   const scratch = new Float64Array(exact.length)
   const nearby = windowed(exact, grid.width, grid.height, cells(request.horizontalM), true, scratch)
-  const imaged = cells(plan.footprintM.across * Math.SQRT1_2 + Math.hypot(camera.originBodyM[0], camera.originBodyM[1]))
+  const imaged = cells(0.5 * Math.hypot(plan.footprintM.across, plan.footprintM.along) + Math.hypot(camera.originBodyM[0], camera.originBodyM[1]))
   const highest = windowed(exact, grid.width, grid.height, imaged, true, scratch)
   const lowest = windowed(exact, grid.width, grid.height, imaged, false, scratch)
 

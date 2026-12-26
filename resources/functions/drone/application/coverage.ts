@@ -1,7 +1,7 @@
 import type { ApplicationConfig, ApplicationRelease, ApplicationReport } from './types'
 import type { RecordedApplicationRun } from './runtime-types'
 import type { VolumeXY } from '../volumes/types'
-import { volumeBounds, volumeBoundsOverlap, volumeClipHalfPlane, volumeCross2D, volumeIntersectConvex, volumeSignedArea, volumeTriangulateRing } from '../volumes/geometry'
+import { gridCellBounds, gridExtentCount, volumeBounds, volumeBoundsOverlap, volumeClipHalfPlane, volumeCross2D, volumeIntersectConvex, volumeSignedArea, volumeTriangulateRing } from '../volumes/geometry'
 import { validateApplicationConfig } from './planner'
 import { validateApplicationRun } from './evidence'
 
@@ -101,12 +101,12 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
   }
   const zones = config.prescription.map(zone => ({ zone, polygons: volumeTriangulateRing(zone.polygon).map(points => polygon(points)).filter((p): p is Polygon => p !== null) }))
   const [nMin, eMin, nMax, eMax] = volumeBounds(config.boundary), resolution = config.gridResolutionM
-  const rows = Math.ceil((nMax - nMin) / resolution), columns = Math.ceil((eMax - eMin) / resolution)
+  const rows = gridExtentCount(nMin, nMax, resolution), columns = gridExtentCount(eMin, eMax, resolution)
   if (rows * columns > applicationCoverageLimits.cells) throw new RangeError('Application coverage exceeds 512 cells')
   const cells: { report: ApplicationReport['cells'][number], rectangle: Polygon, passes: Map<string, Polygon[]>, unknown: Polygon[] }[] = []
   let fieldAreaM2 = 0, treatableAreaM2 = 0
   for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
-    const northMax = nMax - row * resolution, northMin = Math.max(nMin, northMax - resolution), eastMin = eMin + column * resolution, eastMax = Math.min(eMax, eastMin + resolution)
+    const [northMin, eastMin, northMax, eastMax] = gridCellBounds(nMin, eMin, nMax, eMax, resolution, row, column, rows, columns)
     const rectangle = polygon([[northMin, eastMin], [northMax, eastMin], [northMax, eastMax], [northMin, eastMax]])!, area = support(rectangle)
     let prescribedAmount = 0
     const prescriptionIds: string[] = []

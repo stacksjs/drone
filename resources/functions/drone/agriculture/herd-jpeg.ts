@@ -7,6 +7,35 @@ export function checkHerdJpegSize(bytes: number) {
     throw new HerdJpegSizeError(`This JPEG is ${bytes.toLocaleString('en-US')} bytes. The limit is ${maxJpegBytes.toLocaleString('en-US')} bytes (16 MiB). Leave this photo unassessed.`)
 }
 
+function checkExifOrientation(bytes: Uint8Array, view: DataView, payloadStart: number, payloadLen: number, invalid: () => never) {
+  // Only inspect standard Exif APP1 payloads ("Exif\0\0"). Non-Exif APP1 (e.g. XMP) is ignored.
+  if (payloadLen < 6
+    || bytes[payloadStart] !== 0x45 || bytes[payloadStart + 1] !== 0x78
+    || bytes[payloadStart + 2] !== 0x69 || bytes[payloadStart + 3] !== 0x66
+    || bytes[payloadStart + 4] !== 0x00 || bytes[payloadStart + 5] !== 0x00) {
+    return
+  }
+  const tiffStart = payloadStart + 6, tiffLen = payloadLen - 6
+  if (tiffLen < 8) invalid()
+  const b0 = bytes[tiffStart], b1 = bytes[tiffStart + 1]
+  const littleEndian = b0 === 0x49 && b1 === 0x49 ? true : b0 === 0x4D && b1 === 0x4D ? false : invalid()
+  if (view.getUint16(tiffStart + 2, littleEndian) !== 42) invalid()
+  const ifdOffset = view.getUint32(tiffStart + 4, littleEndian)
+  if (ifdOffset < 8 || ifdOffset + 2 > tiffLen) invalid()
+  const entries = view.getUint16(tiffStart + ifdOffset, littleEndian)
+  if (ifdOffset + 2 + entries * 12 > tiffLen) invalid()
+  for (let i = 0; i < entries; i++) {
+    const entry = tiffStart + ifdOffset + 2 + i * 12
+    const tag = view.getUint16(entry, littleEndian)
+    if (tag !== 0x0112) continue
+    const type = view.getUint16(entry + 2, littleEndian)
+    const count = view.getUint32(entry + 4, littleEndian)
+    if (type !== 3 || count !== 1) invalid()
+    const orientation = view.getUint16(entry + 8, littleEndian)
+    if (orientation !== 1) invalid()
+  }
+}
+
 // Check the primary frame before allocating decoded pixels. EXIF thumbnails
 // may have their own EOI. Camera padding after the primary EOI stays hashed.
 export function jpegFrame(bytes: Uint8Array) {
@@ -32,6 +61,9 @@ export function jpegFrame(bytes: Uint8Array) {
     if (offset + 2 > bytes.length || marker === 0 || (marker >= 208 && marker <= 217)) invalid()
     const size = view.getUint16(offset)
     if (size < 2 || offset + size > bytes.length) invalid()
+    if (marker === 225) {
+      checkExifOrientation(bytes, view, offset + 2, size - 2, invalid)
+    }
     if (marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204) {
       if (frame || (marker !== 192 && marker !== 194) || size < 11 || bytes[offset + 2] !== 8 || size !== 8 + 3 * bytes[offset + 7]!) invalid()
       const height = view.getUint16(offset + 3), width = view.getUint16(offset + 5)

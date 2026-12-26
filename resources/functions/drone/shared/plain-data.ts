@@ -130,8 +130,7 @@ export function validatePlainData(input: unknown, limits: PlainDataLimits): void
       if (maxTypedArrayLength && length > maxTypedArrayLength(v)) onError('raster resource bound')
       raw += typedByteLength.call(v) as number
       if (raw > maxRawBytes) onError('raw image resource bound')
-      // Avoid multi-megabyte string allocations from Object.getOwnPropertyNames on large rasters.
-      if (length <= 4096 && Object.getOwnPropertyNames(v).length !== length) onError('extra raster properties')
+      if (Object.getOwnPropertyNames(v).length !== length) onError('extra raster properties')
       if (countTypedArrayWireBytes) {
         add(2, true)
         for (let i = 0; i < length; i++) {

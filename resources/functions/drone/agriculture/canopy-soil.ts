@@ -1,4 +1,5 @@
 import type { analyzeCanopy } from './canopy'
+import { parseJsonSafe } from '../shared/browser-files'
 import { canopyByteLimit, id, invalid, numeric, record, time } from './canopy-input'
 import { digest } from './canopy-digest'
 import { soilCentre, soilReading } from './soil-reading'
@@ -8,7 +9,7 @@ type Report = ReturnType<typeof analyzeCanopy>
 
 function read(text: string, fields: string) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > canopyByteLimit) invalid()
-  return record(JSON.parse(text), fields)
+  return record(parseJsonSafe(text, invalid), fields)
 }
 
 /** Compare a preselected roster, including non-peak cells, to independent probe readings.

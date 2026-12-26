@@ -2,6 +2,7 @@ import type { AgricultureConfig, AgriculturePlan } from './types'
 import type { SurveyModel } from '../mapping/planner'
 import { createSurveyPlan } from '../mapping/planner'
 import { validatePlainData } from '../shared/plain-data'
+import { gridExtentCount, volumeBounds } from '../volumes/geometry'
 import { areaPieces, intersectPieces, parcelRing, parcelRingProblem, piecesArea } from './parcels'
 import { validateAgricultureRadiometry } from './radiometry'
 
@@ -34,8 +35,8 @@ export function createAgriculturePlan(input: unknown, model: SurveyModel = 'scal
   if (width * height > 65536) fail('pixel bound')
   config.radiometry = validateAgricultureRadiometry(config.radiometry, width, height)
   if (!Number.isFinite(config.gridResolutionM) || config.gridResolutionM < .025 || config.gridResolutionM > 2) fail('grid resolution')
-  const ns = survey.config.boundary.map(p => p[0]), es = survey.config.boundary.map(p => p[1])
-  const rows = Math.ceil((Math.max(...ns) - Math.min(...ns)) / config.gridResolutionM), columns = Math.ceil((Math.max(...es) - Math.min(...es)) / config.gridResolutionM)
+  const [nMin, eMin, nMax, eMax] = volumeBounds(survey.config.boundary)
+  const rows = gridExtentCount(nMin, nMax, config.gridResolutionM), columns = gridExtentCount(eMin, eMax, config.gridResolutionM)
   if (rows * columns > 4096) fail('grid cell bound')
   if (!Array.isArray(config.parcels) || config.parcels.length < 1 || config.parcels.length > 32) fail('parcel count')
   const ids = new Set<string>(), field = areaPieces(survey.config.boundary, survey.config.holes)
@@ -51,7 +52,7 @@ export function createAgriculturePlan(input: unknown, model: SurveyModel = 'scal
       continue
     }
     if (!Array.isArray(parcel.boundsM) || parcel.boundsM.length !== 4 || parcel.boundsM.some(n => !Number.isFinite(n) || Math.abs(n) > 500) || parcel.boundsM[0] >= parcel.boundsM[2] || parcel.boundsM[1] >= parcel.boundsM[3]) fail('parcel bounds')
-    if (parcel.boundsM[2] <= Math.min(...ns) || parcel.boundsM[0] >= Math.max(...ns) || parcel.boundsM[3] <= Math.min(...es) || parcel.boundsM[1] >= Math.max(...es)
+    if (parcel.boundsM[2] <= nMin || parcel.boundsM[0] >= nMax || parcel.boundsM[3] <= eMin || parcel.boundsM[1] >= eMax
       || piecesArea(intersectPieces(areaPieces(parcelRing(parcel)), field)) <= 1e-9) fail('parcel outside field bounds')
   }
   for (let i = 0; i < config.parcels.length; i++) for (let j = i + 1; j < config.parcels.length; j++) {

@@ -1,3 +1,4 @@
+import { splitStrictAsciiLines } from '../shared/browser-files'
 import { auditHerdOriginals } from './herd-originals'
 import { herdByteLimit, herdDigest } from './herd'
 import { checkTrialMethod, digest, numberField, trialMethod } from './herd-trial'
@@ -15,8 +16,7 @@ interface Frame {
 function invalid(): never { throw new TypeError('Invalid cattle evaluation') }
 // A frame with no boxes must still be declared. Missing work cannot score as empty.
 function parse(source: string, role: 'labels' | 'predictions') {
-  if (typeof source !== 'string' || Buffer.byteLength(source) > herdByteLimit || /[^\x20-\x7e\r\n]/.test(source)) invalid()
-  const lines = source.replaceAll('\r\n', '\n').replace(/\n$/, '').split('\n', 2 + 256 * 129)
+  const lines = splitStrictAsciiLines(source, herdByteLimit, invalid, 2 + 256 * 129)
   const header = lines[0]!.split(',')
   if (header[0] !== 'cattle-' + role + '-v1' || header.length !== (role === 'labels' ? 3 : 7)) invalid()
   const [, kind, count] = header
@@ -143,8 +143,7 @@ export function scoreHerdBoxes(labelsCsv: string, predictionsCsv: string) {
 // A label-free inventory is reviewed before reading the detector return.
 // Flight IDs are global within an inventory, including across farms.
 function parseSplit(csv: string, withOriginals: boolean) {
-  if (Buffer.byteLength(csv) > herdByteLimit || /[^\x20-\x7e\r\n]/.test(csv)) invalid()
-  const lines = csv.replaceAll('\r\n', '\n').replace(/\n$/, '').split('\n', 8194)
+  const lines = splitStrictAsciiLines(csv, herdByteLimit, invalid, 8194)
   const header = lines[0]!.split(',')
   const kind = header[1]
   if (header.length !== 4 || (withOriginals ? !['cattle-split-v2', 'cattle-split-v3'].includes(header[0]!) : header[0] !== 'cattle-split-v1')

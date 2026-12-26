@@ -4,7 +4,7 @@ import { compareHerdReference, herdMapMatches } from './herd-reference'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { registeredGeoTiff } from '../mapping/geotiff'
 import { utmPoint } from '../mapping/utm'
-import { escapeXml } from '../shared/browser-files'
+import { escapeXml, formatUtcIso } from '../shared/browser-files'
 import { analyzeHerd, herdDigest } from './herd'
 import { herdHistory } from './herd-history'
 
@@ -20,7 +20,7 @@ function inspectionMap(report: Report) {
   const parts = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="660" viewBox="0 0 1020 660" font-family="system-ui,sans-serif">',
     '<title>Thermal pasture inspection, north up</title><rect width="1020" height="660" fill="#faf9f4"/>',
-    text(40, 38, report.source.toUpperCase() + '   /   ' + new Date(report.asOfMs).toISOString(), 13),
+    text(40, 38, report.source.toUpperCase() + '   /   ' + formatUtcIso(report.asOfMs), 13),
     text(40, 79, 'Pasture heat signatures', 32),
     text(40, 111, 'North up   /   ' + width * cellMm / 1000 + ' m by ' + height * cellMm / 1000 + ' m   /   ' + cellMm / 1000 + ' m cells'),
     `<g transform="translate(${left} ${top}) scale(${scale})" shape-rendering="crispEdges">`,

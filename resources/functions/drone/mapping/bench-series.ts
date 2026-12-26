@@ -1,6 +1,7 @@
-import { lstat } from 'node:fs/promises'
+import { lstat, opendir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { parseJsonSafe } from '../shared/browser-files'
 import { int } from '../agriculture/patrol-input'
 import { piBoard, piMeasurements, piSeriesMonitor } from '../agriculture/pi-health'
 import { memoryReading } from '../agriculture/pi-memory'
@@ -18,6 +19,21 @@ function requireMatch(ok: boolean): asserts ok {
   if (!ok) throw new TypeError('Invalid bench series')
 }
 
+function invalidBenchSeries(): never { throw new TypeError('Invalid bench series') }
+
+async function expectEntries(dir: string, allowed: ReadonlyMap<string, 'file' | 'dir'>) {
+  const seen = new Set<string>()
+  const handle = await opendir(dir)
+  for await (const entry of handle) {
+    if (entry.isSymbolicLink()) invalidBenchSeries()
+    const expected = allowed.get(entry.name)
+    if (!expected || seen.has(entry.name)) invalidBenchSeries()
+    if (expected === 'file' ? !entry.isFile() : !entry.isDirectory()) invalidBenchSeries()
+    seen.add(entry.name)
+  }
+  if (seen.size !== allowed.size) invalidBenchSeries()
+}
+
 const read = (path: string, maxBytes: number) => readMissionFile(path, { preserveBom: true, maxBytes })
 
 export interface CheckedFrame {
@@ -33,13 +49,24 @@ export interface CheckedFrame {
 export async function verifyBenchSeries(directory: string, digest: string, reproduceImages = false) {
   requireMatch(!!directory && /^[a-f0-9]{64}$/.test(digest))
   requireMatch((await lstat(directory)).isDirectory() && (await lstat(join(directory, 'index'))).isDirectory())
+  await expectEntries(join(directory, 'index'), new Map([['manifest.json', 'file']]))
   const frames: CheckedFrame[] = []
   let correction: ReturnType<typeof prepareStillCorrection> | undefined
   const source = await read(join(directory, 'index/manifest.json'), 1024 * 1024)
   requireMatch(pestHash(source) === digest)
-  const index = JSON.parse(source)
+  const index = parseJsonSafe(source, invalidBenchSeries) as Record<string, any>
   const storage = seriesCapacity({ profile: index.storage.profile, perSeriesMiB: index.storage.perSeriesMiB, maxCycleMs: index.storage.maxCycleMs })
   const count = int(index.count, 2, storage.photoLimit)
+  const rootAllowed = new Map<string, 'file' | 'dir'>([['index', 'dir']])
+  for (let s = 1; s <= count; s++) rootAllowed.set('frame-' + String(s).padStart(3, '0'), 'dir')
+  await expectEntries(directory, rootAllowed)
+  const frameAllowed = new Map<string, 'file' | 'dir'>([
+    ['manifest.json', 'file'],
+    ['capture.json', 'file'],
+    ['calibration.json', 'file'],
+    ['capture.jpg', 'file'],
+    ['image.png', 'file'],
+  ])
   requireMatch(isDeepStrictEqual(index.storage, storage) && index.budgetBytes === storage.indexBytes + count * storage.frameBytes
     && index.physicalFlightEnabled === false && index.georeferenced === false && index.physicalAccuracyVerified === false
     && Array.isArray(index.frames) && index.frames.length === count)
@@ -54,9 +81,10 @@ export async function verifyBenchSeries(directory: string, digest: string, repro
     requireMatch(row.name === name && row.sequence === sequence)
     const root = join(directory, name)
     requireMatch((await lstat(root)).isDirectory())
+    await expectEntries(root, frameAllowed)
     const metadata = await read(join(root, 'manifest.json'), 65536)
     requireMatch(row.manifestSha256 === pestHash(metadata))
-    const manifest = JSON.parse(metadata)
+    const manifest = parseJsonSafe(metadata, invalidBenchSeries) as Record<string, any>
     const raw = await read(join(root, 'capture.json'), 65536)
     const calibration = await read(join(root, 'calibration.json'), 512 * 1024)
     const jpeg = await readBytes(join(root, 'capture.jpg'), payloadLimits.maxImageBytes, 16)
@@ -69,7 +97,7 @@ export async function verifyBenchSeries(directory: string, digest: string, repro
     requireMatch(png.readUInt32BE(16) === 640 && png.readUInt32BE(20) === 480)
     if (!reproduceImages) checkPng(png)
     frameTotal += bytes
-    const capture: PayloadCaptureResult = JSON.parse(raw)
+    const capture = parseJsonSafe(raw, invalidBenchSeries) as PayloadCaptureResult
     const { command, camera, capturedAtMs, clockUncertaintyMs, receivedAtMs, acknowledgedAtMs, exposureTimeUs } = capture
     validateCameraDescriptor(camera)
     if (!last) {

@@ -1,4 +1,4 @@
-import { escapeXml } from '../shared/browser-files'
+import { escapeXml, formatUtcIso } from '../shared/browser-files'
 import type { analyzeHerd } from './herd'
 import { type compareHerdReference, herdMapMatches } from './herd-reference'
 import type { prepareHerdView } from './herd-view'
@@ -43,7 +43,7 @@ export function herdOverlay(report: Report, view: Overlay, comparison: Compariso
     '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="874" viewBox="0 0 960 874" font-family="system-ui,sans-serif">',
     '<title>Thermal groups and independent marks on a registered pasture photograph</title>',
     '<rect width="960" height="874" fill="#faf9f4"/>',
-    text(40, 37, report.source.toUpperCase() + '   /   PASTURE REVIEW   /   ' + new Date(report.asOfMs).toISOString(), 15),
+    text(40, 37, report.source.toUpperCase() + '   /   PASTURE REVIEW   /   ' + formatUtcIso(report.asOfMs), 15),
     text(40, 82, summary, 31),
     text(40, 116, count(report.candidateCount, 'candidate') + '   /   ' + count(report.unresolvedGroups, 'unresolved group') + '   /   ' + count(view.marks.length, 'mark') + '   /   North up'),
     `<image x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none" href="data:image/png;base64,${view.photo.toString('base64')}"/>`,

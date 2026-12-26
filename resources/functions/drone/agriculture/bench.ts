@@ -1,4 +1,6 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
+import { link, mkdir, open, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { processApplication } from '../application/coverage'
 import { simulateAerialApplication } from '../application/runtime'
@@ -72,6 +74,27 @@ export async function runFarmBench(examples: string, directory: string, piHealth
     heatCandidates: herd.summary.candidateCount, herdSha256: tracked.manifestSha256, continuedSignatures: tracked.continued,
     waterMode: dry.status, waterEmitted: water.emittedAmount,
   }
-  await writeFile(join(directory, 'receipt.json'), JSON.stringify(receipt) + '\n', { flag: 'wx', mode: 0o600 })
+  const receiptPayload = JSON.stringify(receipt) + '\n'
+  const receiptPath = join(directory, 'receipt.json')
+  const pendingPath = join(directory, `.receipt.${randomUUID()}.pending`)
+  let pendingWritten = false
+  try {
+    const fh = await open(pendingPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
+    try {
+      await fh.writeFile(receiptPayload, 'utf8')
+      await fh.sync()
+      pendingWritten = true
+    }
+    finally { await fh.close() }
+    await link(pendingPath, receiptPath)
+    await unlink(pendingPath)
+    pendingWritten = false
+    const dir = await open(directory, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0))
+    try { await dir.sync() }
+    finally { await dir.close() }
+  }
+  finally {
+    if (pendingWritten) await unlink(pendingPath).catch(() => {})
+  }
   return receipt
 }

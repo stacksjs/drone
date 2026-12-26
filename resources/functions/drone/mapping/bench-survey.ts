@@ -6,6 +6,7 @@ import { pestHash } from '../agriculture/pests'
 import { startPiSeriesHealth } from '../agriculture/pi-health'
 import { readMissionFile } from '../missions/files'
 import { payloadLimits, fullStill } from '../payloads/types'
+import { parseJsonSafe } from '../shared/browser-files'
 import { readCaptureSchedule } from './check-captures'
 import { fullStillLens } from './full-still'
 import { captureSlot, publishCaptureSchedule, slotDirectory } from './scheduled-capture'
@@ -37,9 +38,10 @@ export function surveyThroughput(samples: Sample[], intervalMs: number) {
 
 // Include a receipt and filesystem overhead in addition to the five archived members.
 async function requireSpace(path: string, remaining: number, lensBytes: number) {
-  const { bavail, bsize } = await statfs(path)
-  const frameBytes = fullStill.maxImageBytes + photoArchiveLimits.single + lensBytes + 3 * 65536 + 10 * bsize
-  const free = bavail * bsize
+  const { bavail, bsize, frsize } = await statfs(path)
+  const blockSize = frsize || bsize
+  const frameBytes = fullStill.maxImageBytes + photoArchiveLimits.single + lensBytes + 3 * 65536 + 10 * blockSize
+  const free = bavail * blockSize
   if (!Number.isFinite(free) || free < visitArchiveLimits.reserve + remaining * frameBytes)
     throw new RangeError('Insufficient space for full still bench')
 }
@@ -48,8 +50,8 @@ export async function benchPlan(schedule: string, digest: string, flight: string
   const plan = await readCaptureSchedule(schedule, digest)
   if (!plan.surveyText || !/^[1-9][0-9]{0,2}$/.test(flight) || !/^[1-9][0-9]{0,2}$/.test(count))
     throw new TypeError('Supply a field survey, a flight and a frame count')
-  const survey = JSON.parse(plan.surveyText)
-  const interval = survey.nominalIntervalMs
+  const survey = parseJsonSafe(plan.surveyText, () => { throw new TypeError('Invalid field survey JSON') }) as { nominalIntervalMs?: unknown } | null
+  const interval = survey?.nominalIntervalMs
   const counts: number[] = []
   for (const entry of plan.slots) {
     if (entry.flight > counts.length + 1 || entry.directory !== slotDirectory(entry.flight, entry.slot))
@@ -57,7 +59,7 @@ export async function benchPlan(schedule: string, digest: string, flight: string
     counts[entry.flight - 1] = entry.slot
   }
   const planned = counts[Number(flight) - 1], frames = Number(count)
-  if (!planned || frames < 2 || frames > planned || !Number.isSafeInteger(interval) || interval < 1)
+  if (!planned || frames < 2 || frames > planned || typeof interval !== 'number' || !Number.isSafeInteger(interval) || interval < 1)
     throw new RangeError('Expected at least two frames within one planned flight')
   return { plan, counts, planned, frames, interval, surveyText: plan.surveyText }
 }

@@ -83,7 +83,7 @@ export interface FarmingCollectionDelivery {
   attempt: { manifestPath: 'attempt/manifest.json', manifestByteLength: number, manifestSha256: string }
 }
 
-function unavailable(): never { throw new Error('farming-collection-unavailable') }
+function unavailable(cause?: unknown): never { throw cause === undefined ? new Error('farming-collection-unavailable') : new Error('farming-collection-unavailable', { cause }) }
 const hash = sha256Hex
 function ordinary(value: unknown): void {
   validatePlainData(value, {
@@ -216,8 +216,7 @@ export async function collectFarmingObservation(requestJson: string, directory: 
     const producer: FarmingProducerObservation = { ...before, observationInterval: 'before-collection-and-after-dataset-readback', observationsUnchanged: true }
     // This private intended document is published only after the matching second observation.
     const producerJson = json(producer, 131072)
-    await mkdir(root, { mode: 0o700 })
-    // Validate the simulated run once, reuse its calibrated buffers, and encode directly.
+    // Validate the simulated run once, reuse its calibrated buffers, and verify byte limits before creating root.
     const run = validateAgricultureRun(simulateAgriculture({ config: request.config, ...request.simulation }))
     const recording = encodeValidatedAgricultureRun(run)
     if (Buffer.byteLength(recording, 'utf8') > agricultureEvidenceLimits.recordingBytes) throw new RangeError('farming-collection-limit')
@@ -226,6 +225,7 @@ export async function collectFarmingObservation(requestJson: string, directory: 
     const record = collectionRecord(request, bytes, run, layer, producerJson, recording)
     ordinary(record)
     if (Buffer.byteLength(JSON.stringify(record)) + 1 > 16776192) throw new RangeError('farming-collection-limit')
+    await mkdir(root, { mode: 0o700 })
     const dataset = await writeAgricultureDataset(join(root, 'dataset'), run, [], { recording, layer, layerJson })
     // Read back sequentially. These compare exact retained bytes, not only intended in-memory hashes.
     if (await readMissionFile(join(root, 'dataset/recording.json'), { maxBytes: 16777216, preserveBom: true }) !== recording) return unavailable()
@@ -243,7 +243,7 @@ export async function collectFarmingObservation(requestJson: string, directory: 
   }
   catch (error) {
     if (error instanceof RangeError && error.message === 'farming-collection-limit') throw error
-    return unavailable()
+    return unavailable(error)
   }
 }
 

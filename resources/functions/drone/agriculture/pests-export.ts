@@ -2,7 +2,7 @@ import type { ScoutStage } from './scout-diagnostics'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { verifyRgbCampaign } from '../mapping/registered-rgb'
 import { utmPoint } from '../mapping/utm'
-import { escapeXml } from '../shared/browser-files'
+import { escapeXml, formatUtcIso } from '../shared/browser-files'
 import { analyzePests, pestHash, pestReviews } from './pests'
 import { scoutingWorksheet } from './scouting'
 
@@ -47,7 +47,7 @@ function map(report: Report, samplingChecked: boolean) {
   const views = report.timeline.slice(-2)
   for (const [index, view] of views.entries()) {
     const x = 40 + index * 510, left = x + (470 - width * scale) / 2, top = 182 + (305 - height * scale) / 2
-    parts.push(text(x, 161, 'Visit ' + view.sequence + '   /   ' + new Date(view.capturedAtMs).toISOString().split('T')[0]!, 18))
+    parts.push(text(x, 161, 'Visit ' + view.sequence + '   /   ' + formatUtcIso(view.capturedAtMs).split('T')[0]!, 18))
     const area = view.patches.reduce((total, patch) => total + patch.areaM2, 0)
     if (view.alignment?.passed === false) parts.push(text(x + 258, 161, 'Check landmark alignment', 15, '#9d3924'))
     else parts.push(text(x + 331, 161, Number(area.toFixed(4)) + ' m² flagged', 15, '#9d3924'))
