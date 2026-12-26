@@ -104,7 +104,7 @@ These are finite software admission rules, not hard CPU, memory or scheduling
 bounds. Worker completion does not establish an individual OS thread join.
 
 The initial deployment target is the source Stacks app with a file-based Worker.
-The installed Stacks 0.75.301 realtime package provides the public
+The installed Stacks `^0.76.8` realtime package (since 0.75.301) provides the public
 `@stacksjs/realtime/stream` enqueue and close observers. The copied Action also
 passes a fresh-process module-loading and stream-lifecycle qualification, with
 source fallback denied. See [dependency source releases](dependency-source-releases.md).

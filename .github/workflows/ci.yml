@@ -37,7 +37,7 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: bun run roadmap:check
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-      - run: bun run parity:check
+      - run: bun run parity:check --run-evidence
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: bun scripts/qualify-public-safety-managed-budget.ts
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

@@ -45,7 +45,7 @@ status and the dependency roadmap. Buddy serves the documentation at `/docs`.
 
 ## Run it
 
-Requires Bun >= 1.4.4. The owner has a Raspberry Pi 5 with 8 GB RAM.
+Requires Bun 1.4.4 (pinned in `package.json`). The owner has a Raspberry Pi 5 with 8 GB RAM.
 
 **Fastest X500 + Raspberry Pi 5 setup:** see the [X500 + Pi 5 Quick Start](docs/x500-quickstart.md),
 or run `./scripts/setup-pi5.sh` on your Raspberry Pi 5 (`./buddy x500:setup` on a dev laptop).
@@ -116,7 +116,7 @@ acknowledgements. Host loss shows the last host snapshot separately from indepen
 
 These profiles use owned raw sensors, estimation, mission policy, controls and authority. Physical
 outputs remain inhibited. Read the [shared contract](docs/vehicles.md), [air model](docs/vehicles-air.md),
-[ground model](docs/vehicles-ground.md), [surface corrections](docs/vehicles-surface.md), [subsea pressure/DVL inspection](docs/vehicles-subsea.md) , [airship buoyancy](docs/vehicles-airship.md) and [helicopter rotors](docs/vehicles-helicopter.md).
+[ground model](docs/vehicles-ground.md), [surface corrections](docs/vehicles-surface.md), [subsea pressure/DVL inspection](docs/vehicles-subsea.md), [airship buoyancy](docs/vehicles-airship.md) and [helicopter rotors](docs/vehicles-helicopter.md).
 
 `./buddy vtol:hover` separately exercises [VTOL development](docs/vehicles-vtol.md):
 vertical takeoff, a nearby hover waypoint and contact-gated landing. The TypeScript library also

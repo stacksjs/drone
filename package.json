@@ -25,7 +25,7 @@
     "x500:bench": "./buddy x500:bench",
     "x500:camera-test": "./buddy x500:camera-test",
     "buddy": "./buddy",
-    "check": "./buddy lint && ./buddy lint --stx && ./buddy typecheck && bun run typecheck:runtime && bun run typecheck:views && ./buddy build:docs && bun run roadmap:check && bun run parity:check && bun scripts/qualify-public-safety-managed-budget.ts && python3 -m py_compile resources/functions/drone/camera/imx500_worker.py && python3 -m unittest discover -s tests/hardware && ./buddy test",
+    "check": "./buddy lint && ./buddy lint --stx && ./buddy typecheck && bun run typecheck:runtime && bun run typecheck:views && ./buddy build:docs && test -f dist/docs/.bunpress/index.html && bun run roadmap:check && bun run parity:check && bun scripts/qualify-public-safety-managed-budget.ts && python3 -m py_compile resources/functions/drone/camera/imx500_worker.py && python3 -m unittest discover -s tests/hardware && ./buddy test",
     "sitl": "bun scripts/sitl.ts",
     "typecheck:views": "stx typecheck 'resources/**/*.stx'",
     "sitl:px4": "bun scripts/px4-sitl.ts",
@@ -35,9 +35,7 @@
     "runtime:cli": "bun scripts/build-runtime-cli.ts",
     "typecheck:runtime": "bun x --bun tsc --noEmit -p tests/tsconfig.runtime.json",
     "parity:check": "bun scripts/parity-check.ts",
-    "parity:refresh": "bun scripts/parity-refresh.ts",
-    "typecheck:app": "bun x --bun tsc --noEmit -p tsconfig.json --pretty false",
-    "types:check": "bun run typecheck"
+    "parity:refresh": "bun scripts/parity-refresh.ts"
   },
   "dependencies": {
     "@stacksjs/actions": "^0.76.8",

@@ -5,13 +5,25 @@ on:
     branches: [main]
     paths:
       - .github/workflows/survey-arm64.yml
+      - .github/actions/setup-drone/action.yml
+      - package.json
+      - bun.lock
+      - bin/bunfig.toml
+      - bin/drone.ts
+      - examples/pests/route.json
       - scripts/qualify-distinct-visit.ts
       - scripts/qualify-archive-map.ts
+      - scripts/qualify-full-still.ts
+      - scripts/qualify-strip-map.ts
+      - scripts/qualify-visit-archive.ts
+      - scripts/reap-process.ts
       - scripts/lib/**
+      - resources/functions/artifacts/**
+      - resources/functions/drone/shared/**
+      - resources/functions/drone/agriculture/pests.ts
       - resources/functions/drone/mapping/**
       - resources/functions/drone/payloads/**
       - app/Commands/Mapping*.ts
-      - bin/drone.ts
 permissions:
   contents: read
 concurrency:

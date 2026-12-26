@@ -135,13 +135,18 @@ workspace, backed by `runX500Doctor()` and `publicX500Readiness()`. Its JSON res
 - `nextSteps`: ordered remediation hints
 - `physicalFlightEnabled`: `false`
 
-The endpoint scrubs USB device paths (`/dev/ttyACM*`, `/dev/serial/by-id/*`), host filesystem paths,
-secret lengths and `.local` hostnames before responding. Results are cached in memory for 5 seconds
-using a monotonic clock (`performance.now()`), and every response sets
-`Cache-Control: private, no-store`, `Cross-Origin-Resource-Policy: same-origin` and
-`X-Content-Type-Options: nosniff`. It returns HTTP `200` on success and HTTP `503`
-(`{ error: 'Readiness check unavailable' }`) if the readiness probe fails unexpectedly. It never
-opens serial ports for writing or sends actuator commands.
+The endpoint requires stateless bearer authorization (`Authorization: Bearer <DRONE_CAMERA_TOKEN>`,
+matching `/api/camera/state`) and rejects unexpected query parameters with HTTP `422`. Requests with
+a missing or invalid bearer token return HTTP `401`, and requests when `DRONE_CAMERA_TOKEN` is
+unconfigured return HTTP `503`.
+
+It scrubs USB device paths (`/dev/ttyACM*`, `/dev/serial/by-id/*`), host filesystem paths, secret
+lengths and `.local` hostnames before responding. Results are cached in memory for 5 seconds using a
+monotonic clock (`performance.now()`) with non-blocking single-flight refreshes, and every response
+sets `Cache-Control: private, no-store`, `Cross-Origin-Resource-Policy: same-origin`,
+`Vary: Authorization` and `X-Content-Type-Options: nosniff`. It returns HTTP `200` on success and
+HTTP `503` (`{ error: 'Readiness check unavailable' }`) if the readiness probe fails unexpectedly. It
+never opens serial ports for writing or sends actuator commands.
 
 Camera selection/source mutations are bearer-protected and never actuate a vehicle. No web flight-control mutation endpoints exist. The browser simulator state lives in its own tab.
 
