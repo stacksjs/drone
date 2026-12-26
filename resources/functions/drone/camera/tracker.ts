@@ -99,7 +99,12 @@ export function createVisualTracker(options: { maxAgeMs?: number, minConfidence?
     },
     update(frame: CameraFrame, nowMs: number) {
       if (!expire(nowMs)) return snapshot(nowMs)
-      if (!Number.isSafeInteger(frame.sequence) || frame.sequence <= sequence) return snapshot(nowMs)
+      if (!Number.isSafeInteger(frame.sequence) || frame.sequence <= sequence) {
+        candidates = []
+        history.length = 0
+        lose('Invalid or stale camera frame; select again')
+        return snapshot(nowMs)
+      }
       if (![frame.capturedAtMs, frame.receivedAtMs, nowMs].every(Number.isFinite)
         || frame.capturedAtMs > frame.receivedAtMs || frame.receivedAtMs > nowMs
         || frame.capturedAtMs <= capturedAt || nowMs - frame.capturedAtMs > maxAge

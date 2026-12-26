@@ -104,7 +104,17 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
     const launchLive = () => {
       if (sessionId !== epoch || status !== 'starting') return
       try {
-        handle = liveSource(callbacks)
+        const created = liveSource(callbacks)
+        const isUnavailable = (): boolean => sessionId !== epoch || status === 'error'
+        if (isUnavailable()) {
+          if (created.closed) {
+            liveClosed = false
+            lastClosed = created.closed.catch(() => {}).finally(() => { liveClosed = true })
+          }
+          created.close()
+          return
+        }
+        handle = created
       }
       catch {
         callbacks.onError('Unable to start camera worker; verify Picamera2, firmware and camera connection')

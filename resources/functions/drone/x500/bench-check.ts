@@ -333,8 +333,23 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
   const currentItems: BenchCheckItem[] = currentFiles.length > 0
     ? await Promise.all(currentFiles.map(file => checkCurrentFile(file, currentGapLimitUs)))
     : [{ id: 'px4-current', title: 'PM02 V3 power and current log', file: null, status: 'missing', summary: 'No battery_status CSV found (optional: ulog2csv -m battery_status).', concerns: [] }]
+  const ulogStem = (filePath: string, topic: string): string | null => {
+    const name = basename(filePath)
+    const idx = name.toLowerCase().indexOf(topic)
+    return idx > 0 ? name.slice(0, idx) : null
+  }
+  const gpsByStem = new Map<string, string>()
+  for (const gpsFile of gpsFiles) {
+    const stem = ulogStem(gpsFile, '_vehicle_gps_position')
+    if (stem && !gpsByStem.has(stem)) gpsByStem.set(stem, gpsFile)
+  }
+  const matchGpsFile = (posFile: string): string | undefined => {
+    const stem = ulogStem(posFile, '_vehicle_local_position')
+    if (stem) return gpsByStem.get(stem)
+    return posFiles.length === 1 && gpsFiles.length === 1 ? gpsFiles[0] : undefined
+  }
   const posItems: BenchCheckItem[] = posFiles.length > 0
-    ? await Promise.all(posFiles.map((file, index) => checkPositionFile(file, positionLimitUs, gpsFiles.length === 1 ? gpsFiles[0] : gpsFiles[index], gpsLimitUs)))
+    ? await Promise.all(posFiles.map(file => checkPositionFile(file, positionLimitUs, matchGpsFile(file), gpsLimitUs)))
     : [{ id: 'px4-position', title: 'Local position timing and validity', file: null, status: 'missing', summary: 'No vehicle_local_position CSV found (optional: ulog2csv -m vehicle_local_position).', concerns: [] }]
   const massItems: BenchCheckItem[] = massFiles.length > 0
     ? await Promise.all(massFiles.map(file => checkMassFile(file)))

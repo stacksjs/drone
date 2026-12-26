@@ -5,6 +5,7 @@ import { arch, hostname, platform, release } from 'node:os'
 import { piBootPower, piReading } from '../agriculture/pi-health'
 import { piMemory } from '../agriculture/pi-memory'
 import { resolveCameraPython } from '../camera/python'
+import { defaultRpicamHelloBin, maxImx500ModelBytes, piCameraPythonProbeCode, readBoundedRegularBytes } from './camera-probes'
 import type { DroneEnvInspection } from './env'
 import { inspectDroneEnv } from './env'
 import type { SerialDiscoveryReport } from './usb'
@@ -144,8 +145,7 @@ function createDefaultProbes(rootDir: string): DoctorProbes {
       catch { return null }
     },
     readBytes(path: string) {
-      try { return readFileSync(path) }
-      catch { return null }
+      return readBoundedRegularBytes(path, maxImx500ModelBytes)
     },
     fileExists(path: string) {
       return existsSync(path)
@@ -448,8 +448,7 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
       })
     }
     else {
-      const pyProbeCode = 'import contextlib, sys\nwith contextlib.redirect_stdout(sys.stderr):\n    import cv2, picamera2\n    from picamera2.devices import IMX500\nprint("ok")'
-      const pyCheck = probes.runCommand(probes.cameraPython, ['-c', pyProbeCode])
+      const pyCheck = probes.runCommand(probes.cameraPython, ['-c', piCameraPythonProbeCode])
       const pyLastLine = pyCheck.stdout.trim().split(/\r?\n/).at(-1)?.trim()
       const pyPassed = pyCheck.ok && pyLastLine === 'ok'
       checks.push({
@@ -517,7 +516,7 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
       }
     }
 
-    const rpicam = probes.runCommand('rpicam-hello', ['--list-cameras'])
+    const rpicam = probes.runCommand(defaultRpicamHelloBin, ['--list-cameras'])
     const combinedCamOut = `${rpicam.stdout}\n${rpicam.stderr}`
     const detectedImx500 = rpicam.ok && /\bimx500\b/i.test(combinedCamOut)
     checks.push({
@@ -556,13 +555,21 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
     }
     if (usb.modemManagerActive !== null) {
       const udevRule = probes.readText('/etc/udev/rules.d/99-drone-pixhawk.rules')
-      const targetVid = usb.uniqueController?.vendorId?.toLowerCase() ?? '3185'
+      const detectedVids = [...new Set(
+        usb.controllers
+          .map(controller => controller.vendorId?.toLowerCase())
+          .filter((vid): vid is string => typeof vid === 'string' && /^[0-9a-f]{4}$/.test(vid)),
+      )]
+      const targetVids = detectedVids.length > 0 ? detectedVids : ['3185']
       const activeUdevLines = udevRule
         ? udevRule.split(/\r?\n/).map(line => line.trim()).filter(line => line.length > 0 && !line.startsWith('#'))
         : []
-      const udevIgnoresPixhawk = activeUdevLines.some(line =>
-        /ID_MM_DEVICE_IGNORE/.test(line)
-        && (new RegExp(`idVendor\\}==["']${targetVid}["']`, 'i').test(line) || !/idVendor/.test(line)),
+      const udevIgnoresPixhawk = targetVids.every(vid =>
+        activeUdevLines.some((line) => {
+          if (!/ID_MM_DEVICE_IGNORE/.test(line)) return false
+          const lower = line.toLowerCase()
+          return lower.includes(`idvendor}=="${vid}"`) || lower.includes(`idvendor}=='${vid}'`) || !lower.includes('idvendor')
+        }),
       )
       checks.push({
         id: 'usb-modemmanager',

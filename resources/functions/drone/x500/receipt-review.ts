@@ -36,8 +36,16 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-function num(value: unknown, fallback = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+function nonNegNum(value: unknown, fallback = 0): number {
+  if (value === undefined || value === null) return fallback
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new TypeError('Expected non-negative finite number in serial receipt')
+  return value
+}
+
+function nullableNonNegNum(value: unknown): number | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new TypeError('Expected non-negative finite number in serial receipt')
+  return value
 }
 
 function nullableNum(value: unknown): number | null {
@@ -70,8 +78,8 @@ export function reviewSerialReceipt(input: string | Record<string, unknown>): Se
 
   const driver = typeof raw.driver === 'string' ? raw.driver : 'unknown'
   const reason = typeof raw.reason === 'string' ? raw.reason : 'unknown'
-  const baud = nullableNum(raw.baud)
-  const durationMs = Math.max(0, num(raw.durationMs, 0))
+  const baud = nullableNonNegNum(raw.baud)
+  const durationMs = nonNegNum(raw.durationMs, 0)
   const settingsRestored = typeof raw.settingsRestored === 'boolean' ? raw.settingsRestored : null
 
   const inputObj = raw.input && typeof raw.input === 'object' ? raw.input as Record<string, unknown> : {}
@@ -83,19 +91,19 @@ export function reviewSerialReceipt(input: string | Record<string, unknown>): Se
   const pt = raw.positionTiming && typeof raw.positionTiming === 'object' ? raw.positionTiming as Record<string, unknown> : {}
   const skippedObj = raw.skipped && typeof raw.skipped === 'object' ? raw.skipped as Record<string, unknown> : {}
 
-  const bytes = num(inputObj.bytes)
-  const decodedFrames = num(inputObj.decodedFrames)
-  const heartbeats = num(hb.count)
-  const knownBatteries = num(knownBatt.count)
-  const unknownBatteries = num(raw.unknownBatteryCount)
-  const positions = num(pos.count)
+  const bytes = nonNegNum(inputObj.bytes)
+  const decodedFrames = nonNegNum(inputObj.decodedFrames)
+  const heartbeats = nonNegNum(hb.count)
+  const knownBatteries = nonNegNum(knownBatt.count)
+  const unknownBatteries = nonNegNum(raw.unknownBatteryCount)
+  const positions = nonNegNum(pos.count)
 
-  const windowMs = num(jf.windowMs, 1000)
-  const freshMs = num(jf.freshMs)
-  const firstFreshMs = nullableNum(jf.firstFreshMs)
-  const terminalGapMs = nullableNum(jf.terminalGapMs)
-  const recoveredGaps = num(jf.recoveredGaps)
-  const longestGapMs = num(jf.longestRecoveredGapMs)
+  const windowMs = nonNegNum(jf.windowMs, 1000)
+  const freshMs = nonNegNum(jf.freshMs)
+  const firstFreshMs = nullableNonNegNum(jf.firstFreshMs)
+  const terminalGapMs = nullableNonNegNum(jf.terminalGapMs)
+  const recoveredGaps = nonNegNum(jf.recoveredGaps)
+  const longestGapMs = nonNegNum(jf.longestRecoveredGapMs)
   const maxLagGrowthMs = nullableNum(pt.maxLagGrowthMs)
 
   const clampPercent = (value: number) => Math.min(100, Math.max(0, Number(value.toFixed(1))))
@@ -131,24 +139,24 @@ export function reviewSerialReceipt(input: string | Record<string, unknown>): Se
         action: 'Verify USB data cable (not charge-only), confirm Pixhawk is powered, and set SYS_USB_AUTO = 2 in QGroundControl.',
       })
     }
-    else if (num(inputObj.genericVehicleHeartbeats) > 0) {
+    else if (nonNegNum(inputObj.genericVehicleHeartbeats) > 0) {
       findings.push({
         severity: 'fail',
-        message: `Received ${num(inputObj.genericVehicleHeartbeats)} generic vehicle type (0) heartbeats.`,
+        message: `Received ${nonNegNum(inputObj.genericVehicleHeartbeats)} generic vehicle type (0) heartbeats.`,
         action: 'Apply Holybro X500 v2 airframe (SYS_AUTOSTART = 4019) in QGroundControl and reboot so MAV_TYPE reports 2 (quadrotor).',
       })
     }
-    else if (num(inputObj.otherAutopilotHeartbeats) > 0) {
+    else if (nonNegNum(inputObj.otherAutopilotHeartbeats) > 0) {
       findings.push({
         severity: 'fail',
-        message: `Received ${num(inputObj.otherAutopilotHeartbeats)} heartbeats from a different autopilot stack.`,
+        message: `Received ${nonNegNum(inputObj.otherAutopilotHeartbeats)} heartbeats from a different autopilot stack.`,
         action: `Retry with --driver ${driver === 'px4' ? 'ardupilot' : 'px4'}.`,
       })
     }
-    else if (num(inputObj.otherSourceHeartbeats) > 0) {
+    else if (nonNegNum(inputObj.otherSourceHeartbeats) > 0) {
       findings.push({
         severity: 'fail',
-        message: `Received ${num(inputObj.otherSourceHeartbeats)} heartbeats from another MAVLink system/component ID.`,
+        message: `Received ${nonNegNum(inputObj.otherSourceHeartbeats)} heartbeats from another MAVLink system/component ID.`,
         action: 'Verify MAV_SYS_ID = 1 and MAV_COMP_ID = 1 in QGroundControl.',
       })
     }
@@ -219,9 +227,9 @@ export function reviewSerialReceipt(input: string | Record<string, unknown>): Se
       })
     }
     const skippedFaults: string[] = []
-    if (num(skippedObj.nonFinitePositionOrVelocity) > 0) skippedFaults.push(`nonFinitePositionOrVelocity=${num(skippedObj.nonFinitePositionOrVelocity)}`)
-    if (num(skippedObj.invalidBattery) > 0) skippedFaults.push(`invalidBattery=${num(skippedObj.invalidBattery)}`)
-    if (num(skippedObj.regressedOrAmbiguousBootTime) > 0) skippedFaults.push(`regressedOrAmbiguousBootTime=${num(skippedObj.regressedOrAmbiguousBootTime)}`)
+    if (nonNegNum(skippedObj.nonFinitePositionOrVelocity) > 0) skippedFaults.push(`nonFinitePositionOrVelocity=${nonNegNum(skippedObj.nonFinitePositionOrVelocity)}`)
+    if (nonNegNum(skippedObj.invalidBattery) > 0) skippedFaults.push(`invalidBattery=${nonNegNum(skippedObj.invalidBattery)}`)
+    if (nonNegNum(skippedObj.regressedOrAmbiguousBootTime) > 0) skippedFaults.push(`regressedOrAmbiguousBootTime=${nonNegNum(skippedObj.regressedOrAmbiguousBootTime)}`)
     if (skippedFaults.length > 0) {
       findings.push({
         severity: 'warn',
