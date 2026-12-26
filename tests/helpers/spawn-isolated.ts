@@ -114,14 +114,14 @@ function attachCloseTracker(child: ChildProcess): {
   }
 }
 
-export interface BoundedProcessOptions {
+interface BoundedProcessOptions {
   cwd?: string
   env?: NodeJS.ProcessEnv
   stdin?: string | Uint8Array | null
   timeoutMs?: number
 }
 
-export function collectBytes(stream: NodeJS.ReadableStream | null): Promise<Uint8Array> {
+function collectBytes(stream: NodeJS.ReadableStream | null): Promise<Uint8Array> {
   if (!stream) return Promise.resolve(new Uint8Array(0))
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
@@ -142,7 +142,7 @@ export function collectBytes(stream: NodeJS.ReadableStream | null): Promise<Uint
   })
 }
 
-export interface BoundedBinaryResult {
+interface BoundedBinaryResult {
   code: number | null
   signal: NodeJS.Signals | null
   stdout: Uint8Array

@@ -33,7 +33,7 @@ async function openSocket(url: string): Promise<WebSocket> {
 }
 
 /** The field and status text that show a page is ready before a check starts. */
-export interface WorkspaceReadyMarkers { field: string, status: string, text: string }
+interface WorkspaceReadyMarkers { field: string, status: string, text: string }
 const incidentMarkers: WorkspaceReadyMarkers = { field: '#incident-key', status: '[data-workspace-status]', text: 'disconnected' }
 
 export async function startWorkspaceBrowser(root: string, markers = incidentMarkers) {

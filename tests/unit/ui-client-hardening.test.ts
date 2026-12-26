@@ -45,13 +45,42 @@ describe('Chunk 9 UI client hardening regressions', () => {
     finally { client.close() }
   })
 
-  test('CameraRequestError exposes status and checklist storage sanitizes step IDs', () => {
+  test('CameraRequestError exposes status and checklist storage sanitizes and deduplicates step IDs', () => {
     const err = new CameraRequestError('Unauthorized', 401)
     expect(err.status).toBe(401)
     expect(err.message).toBe('Unauthorized')
-    // In Bun without browser localStorage, helpers fail safe without throwing.
-    saveX500CompletedSteps(['pi-os', '../bad', 'doctor', 'pi-os'])
-    expect(Array.isArray(loadX500CompletedSteps())).toBe(true)
+
+    // Missing localStorage fails closed without throwing.
+    const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    try {
+      Object.defineProperty(globalThis, 'localStorage', { value: undefined, configurable: true, writable: true })
+      saveX500CompletedSteps(['pi-os'])
+      expect(loadX500CompletedSteps()).toEqual([])
+
+      // With an in-memory localStorage stub, invalid IDs are dropped and valid IDs are deduplicated.
+      const store = new Map<string, string>()
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        writable: true,
+        value: {
+          getItem: (key: string) => store.get(key) ?? null,
+          setItem: (key: string, value: string) => { store.set(key, value) },
+          removeItem: (key: string) => { store.delete(key) },
+        },
+      })
+      saveX500CompletedSteps(['pi-os', '../bad', 'doctor', 'pi-os', 'bad space', 'x'.repeat(100)])
+      expect(loadX500CompletedSteps()).toEqual(['pi-os', 'doctor'])
+
+      // Corrupted JSON or non-array payloads degrade cleanly to [].
+      store.set('drone:x500:completed-steps:v1', '{not-json')
+      expect(loadX500CompletedSteps()).toEqual([])
+      store.set('drone:x500:completed-steps:v1', JSON.stringify({ not: 'an-array' }))
+      expect(loadX500CompletedSteps()).toEqual([])
+    }
+    finally {
+      if (previousDescriptor) Object.defineProperty(globalThis, 'localStorage', previousDescriptor)
+      else delete (globalThis as Record<string, unknown>).localStorage
+    }
   })
 
   test('shared browser file helpers validate bearer tokens, escape XML, and bound post-read bytes', async () => {

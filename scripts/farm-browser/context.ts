@@ -68,19 +68,24 @@ export function parseFarmBrowserArgs(argv: readonly string[]): ParsedFarmBrowser
     if (arg === '--suite') {
       const value = argv[++i]
       assert(value, 'Missing value after --suite')
-      requestedSuites.push(...value.split(',').map(part => part.trim()).filter(Boolean))
+      const tokens = value.split(',').map(part => part.trim()).filter(Boolean)
+      assert(tokens.length > 0, 'Empty value after --suite')
+      requestedSuites.push(...tokens)
       continue
     }
     if (arg.startsWith('--suite=')) {
       const value = arg.slice('--suite='.length)
       assert(value, 'Missing value after --suite=')
-      requestedSuites.push(...value.split(',').map(part => part.trim()).filter(Boolean))
+      const tokens = value.split(',').map(part => part.trim()).filter(Boolean)
+      assert(tokens.length > 0, 'Empty value after --suite=')
+      requestedSuites.push(...tokens)
       continue
     }
     if (arg === '--visit' && positional.length === 0 && !visitFlag) {
       visitFlag = true
       continue
     }
+    assert(!arg.startsWith('--'), `Unknown option "${arg}"`)
     positional.push(arg)
   }
   const suites = resolveFarmBrowserSuites(requestedSuites)

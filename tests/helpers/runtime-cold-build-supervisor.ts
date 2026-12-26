@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import process from 'node:process'
 
 /** Test-only ownership of the aggregate build/test process, beyond a single command's budget. */
-export interface ColdBuildCapture {
+interface ColdBuildCapture {
   exitCode: number
   stdout: string
   stderr: string
@@ -17,7 +17,7 @@ export interface ColdBuildCapture {
 }
 
 export const coldBuildCaptureBytes = 2_000_000
-export const coldBuildSettlementMs = 5000
+const coldBuildSettlementMs = 5000
 
 /** Three build commands, each with its own settlement allowance, then the unchanged selected test. */
 export function coldBuildQualificationTimeout(commandTimeoutMs: number, selectedTestTimeoutMs: number): number {

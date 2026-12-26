@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { click, navigate } from '@stacksjs/testing/browser'
 import { exportFarmDemo } from '../export-farm-demo'
 import { runSpawnSync as spawnSync } from '../lib/bounded-spawn'
-import { setDownloadDirectory, setOffline } from '../lib/cdp-browser'
+import { setDownloadDirectory, setOffline, setVirtualFiles } from '../lib/cdp-browser'
 import type { FarmBrowserContext } from './context'
 
 export async function runSoilSuite(ctx: FarmBrowserContext): Promise<void> {
@@ -21,20 +21,13 @@ export async function runSoilSuite(ctx: FarmBrowserContext): Promise<void> {
     const roster = readFileSync(join(walk, 'blind/soil-walk.json'), 'utf8')
     assert.doesNotMatch(roster, /threshold|thermal|warm|cool|waterPpm/)
     async function openRoster(saved?: string, sheet = roster, teams: string[] = []) {
-      await cdp.evaluate(`(() => {
-        const transfer = new DataTransfer()
-        transfer.items.add(new File([${JSON.stringify(sheet)}], 'soil-walk.json'))
-        const saved = ${JSON.stringify(saved ?? '')}
-        if (saved) transfer.items.add(new File([saved], 'saved.json'))
-        const teams = ${JSON.stringify(teams)}
-        if (teams.length) {
-          transfer.items.add(new File([teams[1]], 'readings-b.json'))
-          transfer.items.add(new File([teams[0]], 'readings-a.json'))
-        }
-        const input = document.querySelector('#soil-files')
-        input.files = transfer.files
-        input.dispatchEvent(new Event('change', { bubbles: true }))
-      })()`)
+      const entries = [{ name: 'soil-walk.json', content: sheet }]
+      if (saved) entries.push({ name: 'saved.json', content: saved })
+      if (teams.length) {
+        entries.push({ name: 'readings-b.json', content: teams[1]! })
+        entries.push({ name: 'readings-a.json', content: teams[0]! })
+      }
+      await setVirtualFiles(cdp, '#soil-files', entries)
     }
     await setDownloadDirectory(cdp, soilRoot)
     await setOffline(cdp, true)
@@ -172,14 +165,7 @@ export async function runIrrigationSuite(ctx: FarmBrowserContext): Promise<void>
       await selectRoots([['450.json', swapped ? shallow : deep], ['plan.json', plan], ['200.json', shallow]])
     }
     async function selectRoots(files: string[][]) {
-      await cdp.evaluate(`(() => {
-        const input = document.querySelector('#irrigation-files')
-        const transfer = new DataTransfer()
-        for (const [name, text] of ${JSON.stringify(files)})
-          transfer.items.add(new File([text], name))
-        input.files = transfer.files
-        input.dispatchEvent(new Event('change', { bubbles: true }))
-      })()`)
+      await setVirtualFiles(cdp, '#irrigation-files', files.map(([name, content]) => ({ name: name!, content: content! })))
     }
     await setField('#irrigation-time', '2026-12-07T11:05:00Z')
     await openRoots(join(returns, 'soil'))

@@ -7,7 +7,7 @@ import { click, navigate, waitFor } from '@stacksjs/testing/browser'
 import { exportFarmDemo } from '../export-farm-demo'
 import { reserveCamera, reserveCases, reserveField } from '../field-reserve-fixture'
 import { runSpawnSync as spawnSync } from '../lib/bounded-spawn'
-import { dispatchClickAt, offeredFile, setDownloadDirectory, setOffline } from '../lib/cdp-browser'
+import { dispatchClickAt, offeredFile, setDownloadDirectory, setOffline, setVirtualFiles } from '../lib/cdp-browser'
 import type { FarmBrowserContext } from './context'
 
 export async function runHerdSuite(ctx: FarmBrowserContext): Promise<void> {
@@ -21,20 +21,17 @@ export async function runHerdSuite(ctx: FarmBrowserContext): Promise<void> {
     assert.equal(issued.status, 0, issued.stderr)
     const sheet = readFileSync(join(practice, 'herd/herd-sheet.json'), 'utf8')
     assert.doesNotMatch(sheet, /expectedHead|candidate|thermal|threshold|locations|groups|northMm/)
-    const picture = readFileSync(join(practice, 'herd/view.png')).toString('base64')
+    const pictureBytes = readFileSync(join(practice, 'herd/view.png'))
+    const picture = pictureBytes.toString('base64')
+    const wrongPicture = Buffer.from(pictureBytes)
+    wrongPicture[42] = wrongPicture[42]! ^ 1
     async function openPhoto(saved = '', wrong = false) {
-      await cdp.evaluate(`(() => {
-        const transfer = new DataTransfer()
-        transfer.items.add(new File([${JSON.stringify(sheet)}], 'herd-sheet.json'))
-        const bytes = Uint8Array.from(atob(${JSON.stringify(picture)}), c => c.charCodeAt(0))
-        if (${wrong}) bytes[42] ^= 1
-        transfer.items.add(new File([bytes], 'view.png', {type:'image/png'}))
-        const saved = ${JSON.stringify(saved)}
-        if (saved) transfer.items.add(new File([saved], 'saved.json'))
-        const input = document.querySelector('#herd-files')
-        input.files = transfer.files
-        input.dispatchEvent(new Event('change', { bubbles: true }))
-      })()`)
+      const entries: { name: string, content: string, encoding?: 'utf8' | 'base64', type?: string }[] = [
+        { name: 'herd-sheet.json', content: sheet },
+        { name: 'view.png', content: wrong ? wrongPicture.toString('base64') : picture, encoding: 'base64', type: 'image/png' },
+      ]
+      if (saved) entries.push({ name: 'saved.json', content: saved })
+      await setVirtualFiles(cdp, '#herd-files', entries)
     }
     await setDownloadDirectory(cdp, herdRoot)
     await setOffline(cdp, true)
@@ -168,14 +165,8 @@ export async function runMappingSuite(ctx: FarmBrowserContext): Promise<void> {
     await setOffline(cdp, true)
     await setDownloadDirectory(cdp, fieldRoot)
     async function selectField(config: string, field = 'examples/field.geojson', costs: boolean | string = false, disk: boolean | string = false) {
-      const files = [field, config, ...(costs ? [typeof costs === 'string' ? costs : 'examples/survey-packs.json'] : []), ...(disk ? [typeof disk === 'string' ? disk : 'examples/survey-series.json'] : [])].map(path => [basename(path), readFileSync(path, 'utf8')])
-      await cdp.evaluate(`(() => {
-        const input = document.querySelector('#field-files')
-        const transfer = new DataTransfer()
-        for (const [name, text] of ${JSON.stringify(files)}) transfer.items.add(new File([text], name))
-        input.files = transfer.files
-        input.dispatchEvent(new Event('change', { bubbles: true }))
-      })()`)
+      const files = [field, config, ...(costs ? [typeof costs === 'string' ? costs : 'examples/survey-packs.json'] : []), ...(disk ? [typeof disk === 'string' ? disk : 'examples/survey-series.json'] : [])].map(path => ({ name: basename(path), content: readFileSync(path, 'utf8') }))
+      await setVirtualFiles(cdp, '#field-files', files)
     }
     await selectField('examples/field-survey.json')
     await waitForText('[data-field-summary]', '369.3 m² · 8 lanes · 74 planned photos')

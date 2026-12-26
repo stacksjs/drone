@@ -52,6 +52,7 @@ export async function waitForText(
 export async function setField(cdp: CdpPage, selector: string, value: string): Promise<void> {
   await cdp.evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(selector)})
+    if (!field) throw new Error('Field not found: ' + ${JSON.stringify(selector)})
     field.value = ${JSON.stringify(value)}
     field.dispatchEvent(new Event('input', { bubbles: true }))
     field.dispatchEvent(new Event('change', { bubbles: true }))
@@ -62,7 +63,41 @@ export async function setField(cdp: CdpPage, selector: string, value: string): P
 export async function setFileInputFiles(cdp: CdpPage, selector: string, files: string[]): Promise<void> {
   const { root } = await cdp.send('DOM.getDocument', {}) as { root: { nodeId: number } }
   const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector }) as { nodeId: number }
+  if (!Number.isSafeInteger(nodeId) || nodeId <= 0) {
+    throw new Error(`File input not found: ${selector}`)
+  }
   await cdp.send('DOM.setFileInputFiles', { nodeId, files })
+}
+
+export interface VirtualFileEntry {
+  name: string
+  content: string
+  encoding?: 'utf8' | 'base64'
+  type?: string
+}
+
+export async function setVirtualFiles(
+  cdp: CdpPage,
+  selector: string,
+  files: readonly VirtualFileEntry[],
+  options: { dispatchChange?: boolean, requireEnabled?: boolean } = {},
+): Promise<void> {
+  const dispatchChange = options.dispatchChange ?? true
+  const requireEnabled = options.requireEnabled ?? false
+  await cdp.evaluate(`(() => {
+    const input = document.querySelector(${JSON.stringify(selector)})
+    if (!input) throw new Error('File input not found: ' + ${JSON.stringify(selector)})
+    if (${JSON.stringify(requireEnabled)} && input.disabled) throw new Error('File selection disabled')
+    const transfer = new DataTransfer()
+    for (const item of ${JSON.stringify(files)}) {
+      const payload = item.encoding === 'base64'
+        ? Uint8Array.from(atob(item.content), c => c.charCodeAt(0))
+        : item.content
+      transfer.items.add(item.type ? new File([payload], item.name, { type: item.type }) : new File([payload], item.name))
+    }
+    input.files = transfer.files
+    if (${JSON.stringify(dispatchChange)}) input.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
 }
 
 export async function dispatchClickAt(cdp: CdpPage, x: number, y: number): Promise<void> {
