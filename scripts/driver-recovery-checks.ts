@@ -46,9 +46,11 @@ async function openRaw(options: RecoveryReference['options'], link: Link) {
     return { signing, frames, send: (bytes: Uint8Array) => { socket.send(bytes, options.sitlPort, '127.0.0.1') }, close: () => new Promise<void>(resolve => socket.close(() => resolve())) }
   }
   const socket = createConnection({ host: '127.0.0.1', port: options.port })
+  // Closing happens once, so a second call has to find the first one's result.
+  const closed = new Promise<void>(resolve => { socket.once('close', () => resolve()) })
   socket.on('data', data => receive(typeof data === 'string' ? Buffer.from(data) : data))
   await new Promise<void>((resolve, reject) => { socket.once('error', reject); socket.once('connect', resolve) })
-  return { signing, frames, send: (bytes: Uint8Array) => { socket.write(bytes) }, close: () => new Promise<void>(resolve => { socket.once('close', () => resolve()); socket.destroy() }) }
+  return { signing, frames, send: (bytes: Uint8Array) => { socket.write(bytes) }, close: () => { socket.destroy(); return closed } }
 }
 
 /**
