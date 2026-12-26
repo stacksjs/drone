@@ -165,7 +165,10 @@ export function parseVolumeRequest(text: string): VolumeRequest {
 }
 
 export function exportGridSurface(input: KnownSurface): string {
-  const surface = validateKnownSurface(input)
+  return exportValidatedGridSurface(validateKnownSurface(input))
+}
+
+export function exportValidatedGridSurface(surface: KnownSurface): string {
   if (surface.geometry.kind !== 'cell-grid')
     throw new Error('AAIGrid export requires a cell-grid surface')
   const grid = surface.geometry
@@ -189,7 +192,10 @@ export function exportGridSurface(input: KnownSurface): string {
 }
 
 export function exportPlySurface(input: KnownSurface): string {
-  const surface = validateKnownSurface(input)
+  return exportValidatedPlySurface(validateKnownSurface(input))
+}
+
+export function exportValidatedPlySurface(surface: KnownSurface): string {
   if (surface.geometry.kind !== 'tin')
     throw new Error('PLY export requires an indexed TIN surface')
   const mesh = surface.geometry

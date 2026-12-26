@@ -45,6 +45,7 @@ export async function verifySurveyBench(schedule: string, sourceDigest: string, 
     check(matchesScheduledSession(replay.sessionId, benchScheduleSha256, name)
       && replay.metadata.calibrationSha256 === plan.calibrationSha256
       && isDeepStrictEqual(row, { ...replay.timing, startedMs, finishedMs, slot, manifestSha256, requestId: replay.metadata.requestId }))
+    if (typeof Bun !== 'undefined' && typeof Bun.gc === 'function') Bun.gc(true)
   }
   return { ...summary, manifestSha256: digest, replayedFrames: frames }
 }

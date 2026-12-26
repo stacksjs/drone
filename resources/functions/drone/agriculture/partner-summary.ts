@@ -1,10 +1,12 @@
 import { lstat, opendir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readMissionFile } from '../missions/files'
+import { parseJsonSafe } from '../shared/browser-files'
 import { partnerReview, prompts } from './review-prompts'
 
 function answers(text: string) {
-  const rows = JSON.parse(text)?.rows
+  const parsed = parseJsonSafe(text, () => { throw new TypeError('Invalid discussion JSON') })
+  const rows = parsed && typeof parsed === 'object' ? (parsed as { rows?: unknown }).rows : undefined
   if (!Array.isArray(rows) || rows.length !== prompts.length) throw new TypeError('Incomplete discussion')
   const choices = prompts.map((prompt, i) => [prompt.a, prompt.b, 'Unsure'].indexOf(rows[i]?.answer))
   // Regenerate the exact export. Never trust saved labels, explanations,

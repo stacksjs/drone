@@ -67,6 +67,12 @@ function captureImage(capture: AgricultureCapture, width: number, height: number
     band.counts = samples(band.counts, width * height, 16) as Uint16Array
   }
 }
+const calibratedCache = new WeakMap<AgricultureRun, Map<string, ReturnType<typeof calibrateAgricultureImage>>>()
+
+export function cachedAgricultureCalibration(run: AgricultureRun, captureId: string) {
+  return calibratedCache.get(run)?.get(captureId)
+}
+
 /** Declared recording consistency, including actual mission replay, never sensor-producer authentication or whole sensor replay. */
 export function validateAgricultureRun(input: unknown): AgricultureRun {
   return checkedRun(input, 'caller')
@@ -96,6 +102,7 @@ function checkedRun(input: unknown, origin: 'caller' | 'json'): AgricultureRun {
   for (const visible of run.survey.captures) visible.rgba = samples(visible.rgba, visible.width * visible.height * 4, 8) as Uint8Array
   validateSurveyDataset(run.survey, matches.map(match => match.model))
   const seen = new Set<string>()
+  const calibrations = new Map<string, ReturnType<typeof calibrateAgricultureImage>>()
   for (let i = 0; i < run.captures.length; i++) {
     const capture = run.captures[i]!, visible = run.survey.captures[i]!
     fields(capture, ['captureId', 'sessionId', 'sequence', 'reference', 'issuedAtMs', 'capturedAtMs', 'acknowledgedAtMs', 'image'])
@@ -104,14 +111,17 @@ function checkedRun(input: unknown, origin: 'caller' | 'json'): AgricultureRun {
     if (capture.image.rgba.some((n, j) => n !== visible.rgba[j])) fail('raw and visible source image bytes differ')
     const calibrated = calibrateAgricultureImage(plan.config.radiometry, capture.image, capture.capturedAtMs)
     if (!calibrated.qualified) fail('raw capture is radiometrically unqualified')
+    calibrations.set(capture.captureId, calibrated)
     seen.add(capture.captureId)
   }
-  return { ...run, plan }
+  const validated = { ...run, plan }
+  calibratedCache.set(validated, calibrations)
+  return validated
 }
 export function agricultureRecordingJson(input: AgricultureRun): string {
-  return encodeRun(validateAgricultureRun(input))
+  return encodeValidatedAgricultureRun(validateAgricultureRun(input))
 }
-function encodeRun(run: AgricultureRun): string {
+export function encodeValidatedAgricultureRun(run: AgricultureRun): string {
   return JSON.stringify(run, (_key, value) => value instanceof Uint8Array || value instanceof Uint16Array ? Array.from(value) : value)
 }
 export function parseAgricultureRecording(text: string): AgricultureRun {
@@ -197,7 +207,7 @@ export async function validateLivestockObservations(input: AgricultureRun, decla
 export async function prepareAgricultureExport(input: AgricultureRun, declarations: readonly LivestockObservation[]) {
   const run = validateAgricultureRun(input)
   const observations = await checkedObservations(run, declarations)
-  return { run, observations, recording: encodeRun(run) }
+  return { run, observations, recording: encodeValidatedAgricultureRun(run) }
 }
 
 async function checkedObservations(run: AgricultureRun, declarations: unknown): Promise<LivestockObservation[]> {

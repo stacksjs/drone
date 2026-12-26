@@ -1,14 +1,15 @@
 import { minimumLossColumns } from './fence-sampling'
-import { createHash } from 'node:crypto'
+import { parseJsonSafe } from '../shared/browser-files'
+import { sha256Hex } from '../shared/digest'
 import { id, int, isCanonicalBase64, record } from './patrol-input'
 import { scoutingWorksheet } from './scouting'
 
 export const fenceByteLimit = 4 * 1024 * 1024
-export function fenceDigest(text: string | Uint8Array) { return createHash('sha256').update(text).digest('hex') }
+export const fenceDigest = sha256Hex
 function invalid(): never { throw new TypeError('Invalid fence evidence') }
 function parse(text: string) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > fenceByteLimit) invalid()
-  return JSON.parse(text) as unknown
+  return parseJsonSafe(text, invalid)
 }
 function point(value: unknown) {
   if (!Array.isArray(value) || value.length !== 2) invalid()

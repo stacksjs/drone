@@ -1,14 +1,15 @@
-import { createHash } from 'node:crypto'
+import { parseJsonSafe } from '../shared/browser-files'
+import { sha256Hex } from '../shared/digest'
 import { greenSample } from './green'
 import { id, int, isCanonicalBase64, record } from './patrol-input'
 import { scoutingWorksheet } from './scouting'
 
 export const pestLimit = 16 * 1024 * 1024
-export function pestHash(input: string | Uint8Array) { return createHash('sha256').update(input).digest('hex') }
+export const pestHash = sha256Hex
 function invalid(): never { throw new TypeError('Invalid pest survey evidence') }
 function parse(text: string) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > pestLimit) invalid()
-  return JSON.parse(text) as unknown
+  return parseJsonSafe(text, invalid)
 }
 function time(value: unknown) { return int(value, 0, 8640000000000000) }
 export function pestRoute(text: string) {

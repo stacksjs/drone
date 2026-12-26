@@ -104,3 +104,9 @@ export function parseStrictJson(text: string): unknown {
   }
   return result
 }
+
+export function parseJsonSafe(text: string, onError: () => never): unknown {
+  if (typeof text !== 'string') onError()
+  try { return JSON.parse(text) }
+  catch { onError() }
+}

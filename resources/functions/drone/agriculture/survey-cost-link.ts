@@ -27,7 +27,8 @@ export function linkSurveyCosts({ report, attempts, work }: Analysis, inputs: Su
     if (!(error instanceof SurveyDirectionError)) throw error
     return { ...base, plan: null, simulatorBlockers: [], unsupported: [{ reason: 'survey-cannot-be-scheduled', detail: error.message }] }
   }
-  const summary = headingSummary(campaign, inputs.packs), budget = budgetSurveyPacks(campaign, inputs.packs)
+  const budget = budgetSurveyPacks(campaign, inputs.packs)
+  const summary = headingSummary(campaign, inputs.packs, budget)
   const { selected } = budget, areaM2 = Math.round(campaign.areaM2)
   if (summary.missed || summary.singleView || summary.edgeMissed || summary.edgeSingleView)
     unsupported.push({ reason: 'planned-coverage-has-gaps' })
@@ -36,8 +37,8 @@ export function linkSurveyCosts({ report, attempts, work }: Analysis, inputs: Su
     if (quantity !== areaM2) unsupported.push({ reason: 'area-differs-from-plan', detail: name, planned: areaM2, ledger: quantity })
   if (entry.hourlyCents < crewCentsPerHour) unsupported.push({ reason: 'crew-rate-below-plan', planned: crewCentsPerHour, ledger: entry.hourlyCents })
   if (selected?.visit) {
-    const minutes = Math.ceil(selected.visit.totalSeconds / 60)
-    const supervision = Math.ceil(visit.supervisorCentsPerHour * selected.visit.supervisionSeconds / 3600)
+    const minutes = Number((BigInt(Math.round(selected.visit.totalSeconds)) + 59n) / 60n)
+    const supervision = Number((BigInt(visit.supervisorCentsPerHour) * BigInt(Math.round(selected.visit.supervisionSeconds)) + 3599n) / 3600n)
     if (entry.sharedCents < selected.inventoryCents) unsupported.push({ reason: 'pack-inventory-not-covered', planned: selected.inventoryCents, ledger: entry.sharedCents })
     // Every trip costs its own time and travel, including the ones that failed.
     for (const [detail, attempt] of attempts) {

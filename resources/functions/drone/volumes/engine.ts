@@ -13,7 +13,10 @@ class Sum {
 }
 interface Primitive { id: string, polygon: VolumeXY[], top: (p: VolumeXY) => number }
 export function processStockpile(input: unknown): VolumeReport {
-  const request = validateVolumeRequest(input), { surface, base } = request, anchor = request.boundary.outer[0]!
+  return processValidatedStockpile(validateVolumeRequest(input))
+}
+export function processValidatedStockpile(request: ReturnType<typeof validateVolumeRequest>): VolumeReport {
+  const { surface, base } = request, anchor = request.boundary.outer[0]!
   const local = (p: VolumeXY): VolumeXY => [p[0] - anchor[0], p[1] - anchor[1]]
   const parts = [request.boundary.outer, ...request.boundary.holes].flatMap((ring, index) => volumeTriangulateRing(ring.map(local)).map((polygon, ear) => ({ polygon, bbox: volumeBounds(polygon), weight: (index === 0 ? 1 : -1) as 1 | -1, id: index === 0 ? `outer:${ear}` : `hole:${index - 1}:${ear}` })))
   const boundaryArea = new Sum()

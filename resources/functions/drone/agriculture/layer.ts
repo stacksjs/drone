@@ -7,7 +7,7 @@ import { nearestView } from '../mapping/nearest-view'
 import { nedToGeodetic } from '../estimation/frames'
 import { volumeBounds, volumeBoundsOverlap, volumeInsideRing } from '../volumes/geometry'
 import { areaPieces, intersectPieces, piecesArea } from './parcels'
-import { validateAgricultureRun } from './evidence'
+import { cachedAgricultureCalibration, validateAgricultureRun } from './evidence'
 import { calibrateAgricultureImage } from './radiometry'
 
 /** Area-weighted cell-centre samples from real retained raw bands, not an orthomosaic or reconstructed cell-wide crop measurement. */
@@ -34,8 +34,8 @@ export function processValidatedAgriculture(run: AgricultureRun): AgricultureLay
   })
   const camera = createCalibratedCamera(survey.calibration, survey.heldOut)
   const visibleById = new Map(run.survey.captures.map(capture => [capture.id, capture]))
-  // One calibration per retained frame. No radiometric recomputation in the cell loop.
-  const frames = run.captures.map(raw => ({ raw, visible: visibleById.get(raw.captureId)!, calibrated: calibrateAgricultureImage(config.radiometry, raw.image, raw.capturedAtMs) }))
+  // One calibration per retained frame (reusing validation's cached calibration when available).
+  const frames = run.captures.map(raw => ({ raw, visible: visibleById.get(raw.captureId)!, calibrated: cachedAgricultureCalibration(run, raw.captureId) ?? calibrateAgricultureImage(config.radiometry, raw.image, raw.capturedAtMs) }))
   const views = frames.filter(frame => frame.calibrated.qualified).map(frame => ({ ...frame.visible.pose, frame }))
   const parcels = config.parcels.map(parcel => ({ id: parcel.id, name: parcel.name, areaM2: 0, observedAreaM2: 0, weightedNdvi: 0 }))
   const cells: AgricultureCell[] = []

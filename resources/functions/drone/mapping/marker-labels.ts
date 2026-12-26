@@ -1,5 +1,6 @@
 import { int, record } from '../agriculture/patrol-input'
 import { fullStill } from '../payloads/types'
+import { parseJsonSafe } from '../shared/browser-files'
 
 export type MarkerPoint = { code: number, x: number, y: number }
 
@@ -13,7 +14,7 @@ function coordinate(value: unknown, size: number) {
 }
 
 export function readMarkerLabels(text: string) {
-  const file = record(JSON.parse(text), 'profile frames')
+  const file = record(parseJsonSafe(text, () => { throw new TypeError('Invalid marker annotations') }), 'profile frames')
   check(file.profile === 'field-6-annotations-v1' && Array.isArray(file.frames) && file.frames.length > 0 && file.frames.length <= 640)
   const sources = new Set<string>()
   const images = new Set<string>()

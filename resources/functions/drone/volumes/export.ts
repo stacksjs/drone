@@ -1,10 +1,11 @@
 import type { VolumeRequest } from './types'
-import { createHash } from 'node:crypto'
+import { Buffer } from 'node:buffer'
 import { join } from 'node:path'
 import { csvRow } from '../shared/csv'
+import { sha256Hex } from '../shared/digest'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
-import { processStockpile, validateVolumeRequest } from './engine'
-import { exportGridSurface, exportPlySurface } from './import'
+import { processValidatedStockpile, validateVolumeRequest } from './engine'
+import { exportValidatedGridSurface, exportValidatedPlySurface } from './import'
 import { importLasSurface } from './las'
 import { captureSurfaceBytes } from './bytes'
 
@@ -27,9 +28,7 @@ function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
 }
 
-function digest(contents: string | Uint8Array): string {
-  return createHash('sha256').update(contents).digest('hex')
-}
+const digest = sha256Hex
 
 /** Recompute and publish an exclusive, completion-marked numerical dataset. Server only. */
 export async function writeVolumeDataset(directory: string, input: VolumeRequest, importSource?: LasVolumeImportSource): Promise<{ directory: string, manifest: string, report: string, contributions: string, manifestSha256: string }> {
@@ -37,9 +36,9 @@ export async function writeVolumeDataset(directory: string, input: VolumeRequest
   const capturedSource = importSource === undefined ? null : captureLasSource(importSource)
   const proof = capturedSource ? await importLasSurface(capturedSource.bytes, capturedSource.declarationJson) : null
   if (proof && JSON.stringify(proof.surface) !== JSON.stringify(request.surface)) throw new Error('las-dataset-source-mismatch')
-  const report = processStockpile(request)
+  const report = processValidatedStockpile(request)
   const sourcePath = request.surface.geometry.kind === 'cell-grid' ? 'surface.asc' : 'surface.ply'
-  const sourceText = request.surface.geometry.kind === 'cell-grid' ? exportGridSurface(request.surface) : exportPlySurface(request.surface)
+  const sourceText = request.surface.geometry.kind === 'cell-grid' ? exportValidatedGridSurface(request.surface) : exportValidatedPlySurface(request.surface)
   const regeneratedSourceSha256 = digest(sourceText)
   const sidecar = structuredClone(request.surface.metadata)
   sidecar.provenance.sourceSha256 = regeneratedSourceSha256
@@ -73,7 +72,7 @@ export async function writeVolumeDataset(directory: string, input: VolumeRequest
     sourcePath,
     metadataPath: 'surface.metadata.json',
     ...(proof ? { sourceProcessing: { format: 'las', originalSourcePath: 'source.las', declarationPath: 'source.declaration.json', processingPath: 'source.gridding.json', method: proof.processing.method, representationErrorBoundM: null, classificationVerified: false } } : {}),
-    files: entries.map(entry => ({ path: entry.path, bytes: typeof entry.contents === 'string' ? new TextEncoder().encode(entry.contents).byteLength : entry.contents.byteLength, sha256: digest(entry.contents) })),
+    files: entries.map(entry => ({ path: entry.path, bytes: typeof entry.contents === 'string' ? Buffer.byteLength(entry.contents, 'utf8') : entry.contents.byteLength, sha256: digest(entry.contents) })),
     policy: {
       coordinates: 'Easting, northing, elevation up in declared metre-based reference. No CRS or vertical datum conversion.',
       surfaceRepresentation: request.surface.geometry.kind === 'cell-grid' ? 'Piecewise-constant cell elevations; corner-origin, north-first AAIGrid; nodata remains missing.' : 'Indexed single-valued triangular terrain surface; ASCII PLY; no raw-point triangulation.',

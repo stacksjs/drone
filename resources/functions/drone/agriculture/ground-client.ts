@@ -130,12 +130,23 @@ function applyWalk(csv: string, locations: ReturnType<typeof groundMap>) {
   if (!crop && (context || sites.length > 256)) invalid()
   const walk = { surveySha256, sites, detailed: !!context, countUnit }
   // Even a fully answered resumed worksheet must allow every answer to be withdrawn.
-  if (!context && serializeGround(walk, true).length > scoutingByteLimit) invalid()
-  if (crop && serializeGround({ ...walk, detailed: true }, true).length > pestChecksLimit) invalid()
+  const sampleNameSum = sites.reduce((sum, s) => sum + s.sample.length, 0)
+  if (!context) {
+    const basicHeader = ('checks-v1,' + surveySha256 + '\nsample,reference\n').length
+    const basicRowSuffix = ',unchecked\n'.length
+    if (basicHeader + sampleNameSum + sites.length * basicRowSuffix > scoutingByteLimit) invalid()
+  }
+  if (crop) {
+    const detailedHeader = countUnit
+      ? (countFormats[countUnit].version + ',' + surveySha256 + '\n' + countFormats[countUnit].columns + '\n').length
+      : ('pest-checks-v2,' + surveySha256 + '\n' + pestChecksColumns + '\n').length
+    const detailedRowSuffix = countUnit ? ',unchecked,unchecked,unchecked,,\n'.length : ',unchecked,unchecked,unchecked\n'.length
+    if (detailedHeader + sampleNameSum + sites.length * detailedRowSuffix > pestChecksLimit) invalid()
+  }
   const longest = ',present,unchecked,unchecked,99999,999999\n'.length
   const formats = countUnit ? [countFormats[countUnit]] : Object.values(countFormats)
   const headerSize = Math.max(...formats.map(f => [f.version + ',' + surveySha256, f.columns, ''].join('\n').length))
-  if (crop && headerSize + sites.reduce((sum, s) => sum + s.sample.length + longest, 0) > pestChecksLimit) invalid()
+  if (crop && headerSize + sampleNameSum + sites.length * longest > pestChecksLimit) invalid()
   return walk
 }
 
