@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { click, navigate, waitFor } from '@stacksjs/testing/browser'
 import { exportFarmDemo } from '../export-farm-demo'
 import { harvestRevisit } from '../harvest-revisit-fixture'
-import { dispatchTapAt, setOffline } from '../lib/cdp-browser'
+import { dispatchTapAt, setOffline, setVirtualFiles } from '../lib/cdp-browser'
 import type { FarmBrowserContext } from './context'
 
 export async function runAgricultureSuite(ctx: FarmBrowserContext): Promise<void> {
@@ -95,14 +95,7 @@ export async function runHarvestSuite(ctx: FarmBrowserContext): Promise<void> {
   const { cdp, practiceRoot, reviewKit, participantUrl, restoreNetwork, visibleText, waitForText, setField, checkPage } = ctx
   assert(await navigate(cdp, participantUrl('harvest')), 'Harvest review must load')
   const selectHarvestFiles = async (files: string[][]) => {
-    await cdp.evaluate(`(() => {
-      const input = document.querySelector('#harvest-files')
-      if (input.disabled) throw new Error('File selection disabled')
-      const transfer = new DataTransfer()
-      for (const [name, text] of ${JSON.stringify(files)}) transfer.items.add(new File([text], name))
-      input.files = transfer.files
-      input.dispatchEvent(new Event('change', { bubbles: true }))
-    })()`)
+    await setVirtualFiles(cdp, '#harvest-files', files.map(([name, content]) => ({ name: name!, content: content! })), { requireEnabled: true })
   }
   const selectVisit = async (directory: string, wrong = false, reviewedOnly = false) => {
     const names = directory === 'repeat/' || reviewedOnly ? ['plan', 'samples', 'review'] : ['plan', 'samples', 'review', 'independent', 'outcomes']

@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { click, navigate, waitFor } from '@stacksjs/testing/browser'
 import { exportObserverPage } from '../export-farm-demo'
 import { runSpawnSync as spawnSync } from '../lib/bounded-spawn'
-import { setDownloadDirectory, setOffline } from '../lib/cdp-browser'
+import { setDownloadDirectory, setOffline, setVirtualFiles } from '../lib/cdp-browser'
 import type { FarmBrowserContext } from './context'
 
 export async function runMoistureSuite(ctx: FarmBrowserContext): Promise<void> {
@@ -32,20 +32,13 @@ export async function runMoistureSuite(ctx: FarmBrowserContext): Promise<void> {
     const press = (text: string) => click(cdp, { selector: 'button', text })
     async function openWalk(saved = '', assessment = cutoff, teams: string[] = []) {
       await setField('#moisture-cutoff', assessment)
-      await cdp.evaluate(`(() => {
-        const transfer = new DataTransfer()
-        transfer.items.add(new File([${JSON.stringify(plan)}], 'plan.csv'))
-        const saved = ${JSON.stringify(saved)}
-        if (saved) transfer.items.add(new File([saved], 'independent.csv'))
-        const teams = ${JSON.stringify(teams)}
-        if (teams.length) {
-          transfer.items.add(new File([teams[1]], 'independent-b.csv'))
-          transfer.items.add(new File([teams[0]], 'independent-a.csv'))
-        }
-        const input = document.querySelector('#moisture-files')
-        input.files = transfer.files
-        input.dispatchEvent(new Event('change', { bubbles: true }))
-      })()`)
+      const entries = [{ name: 'plan.csv', content: plan }]
+      if (saved) entries.push({ name: 'independent.csv', content: saved })
+      if (teams.length) {
+        entries.push({ name: 'independent-b.csv', content: teams[1]! })
+        entries.push({ name: 'independent-a.csv', content: teams[0]! })
+      }
+      await setVirtualFiles(cdp, '#moisture-files', entries)
     }
     await openWalk()
     await waitForText('[data-moisture-progress]', '0 recorded')
@@ -162,14 +155,11 @@ export async function runObserverSuite(ctx: FarmBrowserContext): Promise<void> {
     }
     await checkRevision('a')
     await press('Open task cards')
-    const selectGroup = (first: unknown, other: unknown) => cdp.evaluate(`(() => {
-      const input = document.querySelector('#trial-group')
-      const selection = new DataTransfer()
-      for (const report of ${JSON.stringify([first, other])})
-        selection.items.add(new File([JSON.stringify(report)], 'private.json'))
-      input.files = selection.files
-      input.dispatchEvent(new Event('change', { bubbles: true }))
-    })()`)
+    const selectGroup = (first: unknown, other: unknown) => setVirtualFiles(
+      cdp,
+      '#trial-group',
+      [first, other].map(report => ({ name: 'private.json', content: JSON.stringify(report) })),
+    )
     async function scoreTasks(titles: string[], profile: string) {
       let savedSteps
       for (const [index, title] of titles.entries()) {
@@ -210,11 +200,7 @@ export async function runObserverSuite(ctx: FarmBrowserContext): Promise<void> {
           await checkRevision('a')
           await cdp.evaluate('document.querySelector("#trial-consent").click()')
           for (const contents of [text.replace('incomplete', 'completed'), text]) {
-            await cdp.evaluate(`(() => {
-              const transfer = new DataTransfer()
-              transfer.items.add(new File([${JSON.stringify(contents)}], 'grower-checkpoint-2.json'))
-              document.querySelector('#trial-checkpoint').files = transfer.files
-            })()`)
+            await setVirtualFiles(cdp, '#trial-checkpoint', [{ name: 'grower-checkpoint-2.json', content: contents }], { dispatchChange: false })
             await press('Open task cards')
             if (contents !== text) await waitForText('[data-trial-error]', 'original checkpoint')
           }

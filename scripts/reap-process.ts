@@ -1,11 +1,18 @@
-export function reapPidGroup(pid: number | undefined, signal: NodeJS.Signals = 'SIGKILL'): boolean {
-  if (typeof pid !== 'number' || pid <= 0) return false
+export function reapPidGroup(
+  pid: number | undefined,
+  signal: NodeJS.Signals = 'SIGKILL',
+  options: { allowDirectFallback?: boolean } = {},
+): boolean {
+  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return false
   try {
     process.kill(-pid, signal)
     return true
   }
-  catch {
-    // Fall back to direct PID signaling when the child is not a process-group leader.
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    // When the detached process group is already gone (ESRCH), do not fall back to
+    // signaling a potentially recycled direct PID unless the caller knows it is live.
+    if (code === 'ESRCH' && !options.allowDirectFallback) return false
   }
   try {
     process.kill(pid, signal)
@@ -17,10 +24,13 @@ export function reapPidGroup(pid: number | undefined, signal: NodeJS.Signals = '
 }
 
 export function reapProcessGroup(
-  child: { pid?: number, kill: (signal?: NodeJS.Signals | number) => unknown },
+  child: { pid?: number, exitCode?: number | null, signalCode?: NodeJS.Signals | null, kill: (signal?: NodeJS.Signals | number) => unknown },
   signal: NodeJS.Signals = 'SIGKILL',
 ): boolean {
-  if (reapPidGroup(child.pid, signal)) return true
+  const alreadyExited = (child.exitCode !== undefined && child.exitCode !== null)
+    || (child.signalCode !== undefined && child.signalCode !== null)
+  if (reapPidGroup(child.pid, signal, { allowDirectFallback: !alreadyExited })) return true
+  if (alreadyExited) return false
   try {
     return Boolean(child.kill(signal))
   }

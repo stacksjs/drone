@@ -1,5 +1,5 @@
 type DiagnosticStatus = 'pending' | 'fulfilled' | 'rejected'
-export interface ExecutionDiagnosticParts {
+interface ExecutionDiagnosticParts {
   server: unknown
   dom: unknown
   serverStatus: DiagnosticStatus

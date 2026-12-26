@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { click, navigate, waitFor } from '@stacksjs/testing/browser'
 import { groundWalk, serializeGround } from '../../resources/functions/drone/agriculture/ground-client'
+import { sha256Hex } from '../../resources/functions/drone/shared/digest'
 import { exportFarmDemo } from '../export-farm-demo'
 import { runSpawnSync as spawnSync } from '../lib/bounded-spawn'
-import { dispatchClickAt, setDownloadDirectory, setOffline } from '../lib/cdp-browser'
+import { dispatchClickAt, setDownloadDirectory, setOffline, setVirtualFiles } from '../lib/cdp-browser'
 import { boundedSurvey, shiftedSurvey } from '../scouting-alignment-fixture'
 import { samplingReview } from '../seed-scouting-review'
 import type { FarmBrowserContext } from './context'
@@ -51,19 +51,15 @@ export async function runGroundSuite(ctx: FarmBrowserContext): Promise<void> {
     async function openMap(dir: string, checks: string, teams?: string[]) {
       const map = readFileSync(join(material(dir), 'locations.geojson'), 'utf8')
       const csv = readFileSync(checks, 'utf8')
-      await cdp.evaluate(`(() => {
-        const transfer = new DataTransfer()
-        transfer.items.add(new File([${JSON.stringify(map)}], 'locations.geojson'))
-        const teams = ${JSON.stringify(teams ?? [])}
-        if (teams.length) {
-          transfer.items.add(new File([teams[1]], 'checks-b.csv'))
-          transfer.items.add(new File([teams[0]], 'checks-a.csv'))
-        }
-        else transfer.items.add(new File([${JSON.stringify(csv)}], 'checks.csv'))
-        const input = document.querySelector('#ground-files')
-        input.files = transfer.files
-        input.dispatchEvent(new Event('change', { bubbles: true }))
-      })()`)
+      const entries = [{ name: 'locations.geojson', content: map }]
+      if (teams?.length) {
+        entries.push({ name: 'checks-b.csv', content: teams[1]! })
+        entries.push({ name: 'checks-a.csv', content: teams[0]! })
+      }
+      else {
+        entries.push({ name: 'checks.csv', content: csv })
+      }
+      await setVirtualFiles(cdp, '#ground-files', entries)
     }
     await setOffline(cdp, true)
     await openMap(fence, sheet(pest))
@@ -423,13 +419,7 @@ export async function runGroundSuite(ctx: FarmBrowserContext): Promise<void> {
       const files = names.map(name =>
         [name.replace('blind/', ''), readFileSync(join(dir, name), 'utf8') + (extra === 'alter-map' && name.includes('locations') ? ' ' : '')])
       if (plan) files.push(['plan.json', readFileSync(plan, 'utf8')])
-      await cdp.evaluate(`(() => {
-        const input = document.querySelector('#scout-files')
-        const transfer = new DataTransfer()
-        for (const [name, text] of ${JSON.stringify(files)}) transfer.items.add(new File([text], name))
-        input.files = transfer.files
-        input.dispatchEvent(new Event('change', { bubbles: true }))
-      })()`)
+      await setVirtualFiles(cdp, '#scout-files', files.map(([name, content]) => ({ name: name!, content: content! })))
     }
     async function tapSite(index: number, offset: number) {
       // Points and horizontal lines have zero-area SVG geometry. Tap the painted stroke.
@@ -607,7 +597,7 @@ export async function runGroundSuite(ctx: FarmBrowserContext): Promise<void> {
     writeFileSync(routeFile, JSON.stringify(plan))
     const visits = ['prior', 'today'].map((name) => {
       const visit = inputFence(name)
-      visit.routeSha256 = createHash('sha256').update(JSON.stringify(plan)).digest('hex')
+      visit.routeSha256 = sha256Hex(JSON.stringify(plan))
       visit.views = visit.views.slice(0, 2)
       const path = join(groundRoot, name + '.json')
       writeFileSync(path, JSON.stringify(visit))

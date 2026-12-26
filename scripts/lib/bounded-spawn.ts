@@ -1,7 +1,7 @@
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions, type SpawnSyncOptionsWithBufferEncoding, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process'
 import { reapProcessGroup } from '../reap-process'
 
-export const DEFAULT_SPAWN_TIMEOUT_MS = 60_000
+const DEFAULT_SPAWN_TIMEOUT_MS = 60_000
 
 /** Wait for a ChildProcess to close or error without rejecting on ENOENT or skipping cleanup. */
 export function waitForClose(child: ChildProcess): Promise<[number | null, NodeJS.Signals | null]> {
@@ -74,7 +74,7 @@ export function spawnDetached(
   }
 }
 
-export interface DetachedCommandOptions extends Omit<SpawnOptions, 'detached' | 'stdio'> {
+interface DetachedCommandOptions extends Omit<SpawnOptions, 'detached' | 'stdio'> {
   timeoutMs?: number
   captureStdout?: boolean
   stdoutFd?: number | 'ignore' | 'inherit'

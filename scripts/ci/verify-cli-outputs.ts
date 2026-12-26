@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict'
-import { EXPECTED_BUN_VERSION } from '../lib/bun-version'
-import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-
-function sha256(data: Buffer | Uint8Array | string): string {
-  return createHash('sha256').update(data).digest('hex')
-}
+import { sha256Hex as sha256 } from '../../resources/functions/drone/shared/digest'
+import { EXPECTED_BUN_VERSION } from '../lib/bun-version'
 
 async function readStdinText(): Promise<string> {
   return await new Response(Bun.stdin.stream()).text()
