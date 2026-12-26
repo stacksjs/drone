@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto'
 import { splitStrictAsciiLines } from '../shared/browser-files'
+import { sha256Hex } from '../shared/digest'
 import type { analyzeFarmCosts } from './cost-ledger'
 
 type Analysis = ReturnType<typeof analyzeFarmCosts>
@@ -85,7 +85,7 @@ export function auditCrewTime(text: string, digest: string, { attempts, report }
   })
   const byName = new Map(report.results.map(row => [row.name, row]))
   return {
-    sourceSha256: createHash('sha256').update(text).digest('hex'), intervals: rows.length, options,
+    sourceSha256: sha256Hex(text), intervals: rows.length, options,
     requiredSavings: report.purchaseLimits.map(pair => cuts(byName.get(pair.fleet)!, byName.get(pair.reference)!)),
     timeVerified: false,
   }

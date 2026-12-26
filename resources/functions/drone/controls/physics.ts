@@ -6,7 +6,7 @@ import type { Motors } from './model'
 import { multiplyQuaternion, normalizeQuaternion, rotateBodyToNed, rotateNedToBody } from '../estimation/frames'
 import { multirotorModel as model, validVector } from './model'
 import { quadXWrench } from './allocation'
-export { rotateBodyToNed, rotateNedToBody } from '../estimation/frames'
+export { rotateBodyToNed, rotateBodyToNedInto, rotateNedToBody } from '../estimation/frames'
 /**
  * Declared difference between the simulated airframe and the nominal `multirotorModel` the controller
  * assumes. Each scale multiplies the nominal value; thrust scales every motor's force and reaction torque.

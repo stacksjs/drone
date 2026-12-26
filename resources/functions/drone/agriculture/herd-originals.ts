@@ -2,6 +2,7 @@ import { lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { decode } from 'ts-images'
 import { readBytes } from '../mapping/photo'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import { herdByteLimit, herdDigest } from './herd'
 import { readHerdCriteria } from './herd-trial'
 import { jpegFrame, maxJpegBytes } from './herd-jpeg'
@@ -40,7 +41,7 @@ export async function auditHerdOriginals(directory: string, protocolSha256: stri
     // Budget synchronous GC sweeps instead of triggering stop-the-world GC on every photo.
     decodedBytesSinceGc += original.width * original.height * 4
     if (decodedBytesSinceGc >= gcBudgetBytes) {
-      Bun.gc(true)
+      collectGarbageIfAvailable()
       decodedBytesSinceGc = 0
     }
     seen.add([original.width, original.height, digest].join(','))

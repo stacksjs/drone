@@ -150,12 +150,25 @@ export function surveyQualityValidated(input: SurveyRun) {
   const lanes = plan.lanes.map(lane => {
     const selected = captures.filter(c => c.laneId === lane.id), delta = lane.toM.map((n, i) => n - lane.fromM[i]!) as SensorVector
     const distances = selected.map(c => c.pose.cameraPositionM.reduce((sum, n, i) => sum + (n - lane.fromM[i]!) * delta[i]!, 0) / lane.lengthM).map(n => Math.max(0, Math.min(lane.lengthM, n))).sort((a, b) => a - b)
-    const gaps = distances.slice(1).map((n, i) => n - distances[i]!)
-    const maxGapM = gaps.length ? Math.max(...gaps) : null
+    let maxGapM: number | null = null
+    for (let i = 1; i < distances.length; i++) {
+      const gap = distances[i]! - distances[i - 1]!
+      if (maxGapM === null || gap > maxGapM) maxGapM = gap
+    }
     return { laneId: lane.id, captures: selected.length, maximumGapM: maxGapM, startGapM: distances[0] ?? lane.lengthM, endGapM: distances.length ? lane.lengthM - distances.at(-1)! : lane.lengthM, plannedSpacingExceeded: maxGapM !== null && maxGapM > plan.captureSpacingM + 0.05 }
   })
   const rows = new Map(input.trace.rows.map(row => [row.observation.nowMs, row.observation]))
-  const translationMotionPx = captures.map(c => simulationLength(rows.get(c.capturedAtMs)!.velocityMps, plan.config.simulationMath) * c.exposureTimeUs / 1000000 / plan.gsdM)
+  let maxTranslationMotionPx: number | null = null
+  let minPosSigma = Infinity, maxPosSigma = -Infinity, minAttSigma = Infinity, maxAttSigma = -Infinity
+  for (const c of captures) {
+    const motion = simulationLength(rows.get(c.capturedAtMs)!.velocityMps, plan.config.simulationMath) * c.exposureTimeUs / 1000000 / plan.gsdM
+    if (maxTranslationMotionPx === null || motion > maxTranslationMotionPx) maxTranslationMotionPx = motion
+    const p = c.pose.positionSigmaM, a = c.pose.attitudeSigmaRad
+    if (p < minPosSigma) minPosSigma = p
+    if (p > maxPosSigma) maxPosSigma = p
+    if (a < minAttSigma) minAttSigma = a
+    if (a > maxAttSigma) maxAttSigma = a
+  }
   const issues: string[] = []
   if (plan.sortie && plan.sortie.total > 1) issues.push('One sortie only. Other campaign flights are excluded.')
   if (input.status !== 'completed') issues.push(`Mission collection ended ${input.status}: ${input.reason}`)
@@ -165,7 +178,7 @@ export function surveyQualityValidated(input: SurveyRun) {
   if (lanes.some(l => l.plannedSpacingExceeded)) issues.push('Observed along-lane image spacing exceeds the requested bound')
   if (coveredFraction === null) issues.push('Coverage grid resolves no area samples')
   else if (coveredFraction < 0.99) issues.push('Estimated image footprints leave sampled boundary gaps')
-  if (translationMotionPx.some(n => n > 1)) issues.push('Translation at the planned GSD bound exceeds one pixel')
+  if (maxTranslationMotionPx !== null && maxTranslationMotionPx > 1) issues.push('Translation at the planned GSD bound exceeds one pixel')
   return {
     version: input.version, ...(input.version === 2 ? { renderer: exposureModel(plan, input.readoutUs) } : {}), evidence: input.evidence, status: captures.length === 0 ? 'no-collection' : issues.length ? 'partial-collection' : 'complete-collection',
     collectionOnly: true as const, reconstructionPerformed: false as const, physicalAccuracyVerified: false as const,
@@ -173,9 +186,9 @@ export function surveyQualityValidated(input: SurveyRun) {
     observed: {
       images: captures.length, missingFromEstimate: Math.max(0, plan.estimatedPhotos - captures.length), lanes,
       coverage,
-      maximumTranslationMotionAtPlannedGsdPx: translationMotionPx.length ? Math.max(...translationMotionPx) : null,
-      positionSigmaRangeM: captures.length ? [Math.min(...captures.map(c => c.pose.positionSigmaM)), Math.max(...captures.map(c => c.pose.positionSigmaM))] : null,
-      attitudeSigmaRangeRad: captures.length ? [Math.min(...captures.map(c => c.pose.attitudeSigmaRad)), Math.max(...captures.map(c => c.pose.attitudeSigmaRad))] : null,
+      maximumTranslationMotionAtPlannedGsdPx: maxTranslationMotionPx,
+      positionSigmaRangeM: captures.length ? [minPosSigma, maxPosSigma] : null,
+      attitudeSigmaRangeRad: captures.length ? [minAttSigma, maxAttSigma] : null,
       gsdMeasuredM: null, reconstructionErrorM: null, surveyAccuracyM: null,
     },
     issues,

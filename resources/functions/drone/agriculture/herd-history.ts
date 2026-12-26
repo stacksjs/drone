@@ -93,7 +93,9 @@ export function herdHistory(block: string, current: Report, text: string) {
   let ids: (string | null)[] = []
   let initial
   for (let i = 0; i <= input.previous.length; i++) {
-    const report = i === input.previous.length ? current : analyzeHerdPatrol(parsedBlock, input.previous[i], current.asOfMs, { includeGrid: false }).report
+    const rawPrevious = i === input.previous.length ? null : input.previous[i]
+    if (i < input.previous.length) input.previous[i] = null
+    const report = i === input.previous.length ? current : analyzeHerdPatrol(parsedBlock, rawPrevious, current.asOfMs, { includeGrid: false }).report
     if (visits.has(report.visitId)) invalid()
     visits.add(report.visitId)
     for (const frame of report.captures) {

@@ -1,4 +1,5 @@
 import type { KnownSurface, SurfaceMetadata, SurfaceReference, VolumeBase, VolumeBoundary, VolumeReference, VolumeRequest, VolumeXY } from './types'
+import { isWgs84UtmCrs } from '../mapping/utm'
 import { volumeBounds, volumeBoundsOverlap, volumeCross2D, volumeGeometryEpsilon, volumeInsideRing, volumeIntersectConvex, volumeOnSegment, volumeSamePoint, volumeSegmentsTouch, volumeSignedArea } from './geometry'
 
 export const volumeLimits = Object.freeze({ vertices: 32768, primitives: 16384, gridCells: 32768, boundaryVertices: 64, holes: 8, integrationPieces: 32768, candidatePairs: 500000, clippingCandidates: 1000000 })
@@ -37,7 +38,7 @@ export function validateSurfaceReference(input: unknown): SurfaceReference {
   const r = object(input, 'reference', ['horizontalCrs', 'axes', 'horizontalUnit', 'verticalDatum', 'verticalUnit', 'elevationPositive'])
   const crs = object(r.horizontalCrs, 'horizontalCrs', ['kind', 'id', 'definition', 'coordinateEpoch'])
   const kind = literal(crs.kind, 'CRS kind', ['wgs84-utm', 'engineering']), id = text(crs.id, 'CRS id')
-  if (kind === 'wgs84-utm' && !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(id)) fail('horizontal CRS requires metre WGS84 UTM EPSG:32601..32660 or 32701..32760')
+  if (kind === 'wgs84-utm' && !isWgs84UtmCrs(id)) fail('horizontal CRS requires metre WGS84 UTM EPSG:32601..32660 or 32701..32760')
   if (kind === 'engineering' && !/^LOCAL:[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id)) fail('engineering CRS requires explicit LOCAL: identifier')
   const datum = object(r.verticalDatum, 'verticalDatum', ['kind', 'id', 'definition'])
   exact(r.axes, 'EAST_NORTH', 'axes'); exact(r.horizontalUnit, 'metre', 'horizontalUnit'); exact(r.verticalUnit, 'metre', 'verticalUnit'); exact(r.elevationPositive, 'up', 'elevationPositive')

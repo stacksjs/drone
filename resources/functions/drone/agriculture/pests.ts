@@ -1,3 +1,4 @@
+import { isWgs84UtmCrs } from '../mapping/utm'
 import { parseJsonSafe } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
 import { greenSample } from './green'
@@ -17,7 +18,7 @@ export function pestRoute(text: string) {
   const guarded = input !== null && typeof input === 'object' && Object.hasOwn(input, 'repeatChecks')
   const p = record(input, 'profile source field revision crop stage routeId crs westMm northMm cellMm width height samplesPerSide excessGreenDn minLossBp minZ100 minComparable minIouBp maxShiftMm alertCells maxGapMs maxBaselineAgeMs maxAgeMs' + (guarded ? ' repeatChecks' : ''))
   if (p.profile !== 'rgb-loss-v1' || (p.source !== 'field' && p.source !== 'synthetic' && p.source !== 'benchmark')
-    || typeof p.crs !== 'string' || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(p.crs)) invalid()
+    || !isWgs84UtmCrs(p.crs)) invalid()
   const width = int(p.width, 1, 512), height = int(p.height, 1, 512), size = width * height
   const westMm = int(p.westMm, 100000000, 900000000), northMm = int(p.northMm, 0, 1e10)
   const cellMm = int(p.cellMm, 10, 100000), samplesPerSide = int(p.samplesPerSide, 2, 128)
@@ -223,7 +224,9 @@ export function analyzePests(routeText: string, historyText: string, asOfMs: num
   const seen = new Set<string>(), visits = new Set<string>(), captures = new Set<string>()
   let baseline: Frame | undefined, last: Layer | null = null, chain = plan.routeSha256
   const timeline = [], crossings: Crossing[] = []
-  for (const item of history.visits) {
+  for (let idx = 0; idx < history.visits.length; idx++) {
+    const item = history.visits[idx]
+    history.visits[idx] = null
     const frame = capture(plan, item)
     if (seen.has(frame.sha256)) continue
     if (visits.has(frame.visitId) || captures.has(frame.captureId) || frame.capturedAtMs > asOfMs) invalid()

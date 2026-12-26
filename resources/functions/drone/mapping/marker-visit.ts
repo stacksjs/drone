@@ -4,6 +4,7 @@ import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { fullStill } from '../payloads/types'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import { createMarkerScanner } from './coded-survey'
 import { markerAnnotations, scoreMarkers, summarizeMarkers } from './marker-annotations'
 import { fullStillLens, verifyFullStill } from './full-still'
@@ -84,7 +85,7 @@ export async function reviewMarkerVisit(path: string, sha256: string, output: st
     if (row.discrepancy) discrepancies++
     frames.push(reference ? { ...row, score: scores.at(-1) } : row)
     // Drop the large decoded rasters before allocating for the next capture.
-    Bun.gc(true)
+    collectGarbageIfAvailable()
   }
   const report = { kind: 'field-6-visit-review-v1', planSha256: sha256, count: frames.length, sourceBytes, readings,
     ...(reference ? { comparison: summarizeMarkers(reference.sourceSha256, scores) } : {}),

@@ -1,3 +1,4 @@
+import { utf8ByteLengthWithin } from '../shared/browser-files'
 import { captureSurfaceBytes, SurfaceByteRejection } from './bytes'
 import type { SurfaceGeometry, SurfaceMetadata } from './types'
 import { validateKnownSurface, validateSurfaceMetadata } from './validation'
@@ -39,7 +40,7 @@ function declaration(input: string): SurfaceMetadata {
   if (typeof input !== 'string') return reject()
   if (input.length > 32768) return reject('budget')
   if (typeof TextEncoder !== 'function') return reject('unavailable')
-  if (new TextEncoder().encode(input).length > 32768) return reject('budget')
+  if (!utf8ByteLengthWithin(input, 32768)) return reject('budget')
   let parsed: unknown
   try { parsed = JSON.parse(input) }
   catch (error) {

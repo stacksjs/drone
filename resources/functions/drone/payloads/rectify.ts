@@ -6,6 +6,7 @@ import { id, record } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { checkPng } from '../mapping/photo'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import type { VisionCalibration, VisionValidationSample } from '../vision/types'
 import { payloadJson } from './bench'
 import type { PayloadCaptureResult } from './capture'
@@ -43,7 +44,7 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
     if (source.width !== width || source.height !== height || source.bitDepth !== 8 || source.data.length !== width * height * 4)
       throw new TypeError('Decoded image does not match the calibrated still mode')
     // Release codec temporaries before allocating the next full raster.
-    if (fullResolution) Bun.gc(true)
+    if (fullResolution) collectGarbageIfAvailable()
     const output = createImageData(width, height, { hasAlpha: true, bitDepth: 8 })
     const { offsets, masked } = lookup ??= geometry()
     for (let pixel = 0; pixel < offsets.length; pixel++) {
@@ -54,7 +55,7 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
         for (let channel = 0; channel < 4; channel++) output.data[target + channel] = source.data[offset + channel]!
       }
     }
-    if (fullResolution) Bun.gc(true)
+    if (fullResolution) collectGarbageIfAvailable()
     const png = await encode(output, 'png')
     checkPng(Buffer.from(png))
     const manifest = {

@@ -80,7 +80,7 @@ function thermometer(c: Visit['calibration'], airK: number) {
   }
 }
 
-interface CompactIndices {
+export interface CompactIndices {
   counts: { warm: number, cool: number, between: number, uncertain: number, excluded: number, missingMask: number, invalidSignal: number, unavailable: number }
   supported: number
   tempK: Float64Array
@@ -89,6 +89,18 @@ interface CompactIndices {
   upper: Float64Array
   /** 0 = null, 1 = warm, 2 = cool, 3 = between, 4 = uncertain */
   label: Uint8Array
+}
+
+interface CompactDelta {
+  valid: Uint8Array
+  cwsi: Float64Array
+  lower: Float64Array
+  upper: Float64Array
+}
+
+const compactReports = new WeakMap<object, CompactIndices>()
+export function canopyCompact(report: object): CompactIndices | undefined {
+  return compactReports.get(report)
 }
 
 function indicesCompact(visit: Visit): CompactIndices {
@@ -195,7 +207,15 @@ function identity(visit: Visit) {
   return details
 }
 
-function maintenanceReview(text: string, previous: Visit, current: Visit, before: CompactIndices, cells: Cells, delta: ({ cwsi: number, lower: number, upper: number } | null)[]) {
+function materializeDelta(delta: CompactDelta) {
+  const out = new Array<{ cwsi: number, lower: number, upper: number } | null>(delta.valid.length)
+  for (let i = 0; i < delta.valid.length; i++) {
+    out[i] = delta.valid[i] ? { cwsi: delta.cwsi[i]!, lower: delta.lower[i]!, upper: delta.upper[i]! } : null
+  }
+  return out
+}
+
+function maintenanceReview(text: string, previous: Visit, current: Visit, before: CompactIndices, after: CompactIndices, delta: CompactDelta) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > canopyByteLimit) invalid()
   const input = record(parseJsonSafe(text, invalid), 'version evidence previousSha256 checks')
   if (input.version !== 1 || input.evidence !== previous.evidence || input.previousSha256 !== previous.sourceSha256 || !Array.isArray(input.checks)) invalid()
@@ -233,8 +253,8 @@ function maintenanceReview(text: string, previous: Visit, current: Visit, before
     checks.set(result.peakIndex, result)
   }
   const sites = points.map(point => {
-    const i = point.peakIndex, prior = materializeCell(before, previous.weather.airK, i)!, next = cells[i], observation = checks.get(i) ?? null
-    const paired = delta[i]
+    const i = point.peakIndex, prior = materializeCell(before, previous.weather.airK, i)!, next = materializeCell(after, current.weather.airK, i), observation = checks.get(i) ?? null
+    const paired = delta.valid[i] ? { cwsi: delta.cwsi[i]!, lower: delta.lower[i]!, upper: delta.upper[i]! } : null
     const aligned = observation && Math.max(Math.abs(observation.eastM - point.eastM), Math.abs(observation.northM - point.northM))
       + observation.positionBoundM + current.positionBoundM < current.grid.cellSizeM / 2
     const change = !aligned || !paired || prior.outsideReferences || next?.outsideReferences ? null : paired
@@ -250,24 +270,39 @@ function maintenanceReview(text: string, previous: Visit, current: Visit, before
   }
 }
 
-function changes(current: Visit, cells: Cells, previous: Visit, maintenance?: string) {
+function changes(current: Visit, after: CompactIndices, previous: Visit, maintenance?: string) {
   if (current.captureId === previous.captureId || current.visitId === previous.visitId || current.evidence !== previous.evidence
     || current.capturedAtMs - current.clockBoundMs <= previous.capturedAtMs + previous.clockBoundMs
     || JSON.stringify(current.grid) !== JSON.stringify(previous.grid) || current.cool !== previous.cool || current.warm !== previous.warm) invalid()
   const before = indicesCompact(previous)
   const aligned = current.positionBoundM + previous.positionBoundM < current.grid.cellSizeM / 2
+  const len = after.label.length
+  const compactDelta: CompactDelta = {
+    valid: new Uint8Array(len),
+    cwsi: new Float64Array(len),
+    lower: new Float64Array(len),
+    upper: new Float64Array(len),
+  }
   let comparable = 0
-  const delta = new Array<{ cwsi: number, lower: number, upper: number } | null>(cells.length)
-  for (let i = 0; i < cells.length; i++) {
-    const cell = cells[i]
-    if (!aligned || !before.label[i] || !cell) { delta[i] = null; continue }
-    comparable++
-    delta[i] = { cwsi: cell.cwsi - before.cwsi[i]!, lower: cell.lower - before.upper[i]!, upper: cell.upper - before.lower[i]! }
+  if (aligned) {
+    for (let i = 0; i < len; i++) {
+      if (!before.label[i] || !after.label[i]) continue
+      comparable++
+      compactDelta.valid[i] = 1
+      compactDelta.cwsi[i] = after.cwsi[i]! - before.cwsi[i]!
+      compactDelta.lower[i] = after.lower[i]! - before.upper[i]!
+      compactDelta.upper[i] = after.upper[i]! - before.lower[i]!
+    }
   }
   const previousSupported = before.supported
-  const maintenanceResult = maintenance === undefined ? undefined : maintenanceReview(maintenance, previous, current, before, cells, delta)
+  const maintenanceResult = maintenance === undefined ? undefined : maintenanceReview(maintenance, previous, current, before, after, compactDelta)
+  let cachedDelta: ReturnType<typeof materializeDelta> | undefined
   return {
-    previous: identity(previous), counts: before.counts, aligned, previousSupported, comparable, delta,
+    previous: identity(previous), counts: before.counts, aligned, previousSupported, comparable,
+    get delta() {
+      cachedDelta ??= materializeDelta(compactDelta)
+      return cachedDelta
+    },
     ...(maintenanceResult === undefined ? {} : { maintenance: maintenanceResult }),
   }
 }
@@ -279,17 +314,23 @@ export function analyzeCanopy(text: string, prior?: string, maintenance?: string
   const compact = indicesCompact(visit)
   const { counts, supported } = compact
   const inspectionPoints = patchesFromCompact(visit.grid, compact)
-  const cells = materializeCells(compact, visit.weather.airK)
-  const repeat = prior === undefined ? null : changes(visit, cells, parseVisit(prior), maintenance)
+  const repeat = prior === undefined ? null : changes(visit, compact, parseVisit(prior), maintenance)
   let outsideReferences = 0
   for (let i = 0; i < compact.label.length; i++) {
     if (compact.label[i] && (compact.cwsi[i]! < 0 || compact.cwsi[i]! > 1)) outsideReferences++
   }
   const status = !supported ? 'unavailable'
     : repeat?.maintenance?.incomplete || outsideReferences || counts.invalidSignal || counts.missingMask || counts.uncertain || (repeat && (repeat.comparable !== supported || repeat.comparable !== repeat.previousSupported)) ? 'partial' : 'computed'
-  return {
-    version: 1, kind: 'canopy-water-stress-review', status, visit: identity(visit), supported, outsideReferences, counts, cells,
+  let cachedCells: Cells | undefined
+  const report = {
+    version: 1, kind: 'canopy-water-stress-review', status, visit: identity(visit), supported, outsideReferences, counts,
+    get cells(): Cells {
+      cachedCells ??= materializeCells(compact, visit.weather.airK)
+      return cachedCells
+    },
     inspectionPoints, repeat, physicalRadiometryVerified: false,
     irrigationNeedVerified: false, repairVerified: false, prescriptionCreated: false,
   }
+  compactReports.set(report, compact)
+  return report
 }

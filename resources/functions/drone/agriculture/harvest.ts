@@ -1,12 +1,11 @@
+import { isWgs84UtmCrs } from '../mapping/utm'
 import { splitStrictAsciiLines } from '../shared/browser-files'
+import { sha256HexWeb } from '../shared/digest-web'
 import { countScouting } from './scouting-counts'
 
 export const harvestByteLimit = 1024 * 1024
 function invalid(): never { throw new TypeError('Invalid harvest evidence') }
-async function hash(text: string) {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
-}
+const hash = sha256HexWeb
 function lines(text: string) {
   return splitStrictAsciiLines(text, harvestByteLimit, invalid)
 }
@@ -74,7 +73,7 @@ function parsePlan(text: string) {
   }
   else if (version !== 'harvest-v1') invalid()
   if ((source !== 'synthetic' && source !== 'field' && source !== 'benchmark')
-    || !crs || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(crs)
+    || !isWgs84UtmCrs(crs)
     || rows[1] !== 'crop,variety,use,method,grower,approvedUtc,minBp,maxBp,maxAgeMinutes,minSites'
     || rows[3] !== 'zone,westMm,southMm,eastMm,northMm' || rows.length < 5 || rows.length > 1028) invalid()
   const [crop, variety, use, method, grower, approved, min, max, age, sites] = fields(rows[2], 10)

@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path'
 import { writeVisitArchive } from '../../artifacts/completed-directory'
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import { fullStillLens, readFullStill } from './full-still'
 import { archiveVisitPlan } from './marker-visit'
 
@@ -38,7 +39,7 @@ async function inspectPlan(root: string, plan: string, digest: string) {
     pngBytes += entry.pngBytes
     uncollected += entry.sourceBytes
     if (uncollected >= 16 * 1024 * 1024 || frames.length % 16 === 0) {
-      Bun.gc(true)
+      collectGarbageIfAvailable()
       uncollected = 0
     }
   }

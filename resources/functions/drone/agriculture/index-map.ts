@@ -3,7 +3,9 @@ import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { indexGeoTiff } from '../mapping/geotiff'
 import { readBytes } from '../mapping/photo'
+import { isWgs84UtmCrs } from '../mapping/utm'
 import { parseJsonSafe } from '../shared/browser-files'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import { indexBlocks } from './index-blocks'
 import { id, int, record } from './patrol-input'
 import { pestHash } from './pests'
@@ -28,7 +30,7 @@ async function readIndex(metadata: string) {
   const noData = Math.fround(number(data.noData)), visit = id(data.visit)
   if ((!rectangular && data.profile !== 'paired-index-f32le-v1') || data.grid !== 'declared-registered-north-up' || data.bands !== 'declared-common-linear-scale'
     || (source !== 'benchmark' && source !== 'field' && source !== 'synthetic')
-    || typeof crs !== 'string' || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(crs)
+    || !isWgs84UtmCrs(crs)
     || size > 8000000 || pitchM < 0.001 || pitchM > 100 || westM < 100000 || westM + pitchM * width > 900000
     || northM > 10000000 || rowPitchM < 0.001 || rowPitchM > 100 || northM - rowPitchM * height < 0 || !Number.isFinite(noData) || noData >= 0) invalid()
   async function band(name: string, digest: unknown) {
@@ -118,6 +120,7 @@ export async function writeIndexMap(metadata: string, destination: string, block
   previous = undefined
   const { input, grid } = current
   const values = delta?.values ?? current.values
+  if (delta && values.length > 4 * 1024 * 1024) collectGarbageIfAvailable()
   let preview: ReturnType<typeof createImageData> | undefined = createImageData(grid.width, grid.height, { hasAlpha: true, bitDepth: 8 })
   const out = preview.data
   if (delta) {
@@ -128,7 +131,7 @@ export async function writeIndexMap(metadata: string, destination: string, block
   }
   const pngBytes = await encode(preview, 'png')
   preview = undefined
-  if (values.length > 4 * 1024 * 1024 && typeof Bun !== 'undefined' && typeof Bun.gc === 'function') Bun.gc(true)
+  if (values.length > 4 * 1024 * 1024) collectGarbageIfAvailable()
   // Partition blocks before allocating the GeoTIFF copy so they do not overlap at peak RAM.
   const partition = blocks === undefined ? undefined : indexBlocks(blocks, values, {
     ...grid, inputSha256: pestHash(input),

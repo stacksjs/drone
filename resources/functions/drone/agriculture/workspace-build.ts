@@ -1,13 +1,41 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { sha256Hex } from '../shared/digest'
 import { farmAsset, farmIcon, farmPages, participantPages } from './workspace'
+
+const repoRoot = resolve(import.meta.dir, '../../../..')
+
+// Runs a command in its own detached POSIX process group and reaps the entire
+// group on timeout or exit so stalled child processes cannot survive `spawnSync`.
+const groupReaperScript = [
+  'const { spawn } = require("node:child_process");',
+  'const [timeoutMsRaw, cmd, ...args] = process.argv.slice(1);',
+  'const timeoutMs = Number(timeoutMsRaw);',
+  'const child = spawn(cmd, args, { stdio: "inherit", detached: true });',
+  'const reap = () => { if (child.pid) { try { process.kill(-child.pid, "SIGKILL"); } catch {} try { process.kill(child.pid, "SIGKILL"); } catch {} } };',
+  'let timedOut = false;',
+  'const timer = setTimeout(() => { timedOut = true; reap(); }, timeoutMs);',
+  'process.on("SIGTERM", () => { reap(); process.exit(143); });',
+  'process.on("SIGINT", () => { reap(); process.exit(130); });',
+  'child.on("error", err => { clearTimeout(timer); console.error(err.message); process.exit(1); });',
+  'child.on("close", (code, signal) => { clearTimeout(timer); reap(); if (timedOut) process.exit(124); process.exit(code ?? (signal ? 1 : 0)); });',
+].join('\n')
+
+function runStxBuild(command: string, args: readonly string[], timeoutMs: number) {
+  return spawnSync(process.execPath, ['-e', groupReaperScript, String(timeoutMs), command, ...args], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    timeout: timeoutMs + 5000,
+    killSignal: 'SIGKILL',
+    env: { ...process.env, DRONE_FARM_BUILD: '1' },
+  })
+}
 
 // Match a complete directory component. A relative module such as
 // agriculture/trial-client.ts can contain the checkout name "/trial".
@@ -37,21 +65,17 @@ export function buildFarmPages(pages: ('farm' | 'marking' | typeof farmPages[num
     mkdirSync(assets)
     const views = join(root, 'views')
     mkdirSync(views)
-    for (const page of pages) copyFileSync('resources/views/' + page + '.stx', join(views, page + '.stx'))
+    for (const page of pages) copyFileSync(join(repoRoot, 'resources/views/' + page + '.stx'), join(views, page + '.stx'))
     const stxBin = Bun.which('stx')
+    const stxArgs = ['build', '--pages', views, '--concurrency', '1', '--out', out,
+      '--public', assets, '--no-cache', '--no-sitemap']
     const build = stxBin
-      ? spawnSync(stxBin, ['build', '--pages', views, '--concurrency', '1', '--out', out,
-          '--public', assets, '--no-cache', '--no-sitemap'], {
-          encoding: 'utf8', timeout: 180000, killSignal: 'SIGKILL', env: { ...process.env, DRONE_FARM_BUILD: '1' },
-        })
-      : spawnSync(process.execPath, ['x', '--bun', 'stx', 'build', '--pages', views, '--concurrency', '1', '--out', out,
-          '--public', assets, '--no-cache', '--no-sitemap'], {
-          encoding: 'utf8', timeout: 180000, killSignal: 'SIGKILL', env: { ...process.env, DRONE_FARM_BUILD: '1' },
-        })
+      ? runStxBuild(stxBin, stxArgs, 180000)
+      : runStxBuild(process.execPath, ['x', '--bun', 'stx', ...stxArgs], 180000)
     if (build.error) throw build.error
     if (build.status !== 0 || build.signal)
       throw new Error('Farm stx build failed with status=' + build.status + ' signal=' + (build.signal ?? 'none') + '\n' + build.stderr + build.stdout)
-    const files: Record<string, string> = { [farmIcon]: readFileSync('public' + farmIcon, 'utf8') }
+    const files: Record<string, string> = { [farmIcon]: readFileSync(join(repoRoot, 'public' + farmIcon), 'utf8') }
     for (const page of pages) {
       const html = readFileSync(join(out, page + '.html'), 'utf8')
       if (!html.includes('Farm workspace') || html.includes('<FarmNavigation'))
@@ -62,7 +86,7 @@ export function buildFarmPages(pages: ('farm' | 'marking' | typeof farmPages[num
         files[url] ??= readFileSync(join(out, url), 'utf8')
       }
     }
-    for (const contents of Object.values(files)) assertPortableAsset(contents, process.cwd())
+    for (const contents of Object.values(files)) assertPortableAsset(contents, repoRoot)
     return files
   }
   finally { rmSync(root, { recursive: true, force: true }) }
@@ -130,6 +154,6 @@ export function participantEntries() {
 
 export async function exportParticipantWorkspace(directory: string) {
   const entries = participantEntries()
-  const files = entries.map(({ path, contents }) => ({ path, sha256: createHash('sha256').update(contents).digest('hex') }))
+  const files = entries.map(({ path, contents }) => ({ path, sha256: sha256Hex(contents) }))
   await writeCompletedArtifact(directory, entries, JSON.stringify({ profile: 'farm-participant-v1', files }) + '\n')
 }

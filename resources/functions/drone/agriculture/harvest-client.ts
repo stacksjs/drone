@@ -67,8 +67,13 @@ export function harvestMap(report: HarvestVisit | null, selection: string, zoom:
   const selected = selection ? zones.find(zone => zone.zone === selection) : zones[0]
   if (!selected) return null
   const visible = zoom ? [selected] : zones
-  const west = Math.min(...visible.map(z => z.westMm)), east = Math.max(...visible.map(z => z.eastMm))
-  const south = Math.min(...visible.map(z => z.southMm)), north = Math.max(...visible.map(z => z.northMm))
+  let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity
+  for (const z of visible) {
+    if (z.westMm < west) west = z.westMm
+    if (z.eastMm > east) east = z.eastMm
+    if (z.southMm < south) south = z.southMm
+    if (z.northMm > north) north = z.northMm
+  }
   const scale = 288 / Math.max(east - west, north - south)
   const x = (mm: number) => 160 + (mm - (west + east) / 2) * scale
   const y = (mm: number) => 160 - (mm - (south + north) / 2) * scale

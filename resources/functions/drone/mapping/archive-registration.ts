@@ -6,6 +6,7 @@ import { readMissionFile } from '../missions/files'
 import { payloadJson } from '../payloads/bench'
 import { matchesCorrection, type prepareStillCorrection } from '../payloads/rectify'
 import { fullStill } from '../payloads/types'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import { FieldLogError, readFieldLog } from './field-log'
 import { fullStillLens, readFullStill } from './full-still'
 import { campaignPointRoles } from './photo'
@@ -99,7 +100,7 @@ export async function prepareArchivedRegistration(path: string, base: string, in
     const { capture, correction, jpeg, png, saved } = await readFullStill(file.root, file, lens)
     if (!cached || cached.manifest.jpegSha256 !== capture.sha256 || cached.manifest.calibrationSha256 !== saved.calibrationSha256) {
       cached = undefined
-      Bun.gc(true)
+      collectGarbageIfAvailable()
       cached = await correction.render({ ...capture, jpeg })
     }
     const manifest = { ...cached.manifest, requestId: capture.requestId, captureSha256: pestHash(payloadJson(capture) + '\n') }
@@ -118,7 +119,7 @@ export async function prepareArchivedRegistration(path: string, base: string, in
   }
   async function recheck() {
     cached = undefined
-    Bun.gc(true)
+    collectGarbageIfAvailable()
     check((await lstat(folder)).isDirectory())
     for (const { visitId, archiveSha256 } of archives)
       await verifiedVisitIndex(join(folder, visitId), archiveSha256)

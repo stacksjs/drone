@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { parseJsonSafe } from '../shared/browser-files'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import { verifySeriesHealth } from './bench-series'
 import { benchConcerns, benchPlan, surveyThroughput } from './bench-survey'
 import { matchesScheduledSession, readCaptureSchedule } from './check-captures'
@@ -82,7 +83,7 @@ export async function verifySurveyBench(schedule: string, sourceDigest: string, 
     check(matchesScheduledSession(replay.sessionId, benchScheduleSha256, name)
       && replay.metadata.calibrationSha256 === plan.calibrationSha256
       && isDeepStrictEqual(row, { ...replay.timing, startedMs, finishedMs, slot, manifestSha256, requestId: replay.metadata.requestId }))
-    if (typeof Bun !== 'undefined' && typeof Bun.gc === 'function') Bun.gc(true)
+    collectGarbageIfAvailable()
   }
   return { ...summary, manifestSha256: digest, replayedFrames: frames }
 }

@@ -1,3 +1,5 @@
+import { isWgs84UtmCrs } from './utm'
+
 interface Grid {
   width: number
   height: number
@@ -25,7 +27,7 @@ function raster(plan: Grid, pixels: Uint8Array | Uint8ClampedArray, numeric: boo
     || !Number.isFinite(plan.cellMm) || plan.cellMm <= 0
     || (plan.rowMm !== undefined && (!Number.isFinite(plan.rowMm) || plan.rowMm <= 0))
     || !Number.isFinite(plan.westMm) || !Number.isFinite(plan.northMm)
-    || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(plan.crs)) throw new RangeError('Invalid GeoTIFF grid or CRS')
+    || !isWgs84UtmCrs(plan.crs)) throw new RangeError('Invalid GeoTIFF grid or CRS')
   const width = plan.width * plan.samplesPerSide, height = plan.height * plan.samplesPerSide
   const spacing = plan.cellMm / plan.samplesPerSide / 1000
   const rowSpacing = plan.rowMm !== undefined ? plan.rowMm / plan.samplesPerSide / 1000 : spacing

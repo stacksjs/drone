@@ -4,6 +4,7 @@ import type { ApplicationPlantSnapshot } from './types'
 import { authorityStates } from '../authority/supervisor'
 import { replayVehicleMission } from '../missions/vehicle'
 import { createVehicleMeasurementQualifier, observeVehicleBattery } from '../vehicles/measurements'
+import { utf8ByteLengthWithin } from '../shared/browser-files'
 import { validatePlainData } from '../shared/plain-data'
 import { multirotorModel } from '../controls/model'
 import { applicationPulseFactor, applicationScaleFactor } from './calibration'
@@ -39,7 +40,6 @@ function equivalent(a: unknown, b: unknown): boolean {
   const keys = Object.keys(a)
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && equivalent(a[key], b[key]))
 }
-const encoder = new TextEncoder()
 
 /** Bounded plain data only; no typed/shared memory, prototypes, accessors or implicit scalar conversion. */
 function bounded(input: unknown) {
@@ -264,7 +264,7 @@ export function applicationRecordingJson(input: RecordedApplicationRun): string 
 }
 export function parseApplicationRecording(text: string): RecordedApplicationRun {
   if (typeof text !== 'string' || text.length > applicationEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
-  if (encoder.encode(text).length > applicationEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
+  if (!utf8ByteLengthWithin(text, applicationEvidenceLimits.recordingBytes)) fail('recording exceeds 16 MiB')
   let value: unknown
   try { value = JSON.parse(text) }
   catch { throw new TypeError('Invalid application recording JSON') }

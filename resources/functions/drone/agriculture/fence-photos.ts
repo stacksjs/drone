@@ -1,6 +1,8 @@
 import type { CompletedArtifactEntry } from '../../artifacts/completed-directory'
 import { campaignPhotos } from '../mapping/photo'
 import { readMissionFile } from '../missions/files'
+import { parseJsonSafe } from '../shared/browser-files'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import type { FenceSegment } from './fence'
 import { fenceByteLimit, fenceDigest, fenceRoute } from './fence'
 import { id, int, record } from './patrol-input'
@@ -17,6 +19,8 @@ function extract(segment: FenceSegment, photo: Photo, pitch: number, tolerance: 
   const length = Math.hypot(dx, dy), unit = Math.min(length / width, pitch)
   const { plane, raster, channels } = photo
   const bytes = Buffer.alloc(width * 10)
+  const pixel = { u: 0, v: 0, x: 0, y: 0, margin: 0 }
+  const centre = { eastMm: 0, northMm: 0 }
   let maxOffsetMm = 0, visible = 0
   for (let x = 0; x < width; x++) {
     const t = (x + 0.5) / width
@@ -24,15 +28,14 @@ function extract(segment: FenceSegment, photo: Photo, pitch: number, tolerance: 
     for (let row = 0; row < 9; row++) {
       const across = (4 - row) * pitch / length
       const east = from.eastMm + dx * t - dy * across, north = from.northMm + dy * t + dx * across
-      const pixel = plane.sample(east, north)
-      if (!pixel) { supported = false; break }
+      if (!plane.sampleInto(east, north, pixel)) { supported = false; break }
       const i = (pixel.y * raster.width + pixel.x) * channels
       const red = raster.data[i]!, green = raster.data[i + 1]!, blue = raster.data[i + 2]!
       if ((channels === 4 && raster.data[i + 3] !== 255) || Math.min(red, green, blue) === 0 || Math.max(red, green, blue) === 255) {
         supported = false
         break
       }
-      const centre = plane.pixelCentre(pixel.x, pixel.y)
+      plane.pixelCentreInto(pixel.x, pixel.y, centre)
       offset = Math.max(offset, Math.hypot(centre.eastMm - east, centre.northMm - north))
       bytes[row * width + x] = Math.round((red + 2 * green + blue) / 4)
     }
@@ -51,7 +54,7 @@ function extract(segment: FenceSegment, photo: Photo, pitch: number, tolerance: 
 export async function extractFencePhotos(routeText: string, campaignPath: string) {
   const route = fenceRoute(routeText)
   const text = await readMissionFile(campaignPath, { maxBytes: fenceByteLimit, preserveBom: true })
-  const input = record(JSON.parse(text), 'profile routeSha256 geometry visibility calibrationId rowPitchMm toleranceMm errorDn triggers reference current')
+  const input = record(parseJsonSafe(text, invalid), 'profile routeSha256 geometry visibility calibrationId rowPitchMm toleranceMm errorDn triggers reference current')
   if (input.profile !== 'top-rail-v1' || input.routeSha256 !== route.routeSha256 || input.geometry !== 'declared-rail-plane-undistorted'
     || input.visibility !== 'declared-alpha-masked' || !Array.isArray(input.triggers) || !input.triggers.length
     || input.triggers.length > 2 * route.segments.size) invalid()
@@ -71,6 +74,7 @@ export async function extractFencePhotos(routeText: string, campaignPath: string
   const campaignSha256 = fenceDigest(text)
   const entries: CompletedArtifactEntry[] = [{ path: 'photos/campaign.json', contents: text }]
   const evidence: Record<string, unknown>[] = []
+  let decodedBytes = 0
   async function visit(value: unknown) {
     const raw = record(value, 'visitId images')
     const visitId = id(raw.visitId), seen = new Set<string>(), views = []
@@ -86,6 +90,7 @@ export async function extractFencePhotos(routeText: string, campaignPath: string
       const filename = log.captureId + '.png'
       const photo = await readPhoto(filename, log.sha256, image.registration)
       const { bytes, visible, maxOffsetMm, registrationMilliPx } = extract(segment, photo, pitch, tolerance)
+      decodedBytes += photo.raster.data.byteLength
       const alignmentId = 'a-' + fenceDigest(JSON.stringify([campaignSha256, visitId, triggerId])).slice(0, 62)
       views.push({
         segment: segment.segment, captureId: log.captureId, capturedAtMs: log.capturedAtMs,
@@ -96,6 +101,10 @@ export async function extractFencePhotos(routeText: string, campaignPath: string
         triggerId, alignmentId, ...log, ...photo.size, visible, maxOffsetMm,
         registrationMilliPx, maxControl: photo.plane.maxControl, residuals: photo.plane.residuals,
       })
+      if (decodedBytes >= 16 * 1024 * 1024) {
+        collectGarbageIfAvailable()
+        decodedBytes = 0
+      }
     }
     return JSON.stringify({ routeSha256: route.routeSha256, visitId, views }) + '\n'
   }

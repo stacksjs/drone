@@ -2,6 +2,7 @@ import { lstat, opendir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { parseJsonSafe } from '../shared/browser-files'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import { int } from '../agriculture/patrol-input'
 import { piBoard, piMeasurements, piSeriesMonitor } from '../agriculture/pi-health'
 import { memoryReading } from '../agriculture/pi-memory'
@@ -136,7 +137,7 @@ export async function verifyBenchSeries(directory: string, digest: string, repro
     maxCycleMs = Math.max(maxCycleMs, row.cycleMs)
     lastCycleMs = row.cycleMs
     last = capture
-    if ((reproduceImages || sequence % 16 === 0) && typeof Bun !== 'undefined' && typeof Bun.gc === 'function') Bun.gc(true)
+    if (reproduceImages || sequence % 16 === 0) collectGarbageIfAvailable()
   }
   requireMatch(index.frameTotal === frameTotal && index.maxCycleMs === maxCycleMs && index.maxExposureGapMs === maxExposureGapMs)
   const health = index.piHealth

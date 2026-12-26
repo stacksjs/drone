@@ -18,10 +18,16 @@ const forward = [
   49561 * n ** 4 / 161280,
 ]
 const degrees = 180 / Math.PI
+const wgs84UtmPattern = /^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/
+
+/** Return true when `crs` is a valid WGS84 UTM EPSG identifier (EPSG:32601..32660 or EPSG:32701..32760). */
+export function isWgs84UtmCrs(crs: unknown): crs is string {
+  return typeof crs === 'string' && wgs84UtmPattern.test(crs)
+}
 
 /** WGS84 UTM metres to GeoJSON longitude and latitude in decimal degrees. */
 export function utmPoint(crs: string, east: number, north: number): [number, number] {
-  if (!/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(crs) || !Number.isFinite(east) || !Number.isFinite(north)
+  if (!isWgs84UtmCrs(crs) || !Number.isFinite(east) || !Number.isFinite(north)
     || east < 100000 || east > 900000 || north < 0 || north > 10000000) throw new RangeError('Invalid UTM location')
   const south = crs.startsWith('EPSG:327')
   const meridian = Number(crs.slice(-2)) * 6 - 183
@@ -50,7 +56,7 @@ export function utmPoint(crs: string, east: number, north: number): [number, num
 
 /** Reusable WGS84-to-UTM projector that validates the CRS once and writes scalar coordinates without allocations. */
 export function createUtmProjector(crs: string) {
-  if (!/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(crs)) throw new RangeError('Invalid WGS84 location')
+  if (!isWgs84UtmCrs(crs)) throw new RangeError('Invalid WGS84 location')
   const meridian = Number(crs.slice(-2)) * 6 - 183
   const falseNorthing = crs.startsWith('EPSG:327') ? 10000000 : 0
   const maxLambda = 6 / degrees

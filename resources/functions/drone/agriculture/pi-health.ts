@@ -62,10 +62,16 @@ export function piSnapshots(read: typeof observe, now: () => number) {
     },
     finish() {
       if (samples.length !== phases.length) invalid()
+      let lowestObservedVolts = Infinity, highestObservedCelsius = -Infinity, reviewRequired = false
+      for (const s of samples) {
+        if (s.mask !== 0) reviewRequired = true
+        if (s.externalVolts < lowestObservedVolts) lowestObservedVolts = s.externalVolts
+        if (s.socCelsius > highestObservedCelsius) highestObservedCelsius = s.socCelsius
+      }
       return {
-        samples, memorySummary: memorySummary(samples), reviewRequired: samples.some(s => s.mask !== 0),
-        lowestObservedVolts: Math.min(...samples.map(s => s.externalVolts)),
-        highestObservedCelsius: Math.max(...samples.map(s => s.socCelsius)),
+        samples, memorySummary: memorySummary(samples), reviewRequired,
+        lowestObservedVolts,
+        highestObservedCelsius,
       }
     },
   }
@@ -180,14 +186,21 @@ export function piSeriesMonitor(model: string, read: () => SeriesReading, now: (
     finish(count: number) {
       if (stopped || count < 2 || samples.length !== count + 1) invalid()
       stopped = true
+      let lowestObservedVolts = Infinity, highestObservedCelsius = -Infinity, reviewRequired = false, hasMemory = false
+      for (const s of samples) {
+        if (s.mask !== 0) reviewRequired = true
+        if (s.memory !== undefined) hasMemory = true
+        if (s.externalVolts < lowestObservedVolts) lowestObservedVolts = s.externalVolts
+        if (s.socCelsius > highestObservedCelsius) highestObservedCelsius = s.socCelsius
+      }
       return {
-        ...(samples.some(s => s.memory !== undefined)
+        ...(hasMemory
           ? { kind: 'pi5-series-snapshots-v2', memorySummary: memorySummary(samples) }
           : { kind: 'pi5-series-snapshots-v1' }),
         model, kernel: release(), samples,
-        reviewRequired: samples.some(s => s.mask !== 0),
-        lowestObservedVolts: Math.min(...samples.map(s => s.externalVolts)),
-        highestObservedCelsius: Math.max(...samples.map(s => s.socCelsius)),
+        reviewRequired,
+        lowestObservedVolts,
+        highestObservedCelsius,
       }
     },
   }

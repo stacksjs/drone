@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import { fullStillLens, readFullStill } from './full-still'
 import { archiveCheckedFrames, verifiedVisitIndex } from './visit-archive'
 
@@ -117,7 +118,7 @@ export async function checkCaptures(path: string, digest: string, destination?: 
     }
     rows.push({ ...slot, ...result })
     if (result.status === 'invalid' || result.status === 'wrong-calibration' || result.status === 'wrong-slot' || bytes >= 16 * 1024 * 1024 || rows.length % 16 === 0) {
-      Bun.gc(true)
+      collectGarbageIfAvailable()
       bytes = 0
     }
   }

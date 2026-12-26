@@ -1,14 +1,14 @@
-import { createHash } from 'node:crypto'
 import { lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { readMissionFile } from '../missions/files'
 import { parseJsonSafe } from '../shared/browser-files'
+import { sha256Hex } from '../shared/digest'
 import { participantPages } from './workspace'
 
 type Page = { path: string, contents: string }
 type Role = 'participant' | 'observer'
-const digest = (text: string) => createHash('sha256').update(text).digest('hex')
+const digest = sha256Hex
 const profile = 'grower-visit-v1'
 function paths(role: Role) {
   return role === 'observer' ? ['index.html'] : ['index.html', ...participantPages.map(name => name + '.html')]

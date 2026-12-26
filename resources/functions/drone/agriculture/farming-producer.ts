@@ -82,6 +82,7 @@ export const farmingProducerSourcePaths = [
   'resources/functions/drone/mapping/stations.ts',
   'resources/functions/drone/mapping/survey-grid.ts',
   'resources/functions/drone/mapping/types.ts',
+  'resources/functions/drone/mapping/utm.ts',
   'resources/functions/drone/missions/engine.ts',
   'resources/functions/drone/missions/files.ts',
   'resources/functions/drone/missions/graph.ts',

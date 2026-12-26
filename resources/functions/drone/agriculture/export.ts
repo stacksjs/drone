@@ -84,6 +84,6 @@ export async function buildAgricultureDataset(input: AgricultureRun, declaration
 export async function writeAgricultureDataset(directory: string, input: AgricultureRun, declarations: readonly LivestockObservation[] = [], precomputed?: PrecomputedAgricultureExport): Promise<{ directory: string, manifest: string, recording: string, images: number, manifestSha256: string }> {
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid agriculture export directory')
   const { entries, manifestJson, images } = await buildAgricultureDataset(input, declarations, precomputed)
-  const output = await writeCompletedArtifact(directory, entries, manifestJson, { directories: ['images', 'bands'] })
+  const output = await writeCompletedArtifact(directory, entries, manifestJson, { directories: ['images', 'bands'], owned: true })
   return { ...output, recording: join(output.directory, 'recording.json'), images, manifestSha256: sha256Hex(manifestJson) }
 }
