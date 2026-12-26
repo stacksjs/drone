@@ -9,8 +9,12 @@ import { isPlainRecord } from '../shared/plain-data'
 import { fullStillLens, readFullStill } from './full-still'
 import { archiveVisitPlan } from './marker-visit'
 
+function invalidArchive(): never {
+  throw new TypeError('Invalid full still archive')
+}
+
 function check(ok: unknown): asserts ok {
-  if (!ok) throw new TypeError('Invalid full still archive')
+  if (!ok) invalidArchive()
 }
 
 async function inspect(root: string, frame: ReturnType<typeof archiveVisitPlan>[number], lens: ReturnType<typeof fullStillLens>) {
@@ -76,7 +80,7 @@ export async function verifiedVisitIndex(directory: string, digest: string) {
   check((await lstat(root)).isDirectory())
   const saved = await readMissionFile(join(root, 'manifest.json'), { maxBytes: 2 * 1024 * 1024, preserveBom: true })
   check(pestHash(saved) === digest)
-  const parsedSaved = parseJsonSafe(saved, () => check(false))
+  const parsedSaved = parseJsonSafe(saved, invalidArchive)
   check(isPlainRecord(parsedSaved) && typeof parsedSaved.planSha256 === 'string')
   const { summary, manifest, files, frames } = await inventory(join(root, 'plan.json'), parsedSaved.planSha256)
   check(saved === manifest)

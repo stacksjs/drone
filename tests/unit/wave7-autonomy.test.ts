@@ -64,7 +64,7 @@ describe('Wave 7 Chunk 5 autonomy, EKF, controls and collision-avoidance hardeni
     expect(() => notchResponse({ ...notch, b: [1, 0, 0], a: [0, -1] }, 0)).toThrow(RangeError)
 
     expect(() => terrainGridDownAt({ kind: 'grid', originM: [0, 0], cellM: 1, rows: 1, columns: 2, downM: [0, 0] }, [0, 0])).toThrow(RangeError)
-    expect(() => applyMagnetometerCalibration({ hardIronGauss: [0, 0, 0], softIron: [1, 0], fieldGauss: 0.5, residualRmsGauss: 0, coverage: 1, samples: 100 }, [0, 0, 0])).toThrow(RangeError)
+    expect(() => applyMagnetometerCalibration({ version: 1, hardIronGauss: [0, 0, 0], softIron: [1, 0], fieldGauss: 0.5, residualRmsGauss: 0, coverage: 1, samples: 100 } as any, [0, 0, 0])).toThrow(RangeError)
     expect(rotationAngleRad([2, 0, 0, 0], [0, 0, 0, 2])).toBeCloseTo(Math.PI, 6)
     expect(() => checkTuningCandidate([1, 1, 1], 'bad' as 'roll')).toThrow(RangeError)
     expect(() => rateDoublet(Number.NaN)).toThrow(RangeError)

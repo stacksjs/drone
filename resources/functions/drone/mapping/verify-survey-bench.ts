@@ -69,10 +69,10 @@ export async function verifySurveyBench(schedule: string, sourceDigest: string, 
   check(pestHash(lens) === plan.calibrationSha256)
   if (health !== undefined) {
     check(isPlainRecord(health) && health.kind === 'pi5-series-snapshots-v2')
-    verifySeriesHealth(health, frames)
+    verifySeriesHealth(health as Parameters<typeof verifySeriesHealth>[0], frames)
   }
   const timing = surveyThroughput(observations, interval)
-  const concerns = benchConcerns(timing, frames, planned, health)
+  const concerns = benchConcerns(timing, frames, planned, health as Parameters<typeof benchConcerns>[3])
   const summary = { kind: 'full-still-bench-v1', sourceScheduleSha256: sourceDigest, benchScheduleSha256,
     surveySha256: plan.surveySha256, flight, planned, frames, timing, concerns,
     cadenceVerified: false, physicalFlightEnabled: false, georeferenced: false }

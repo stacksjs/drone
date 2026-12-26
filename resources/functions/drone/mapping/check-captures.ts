@@ -10,8 +10,12 @@ import { isPlainRecord } from '../shared/plain-data'
 import { fullStillLens, readFullStill } from './full-still'
 import { archiveCheckedFrames, verifiedVisitIndex } from './visit-archive'
 
+function invalidCapture(): never {
+  throw new TypeError('Invalid capture schedule or receipt')
+}
+
 function check(value: unknown): asserts value {
-  if (!value) throw new TypeError('Invalid capture schedule or receipt')
+  if (!value) invalidCapture()
 }
 
 function hash(value: unknown) {
@@ -32,7 +36,7 @@ export function matchesScheduledSession(session: string, digest: string, directo
 // Flight and slot are operator labels. The camera does not establish a pose.
 export function captureSchedule(text: string, digest: string) {
   check(pestHash(text) === hash(digest))
-  const input = parseJsonSafe(text, () => check(false))
+  const input = parseJsonSafe(text, invalidCapture)
   check(isPlainRecord(input))
   const survey = input.profile === 'imx500-schedule-v3'
   const bound = survey || input.profile === 'imx500-schedule-v2'
@@ -64,7 +68,7 @@ export async function readCaptureSchedule(path: string, digest: string) {
     const text = await readMissionFile(join(dirname(resolve(path)), 'survey.geojson'), { maxBytes: 1024 * 1024, preserveBom: true })
     check(pestHash(text) === plan.surveySha256)
     surveyText = text
-    const survey = parseJsonSafe(text, () => check(false))
+    const survey = parseJsonSafe(text, invalidCapture)
     check(isPlainRecord(survey) && survey.type === 'FeatureCollection' && survey.evidence === 'planned-only' && survey.physicalFlightEnabled === false
       && survey.calibrationSha256 === plan.calibrationSha256 && Array.isArray(survey.features) && survey.features.length === plan.slots.length)
     for (const [index, slot] of plan.slots.entries()) {
@@ -91,7 +95,7 @@ async function inspect(root: string, directory: string, calibration: string, len
   if (!await exists(path)) return { status: await exists(target) ? 'no-receipt' : 'absent' } as const
   const text = await readMissionFile(path, { maxBytes: 65536, preserveBom: true })
   if (!text && scheduleDigest) return { status: 'uncertain' } as const
-  const receipt = parseJsonSafe(text, () => check(false))
+  const receipt = parseJsonSafe(text, invalidCapture)
   check(isPlainRecord(receipt) && isPlainRecord(receipt.corrected))
   const manifestSha256 = hash(receipt.corrected.manifestSha256)
   if (!await exists(target)) return { status: 'no-directory' } as const

@@ -32,7 +32,6 @@ describe('Wave 7 Chunk 4 X500 readiness, udev, systemd, bench-check and budget h
         readText: () => null,
         readBytes: () => null,
         fileExists: () => false,
-        freeBytes: () => 20 * 1024 ** 3,
         runCommand: () => ({ ok: false, stdout: '', stderr: '' }),
         cameraPython: '/usr/bin/python3',
         cameraPythonError: null,
@@ -136,9 +135,9 @@ describe('Wave 7 Chunk 4 X500 readiness, udev, systemd, bench-check and budget h
     })
     expect(reviewed.findings.some(f => f.message.includes('non-quadrotor MAV_TYPE'))).toBe(true)
     const line = formatTelemetryLine(
-      { armed: false, mode: 'unknown', batteryPercent: -1, positionHealthy: false, position: { north: 0, east: 0, down: 0 }, velocity: { north: 0, east: 0, down: 0 }, receivedAtMs: Number.NaN },
+      { armed: false, mode: 'manual', batteryPercent: -1, positionHealthy: false, position: { north: 0, east: 0, down: 0 }, velocity: { north: 0, east: 0, down: 0 }, receivedAtMs: Number.NaN },
       1000,
-      { heartbeats: 0, batteries: 0, knownBatteries: 0, positions: 0, bytes: 200, decodedFrames: 4, genericVehicleHeartbeats: 0, otherVehicleHeartbeats: 3, otherAutopilotHeartbeats: 0, otherSourceHeartbeats: 0, heartbeatAgeMs: null },
+      { heartbeats: 0, batteries: 0, knownBatteries: 0, positions: 0, bytes: 200, decodedFrames: 4, genericVehicleHeartbeats: 0, otherVehicleHeartbeats: 3, otherAutopilotHeartbeats: 0, otherSourceHeartbeats: 0, heartbeatAgeMs: null, batteryAgeMs: null, positionAgeMs: null },
     )
     expect(line).toContain('non-quadrotor MAV_TYPE')
   })
