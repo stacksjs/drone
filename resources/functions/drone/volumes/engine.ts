@@ -35,14 +35,24 @@ export function processStockpile(input: unknown): VolumeReport {
     const s = g.cellSizeM
     for (let row = 0; row < g.height; row++) {
       const y = g.southM + (g.height - row - 1) * s - anchor[1]
-      const rowOverlaps = y + s >= outerBbox[1] && y <= outerBbox[3]
+      if (y + s < outerBbox[1] || y > outerBbox[3]) continue
       for (let column = 0; column < g.width; column++) {
-        const elevation = g.rows[row]![column]!
-        if (elevation === null) { excludedGridCells.push({ row, column }); continue }
-        if (!rowOverlaps) continue
         const x = g.westM + column * s - anchor[0]
         if (x + s < outerBbox[0] || x > outerBbox[2]) continue
-        primitives.push({ id: `cell:${row}:${column}`, polygon: [[x, y], [x + s, y], [x + s, y + s], [x, y + s]], top: () => elevation })
+        const elevation = g.rows[row]![column]!
+        const cellPoly: VolumeXY[] = [[x, y], [x + s, y], [x + s, y + s], [x, y + s]]
+        if (elevation === null) {
+          const cellBox: [number, number, number, number] = [x, y, x + s, y + s]
+          let domainArea = 0
+          for (const part of parts) {
+            if (!volumeBoundsOverlap(cellBox, part.bbox)) continue
+            const overlap = volumeIntersectConvex(cellPoly, part.polygon)
+            if (overlap.length >= 3) domainArea += part.weight * Math.abs(volumeSignedArea(overlap))
+          }
+          if (domainArea > 1e-12) excludedGridCells.push({ row, column })
+          continue
+        }
+        primitives.push({ id: `cell:${row}:${column}`, polygon: cellPoly, top: () => elevation })
       }
     }
   }

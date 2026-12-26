@@ -97,7 +97,7 @@ function blockPreview(grid: IndexGrid, blocks: Block[], summary: { pixels: numbe
   }
   const low = change ? -range : minMean, high = change ? range : maxMean
   const palette = ['#813b1e', '#b56830', '#da9e50', '#efce82', '#f3e8b0', '#bcd69c', '#79b983', '#38896a', '#135949']
-  const colour = (value: number) => palette[high === low ? 4 : Math.round(8 * (value - low) / (high - low))]
+  const colour = (value: number) => palette[high === low ? 4 : Math.max(0, Math.min(8, Math.round(8 * (value - low) / (high - low))))]
   const text = (x: number, y: number, size: number, value: string, weight = 400) =>
     `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}">${escapeXml(value)}</text>`
   const visitLabel = (y: number, label: string) => text(32, y, Math.min(14, 630 / label.length), label)

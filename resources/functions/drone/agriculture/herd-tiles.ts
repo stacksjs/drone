@@ -47,9 +47,15 @@ function decode(data: Float32Array, x: number, y: number, tile: number, width: n
         if (best !== 5 + 19 || score * 1000000 < threshold) continue
         const cx = (data[offset]! + col) * stride, cy = (data[offset + 1]! + row) * stride
         const w = Math.exp(data[offset + 2]!) * stride / 2, h = Math.exp(data[offset + 3]!) * stride / 2
-        const box: [number, number, number, number] = [Math.round((x + cx - w) * 1000), Math.round((y + cy - h) * 1000), Math.round((x + cx + w) * 1000), Math.round((y + cy + h) * 1000)]
-        if (box.some(n => !Number.isFinite(n)) || box[0] < 0 || box[1] < 0 || box[2] > width * 1000 || box[3] > height * 1000 || box[0] >= box[2] || box[1] >= box[3]) throw new Error('Invalid detector box')
-        candidates.push({ tile, score, box })
+        if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(w) || !Number.isFinite(h) || !(w > 0) || !(h > 0)) {
+          throw new Error('Invalid detector box')
+        }
+        const x1 = Math.max(0, Math.min(width * 1000, Math.round((x + cx - w) * 1000)))
+        const y1 = Math.max(0, Math.min(height * 1000, Math.round((y + cy - h) * 1000)))
+        const x2 = Math.max(0, Math.min(width * 1000, Math.round((x + cx + w) * 1000)))
+        const y2 = Math.max(0, Math.min(height * 1000, Math.round((y + cy + h) * 1000)))
+        if (x1 >= x2 || y1 >= y2) continue
+        candidates.push({ tile, score, box: [x1, y1, x2, y2] })
       }
     }
   }

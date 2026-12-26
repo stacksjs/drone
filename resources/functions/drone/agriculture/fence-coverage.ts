@@ -1,3 +1,4 @@
+import { utf8ByteLengthWithin } from '../shared/browser-files'
 import { splitGaps } from './fence-gaps'
 import { minimumLossColumns } from './fence-sampling'
 import type { GroundWalk } from './ground-client'
@@ -14,7 +15,7 @@ function gapCounts() {
 // Reconcile the operator's interval report with the blind route and original survey.
 // The returned ground finding describes a whole segment and cannot resolve a coverage gap.
 export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<string, string>) {
-  if (typeof text !== 'string' || new TextEncoder().encode(text).length > 8 * 1024 * 1024 || !walk.sites.length) invalid()
+  if (typeof text !== 'string' || !utf8ByteLengthWithin(text, 8 * 1024 * 1024) || !walk.sites.length) invalid()
   let report: Record<string, unknown>
   try {
     const parsed = JSON.parse(text)

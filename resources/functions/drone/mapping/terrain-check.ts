@@ -14,6 +14,7 @@ import type { SurfaceGeometry, SurfaceMetadata } from '../volumes/types'
 import type { SurveyLane, SurveyPlan } from './types'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { nedToGeodetic } from '../estimation/frames'
+import { volumeLimits } from '../volumes/validation'
 import { utmCoordinates, utmPoint } from './utm'
 
 type Grid = Extract<SurfaceGeometry, { kind: 'cell-grid' }>
@@ -155,26 +156,48 @@ function flightLegs({ plan, flights: campaign }: TerrainSurvey): { id: string, f
 }
 
 function fitGradient(points: [number, number, number][]): TerrainCheck['suggestedGradient'] {
+  if (points.length < 3) return null
   // Bound regression sample set on ultra-fine DEMs to prevent multi-hundred-MiB allocations on Pi 5.
   const stride = points.length > 16384 ? Math.ceil(points.length / 16384) : 1
   const sample = stride === 1 ? points : points.filter((_, i) => i % stride === 0)
   let kept = sample, gradient: [number, number] = [0, 0]
   const residual = ([n, e, z]: [number, number, number]) => Math.abs(z - gradient[0] * n - gradient[1] * e)
-  // Refit without the points that stand well clear of the rest, such as trees and buildings.
-  for (let pass = 0; pass < 3; pass++) {
+  const solve = (subset: [number, number, number][]): [number, number] | null => {
+    if (subset.length < 3) return null
     let nn = 0, ne = 0, ee = 0, nz = 0, ez = 0
-    for (const [n, e, z] of kept) { nn += n * n; ne += n * e; ee += e * e; nz += n * z; ez += e * z }
+    for (const [n, e, z] of subset) { nn += n * n; ne += n * e; ee += e * e; nz += n * z; ez += e * z }
     const determinant = nn * ee - ne * ne
     if (determinant <= 1e-6) return null
-    gradient = [(nz * ee - ez * ne) / determinant, (ez * nn - nz * ne) / determinant]
+    return [(nz * ee - ez * ne) / determinant, (ez * nn - nz * ne) / determinant]
+  }
+  // Refit without the points that stand well clear of the rest, such as trees and buildings.
+  for (let pass = 0; pass < 3; pass++) {
+    const fitted = solve(kept)
+    if (!fitted) return null
+    gradient = fitted
     const typical = sample.map(residual).sort((a, b) => a - b)[Math.floor(sample.length / 2)]!
     kept = sample.filter(p => residual(p) <= Math.max(.05, 3 * typical))
   }
-  return { gradient, largestResidualM: kept.reduce((most, p) => Math.max(most, residual(p)), 0), share: kept.length / sample.length, usable: Math.hypot(...gradient) <= .1 }
+  const finalGradient = solve(kept)
+  if (!finalGradient) return null
+  gradient = finalGradient
+  const share = kept.length / sample.length
+  return { gradient, largestResidualM: kept.reduce((most, p) => Math.max(most, residual(p)), 0), share, usable: Math.hypot(...gradient) <= .1 && share >= 0.5 }
 }
 
 export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: SurfaceMetadata, geometry: Grid }, input: unknown): TerrainCheck {
   const request = validateTerrainRequest(input), { plan } = survey, { config } = plan, { geometry: grid, metadata } = surface, crs = metadata.reference.horizontalCrs
+  if (!Array.isArray(plan.lanes) || plan.lanes.length === 0) fail('survey plan needs at least one lane')
+  if (!grid || grid.kind !== 'cell-grid' || grid.rowOrder !== 'north-to-south' || grid.interpretation !== 'piecewise-constant-cell-elevation'
+    || !Number.isSafeInteger(grid.width) || !Number.isSafeInteger(grid.height) || grid.width < 1 || grid.height < 1
+    || grid.width * grid.height > volumeLimits.gridCells || !Number.isFinite(grid.cellSizeM) || grid.cellSizeM < 1e-5 || grid.cellSizeM > 1e6
+    || !Number.isFinite(grid.westM) || !Number.isFinite(grid.southM) || !Array.isArray(grid.rows) || grid.rows.length !== grid.height) {
+    fail('grid geometry')
+  }
+  for (const row of grid.rows) {
+    if (!Array.isArray(row) || row.length !== grid.width) fail('grid row dimensions')
+    for (const z of row) if (z !== null && (typeof z !== 'number' || !Number.isFinite(z))) fail('grid elevation value')
+  }
   if (crs.kind !== 'wgs84-utm') fail('the grid needs a WGS84 UTM reference')
   if (metadata.reference.horizontalUnit !== 'metre' || metadata.reference.verticalUnit !== 'metre' || metadata.reference.elevationPositive !== 'up') fail('grid units')
   const cell = grid.cellSizeM, homeDownM = config.terrain.downAtOriginM

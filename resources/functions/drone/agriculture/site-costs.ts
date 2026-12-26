@@ -10,7 +10,7 @@ export function checkPackPrice(cents: number) {
 const demoTwoPackCents = 133239
 export function siteLedger(shared: string, plans: { name: string, packs: number, minutes: number, sameTripMinutes?: number }[], twoPackCents = demoTwoPackCents, packCents = defaultPackCents) {
   checkPackPrice(packCents)
-  if (!Number.isSafeInteger(twoPackCents) || twoPackCents <= 0) throw new RangeError('Invalid two-pack price')
+  if (!Number.isSafeInteger(twoPackCents) || twoPackCents <= 0 || twoPackCents > 100000000) throw new RangeError('Invalid two-pack price')
   return shared.trimEnd().split(/\r?\n/).flatMap((line) => {
     const fields = line.split(',')
     const [key, option] = fields
@@ -18,7 +18,9 @@ export function siteLedger(shared: string, plans: { name: string, packs: number,
       if (option !== '1' || fields[2] !== '133239') throw new Error('Unexpected shared X500 bid')
       return plans.map(({ name, packs }) => {
         if (!Number.isSafeInteger(packs) || packs < 2) throw new RangeError('Expected at least two packs')
-        return [name, option, twoPackCents + (packs - 2) * packCents, ...fields.slice(3)].join(',')
+        const eachCents = twoPackCents + (packs - 2) * packCents
+        if (!Number.isSafeInteger(eachCents) || eachCents > 100000000) throw new RangeError('Aircraft cost exceeds ledger ceiling')
+        return [name, option, eachCents, ...fields.slice(3)].join(',')
       })
     }
     if (option === 'shared-x500') {

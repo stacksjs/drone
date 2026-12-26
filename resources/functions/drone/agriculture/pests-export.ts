@@ -2,6 +2,7 @@ import type { ScoutStage } from './scout-diagnostics'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { verifyRgbCampaign } from '../mapping/registered-rgb'
 import { utmPoint } from '../mapping/utm'
+import { escapeXml } from '../shared/browser-files'
 import { analyzePests, pestHash, pestReviews } from './pests'
 import { scoutingWorksheet } from './scouting'
 
@@ -32,7 +33,7 @@ export const uncheckedSampling = 'not-checked-without-images'
 function map(report: Report, samplingChecked: boolean) {
   const { width, height, cellMm } = report.plan
   const text = (x: number, y: number, label: string, size = 16, color = '#153f39') =>
-    `<text x="${x}" y="${y}" font-size="${size}" fill="${color}">${label}</text>`
+    `<text x="${x}" y="${y}" font-size="${size}" fill="${color}">${escapeXml(label)}</text>`
   const parts = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="588" viewBox="0 0 1060 588" font-family="system-ui,sans-serif">',
     '<title>Green cover loss for ground inspection</title><rect width="1060" height="588" fill="#faf9f3"/>',
@@ -46,7 +47,7 @@ function map(report: Report, samplingChecked: boolean) {
   const views = report.timeline.slice(-2)
   for (const [index, view] of views.entries()) {
     const x = 40 + index * 510, left = x + (470 - width * scale) / 2, top = 182 + (305 - height * scale) / 2
-    parts.push(text(x, 161, 'Visit ' + view.sequence + '   /   ' + new Date(view.capturedAtMs).toISOString().slice(0, 10), 18))
+    parts.push(text(x, 161, 'Visit ' + view.sequence + '   /   ' + new Date(view.capturedAtMs).toISOString().split('T')[0]!, 18))
     const area = view.patches.reduce((total, patch) => total + patch.areaM2, 0)
     if (view.alignment?.passed === false) parts.push(text(x + 258, 161, 'Check landmark alignment', 15, '#9d3924'))
     else parts.push(text(x + 331, 161, Number(area.toFixed(4)) + ' m² flagged', 15, '#9d3924'))

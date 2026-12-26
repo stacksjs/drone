@@ -83,7 +83,7 @@ export async function reviewGround(files: File[], expected: string) {
   const repeated = registration === undefined ? undefined : supportBySite(registration, observations, source, 'reuse')
   const unsupported = registration === undefined ? undefined : supportBySite(registration, observations, source, 'loss')
   const coverage = !crop && byName.size === 5
-    ? fenceCoverage((await original('report.json', take('report.json'), 32 * 1024 * 1024)).text, walk, observations)
+    ? fenceCoverage((await original('report.json', take('report.json'), 8 * 1024 * 1024)).text, walk, observations)
     : null
   const totals = countScouting(observations, new Map(walk.sites.map(s => [s.sample, s.finding])))
   const counts = walk.countUnit ? countPests(observations,

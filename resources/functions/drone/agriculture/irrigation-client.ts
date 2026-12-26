@@ -55,9 +55,10 @@ export async function irrigationReview(files: File[], utc: string) {
   const { grid, evidence, visitId, crop, stage, crs, soilId } = plan
   const size = 288 / Math.max(grid.width, grid.height)
   const left = (320 - grid.width * size) / 2, top = (320 - grid.height * size) / 2
+  const maxSupportedIsoMs = Date.parse('9999-12-31T23:59:59.999Z')
   const sites = comparison.sites.map(site => ({
     timing: timingText(windows.get(site.index), site.reasons),
-    returnDeadline: site.returnVisit?.latestUpperBoundMs && site.returnVisit.latestUpperBoundMs <= 8640000000000000
+    returnDeadline: site.returnVisit?.latestUpperBoundMs !== null && site.returnVisit?.latestUpperBoundMs !== undefined && site.returnVisit.latestUpperBoundMs <= maxSupportedIsoMs
       ? new Date(site.returnVisit.latestUpperBoundMs).toISOString() : null,
     ...site, label: labels[site.decision]!, fill: fills[site.decision]!,
     x: left + site.index % grid.width * size, y: top + Math.floor(site.index / grid.width) * size,

@@ -1,11 +1,12 @@
 import type { KnownSurface, SurfaceMetadata, VolumeRequest } from './types'
+import { utf8ByteLengthWithin } from '../shared/browser-files'
 import { validateKnownSurface, validateSurfaceMetadata, validateVolumeRequest, volumeLimits } from './engine'
 
 /** Format parsing is bounded independently of the file reader, including browser callers. */
 export const surfaceImportLimits = Object.freeze({ textBytes: 8 * 1024 * 1024, lineCharacters: 1024 * 1024, requestBytes: 16 * 1024 * 1024 })
 
 function boundedText(input: unknown, maximumBytes = surfaceImportLimits.textBytes): string {
-  if (typeof input !== 'string' || input.length > maximumBytes || new TextEncoder().encode(input).byteLength > maximumBytes)
+  if (typeof input !== 'string' || !utf8ByteLengthWithin(input, maximumBytes))
     throw new Error(`Surface text must fit within ${maximumBytes} UTF-8 bytes`)
   return input
 }
@@ -112,7 +113,7 @@ export async function importPlySurface(text: string, input: SurfaceMetadata): Pr
   const header: string[] = []
   while (cursor < lines.length && lines[cursor] !== 'end_header') {
     const line = lines[cursor++]!
-    if (line.startsWith('comment '))
+    if (line === 'comment' || line.startsWith('comment '))
       continue
     header.push(line)
     if (header.length > 7)

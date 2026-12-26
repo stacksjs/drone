@@ -59,10 +59,16 @@ export function volumeTriangulateRing(input: VolumeXY[]): VolumeXY[][] {
   while (ring.length > 3) {
     let found = false
     for (let i = 0; i < ring.length; i++) {
-      const a = ring[(i + ring.length - 1) % ring.length]!, b = ring[i]!, c = ring[(i + 1) % ring.length]!
-      if (volumeCross2D(a, b, c) <= volumeGeometryEpsilon) continue
-      if (ring.some((p, index) => index !== i && !volumeSamePoint(p, a) && !volumeSamePoint(p, c)
-        && volumeCross2D(a, b, p) >= -volumeGeometryEpsilon && volumeCross2D(b, c, p) >= -volumeGeometryEpsilon && volumeCross2D(c, a, p) >= -volumeGeometryEpsilon)) continue
+      const prevIdx = (i + ring.length - 1) % ring.length, nextIdx = (i + 1) % ring.length
+      const a = ring[prevIdx]!, b = ring[i]!, c = ring[nextIdx]!
+      const abLen = Math.hypot(b[0] - a[0], b[1] - a[1]), bcLen = Math.hypot(c[0] - b[0], c[1] - b[1]), caLen = Math.hypot(a[0] - c[0], a[1] - c[1])
+      const earTol = volumeGeometryEpsilon * Math.max(1, abLen, bcLen, caLen)
+      if (volumeCross2D(a, b, c) <= earTol) continue
+      const tolAb = -volumeGeometryEpsilon * Math.max(1, abLen)
+      const tolBc = -volumeGeometryEpsilon * Math.max(1, bcLen)
+      const tolCa = -volumeGeometryEpsilon * Math.max(1, caLen)
+      if (ring.some((p, index) => index !== i && index !== prevIdx && index !== nextIdx
+        && volumeCross2D(a, b, p) >= tolAb && volumeCross2D(b, c, p) >= tolBc && volumeCross2D(c, a, p) >= tolCa)) continue
       triangles.push([a, b, c]); ring.splice(i, 1); found = true; break
     }
     if (!found) throw new Error('Volume boundary cannot be triangulated within numerical resolution')

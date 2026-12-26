@@ -1,5 +1,5 @@
 import type { FenceGap } from './fence-gaps'
-import { readBoundedUtf8File } from '../shared/browser-files'
+import { readBoundedUtf8File, utf8ByteLengthWithin } from '../shared/browser-files'
 import { gapHeader, gapText, measuredGaps, walkChecks } from './fence-gaps'
 import { utmPoint } from '../mapping/utm'
 import type { CountUnit } from './scouting-input'
@@ -95,7 +95,7 @@ export function groundWalk(csv: string, locations: string) {
 }
 
 function groundMap(locations: string) {
-  if (typeof locations !== 'string' || new TextEncoder().encode(locations).length > 8 * 1024 * 1024) invalid()
+  if (typeof locations !== 'string' || !utf8ByteLengthWithin(locations, 8 * 1024 * 1024)) invalid()
   let parsed: unknown
   try { parsed = JSON.parse(locations) }
   catch { invalid() }

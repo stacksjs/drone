@@ -77,8 +77,17 @@ function checkedRun(input: unknown, origin: 'caller' | 'json'): AgricultureRun {
   fields(input, ['version', 'evidence', 'physicalFlightEnabled', 'physicalCalibrationVerified', 'visitId', 'scenario', 'plan', 'survey', 'captures', 'status', 'reason'])
   const source = input as AgricultureRun
   if (source.version !== 1 || source.evidence !== 'owned-agriculture-physics-simulation' || source.physicalFlightEnabled !== false || source.physicalCalibrationVerified !== false || !identifier(source.visitId) || !['nominal', 'irradiance-loss', 'band-skew', 'saturation', 'camera-loss', 'wrong-ack', 'position-loss', 'rc-override', 'abort'].includes(source.scenario) || !text(source.reason) || !['completed', 'aborted', 'blocked', 'incomplete'].includes(source.status) || !record(source.plan) || !Array.isArray(source.captures) || source.captures.length > agricultureEvidenceLimits.captures || !record(source.survey) || !Array.isArray(source.survey.captures) || source.survey.captures.length !== source.captures.length || !Array.isArray(source.survey.trace?.rows) || source.survey.trace.rows.length > agricultureEvidenceLimits.traceRows) fail('unsupported run or resource bound')
-  const matches = routeModels(source.plan.survey).map(model => ({ model, plan: createAgriculturePlan(source.plan.config, model) }))
-    .filter(({ model, plan }) => same(plan, source.plan) && same(source.survey.plan, plan.survey) && same(source.survey.mission, compileSurveyMission(plan.survey, model)))
+  const matches = routeModels(source.plan.survey).flatMap((model) => {
+    try {
+      const plan = createAgriculturePlan(source.plan.config, model)
+      return same(plan, source.plan) && same(source.survey.plan, plan.survey) && same(source.survey.mission, compileSurveyMission(plan.survey, model))
+        ? [{ model, plan }]
+        : []
+    }
+    catch {
+      return []
+    }
+  })
   const plan = matches[0]?.plan
   if (!plan || source.status !== source.survey.status || plan.config.radiometry.evidence !== 'synthetic') fail('plan, status or synthetic radiometry mismatch')
   // Never mutate caller-owned input. A freshly parsed tree is already

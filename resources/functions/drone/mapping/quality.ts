@@ -69,10 +69,15 @@ export function validateSurveyDataset(input: unknown, candidates?: readonly Surv
   if (!record(run.plan)) fail('invalid plan')
   const models = routeModels(run.plan).filter((model) => {
     if (candidates && !candidates.includes(model)) return false
-    if (run.plan.routeModel !== 'campaign') return same(createSurveyPlan(run.plan.config, model), run.plan)
-    if (!run.plan.sortie) return false
-    const plan = createSurveySortie(run.plan.config, run.plan.sortie.number)
-    return same(plan, run.plan) && same(validatedSurveyMission(plan, 'scaled'), run.mission)
+    try {
+      if (run.plan.routeModel !== 'campaign') return same(createSurveyPlan(run.plan.config, model), run.plan)
+      if (!run.plan.sortie) return false
+      const plan = createSurveySortie(run.plan.config, run.plan.sortie.number)
+      return same(plan, run.plan) && same(validatedSurveyMission(plan, 'scaled'), run.mission)
+    }
+    catch {
+      return false
+    }
   })
   if (!models.length) fail('plan differs from its validated configuration')
   if (run.version === 2) exposureModel(run.plan, run.readoutUs)

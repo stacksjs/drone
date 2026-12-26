@@ -4,6 +4,7 @@ import { compareHerdReference, herdMapMatches } from './herd-reference'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { registeredGeoTiff } from '../mapping/geotiff'
 import { utmPoint } from '../mapping/utm'
+import { escapeXml } from '../shared/browser-files'
 import { analyzeHerd, herdDigest } from './herd'
 import { herdHistory } from './herd-history'
 
@@ -13,7 +14,7 @@ function inspectionMap(report: Report) {
   const scale = Math.min(640 / width, 440 / height)
   const left = 40 + (640 - width * scale) / 2, top = 136 + (440 - height * scale) / 2
   const text = (x: number, y: number, label: string, size = 16, color = '#173d3a') =>
-    `<text x="${x}" y="${y}" font-size="${size}" fill="${color}">${label}</text>`
+    `<text x="${x}" y="${y}" font-size="${size}" fill="${color}">${escapeXml(label)}</text>`
   const palette = ['#bbc2c2', '#dceade', '#b23b21', '#db9c27']
   const paths = herdGridPaths(report)
   const parts = [
