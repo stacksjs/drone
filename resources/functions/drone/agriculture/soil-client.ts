@@ -1,3 +1,4 @@
+import { isWgs84UtmCrs } from '../mapping/utm'
 import { parseJsonSafe, parseStrictUtcIso, readBoundedUtf8File } from '../shared/browser-files'
 import { canopyByteLimit, id, invalid, numeric, record, time } from './canopy-input'
 import { soilCentre, soilDecimal, soilPosition, soilReading } from './soil-reading'
@@ -10,7 +11,7 @@ export function parseSoilWalk(input: unknown) {
   const row = record(input, 'version evidence visitId crs planSha256 visitSha256 approvedAtMs westM southM cellSizeM width height depthMm indices')
   const { evidence, crs, planSha256, visitSha256 } = row
   if (row.version !== 1 || (evidence !== 'synthetic' && evidence !== 'operator-imported')
-    || typeof crs !== 'string' || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(crs)
+    || !isWgs84UtmCrs(crs)
     || typeof planSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(planSha256)
     || typeof visitSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(visitSha256)
     || !Array.isArray(row.indices) || !row.indices.length || row.indices.length > 10000) invalid()

@@ -7,6 +7,7 @@ import { startPiSeriesHealth } from '../agriculture/pi-health'
 import { readMissionFile } from '../missions/files'
 import { payloadLimits, fullStill } from '../payloads/types'
 import { parseJsonSafe } from '../shared/browser-files'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import { readCaptureSchedule } from './check-captures'
 import { fullStillLens } from './full-still'
 import { captureSlot, publishCaptureSchedule, slotDirectory } from './scheduled-capture'
@@ -95,7 +96,7 @@ export async function benchSurvey(schedule: string, digest: string, flight: stri
     const startedMs = performance.now()
     await requireSpace(root, frames - i + 1, lensBytes)
     const result = await captureSlot(join(root, 'schedule.json'), copy.scheduleSha256, flight, String(i), project, undefined, lensFor)
-    Bun.gc(true)
+    collectGarbageIfAvailable()
     monitor?.sample(i)
     observations.push({ ...result.timing, startedMs, finishedMs: performance.now(),
       slot: i, requestId: result.requestId, manifestSha256: result.manifestSha256 })

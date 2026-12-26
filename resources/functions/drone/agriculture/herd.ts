@@ -1,3 +1,4 @@
+import { isWgs84UtmCrs } from '../mapping/utm'
 import { parseJsonSafe } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
 import { id, int, isCanonicalBase64, record } from './patrol-input'
@@ -14,7 +15,7 @@ function time(value: unknown) { return int(value, 0, 8640000000000000) }
 function block(text: string) {
   const b = record(parse(text), 'profile source blockId revision herdId herdRevision expectedHead validFromMs validUntilMs crs westMm northMm cellMm width height thresholdCk minCells maxCells maxAgeMs maxSkewMs maxSpeedMmPerS isolationCells tiles')
   if (b.profile !== 'herd-thermal-v1' || (b.source !== 'field' && b.source !== 'synthetic' && b.source !== 'benchmark')
-    || typeof b.crs !== 'string' || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(b.crs)
+    || !isWgs84UtmCrs(b.crs)
     || !Array.isArray(b.tiles) || !b.tiles.length || b.tiles.length > 64) invalid()
   const width = int(b.width, 1, 2048), height = int(b.height, 1, 2048), cellMm = int(b.cellMm, 1, 10000)
   const westMm = int(b.westMm, 100000000, 900000000), northMm = int(b.northMm, 0, 1e10)
@@ -122,10 +123,15 @@ function regions(plan: Block, grid: Uint8Array, visit: ReturnType<typeof frames>
     const label: number = groups.length + 1, cells = [seed]
     labels[seed] = label
     let partial = false, sumX = 0, sumY = 0
+    let left = width, right = 0, top = height, bottom = 0
     for (let i = 0; i < cells.length; i++) {
       const cell = cells[i]!, x = cell % width, y = Math.floor(cell / width)
       sumX += x
       sumY += y
+      if (x < left) left = x
+      if (x + 1 > right) right = x + 1
+      if (y < top) top = y
+      if (y + 1 > bottom) bottom = y + 1
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
           if (x + dx < 0 || x + dx >= width || y + dy < 0 || y + dy >= height) { partial = true; continue }
@@ -138,10 +144,14 @@ function regions(plan: Block, grid: Uint8Array, visit: ReturnType<typeof frames>
       }
     }
     const reason = partial ? 'edge-or-occlusion' : cells.length < plan.minCells ? 'small' : cells.length > plan.maxCells ? 'cluster' : null
-    const captureIds = visit.captures.filter(c => !c.reason && cells.some(cell => {
-      const x = cell % width - c.tile.x, y = Math.floor(cell / width) - c.tile.y
-      return x >= 0 && x < c.tile.width && y >= 0 && y < c.tile.height && !!c.bytes[2 * c.tile.width * c.tile.height + y * c.tile.width + x]
-    })).map(c => c.captureId).sort()
+    const captureIds = visit.captures.filter(c => {
+      if (c.reason) return false
+      if (right <= c.tile.x || left >= c.tile.x + c.tile.width || bottom <= c.tile.y || top >= c.tile.y + c.tile.height) return false
+      return cells.some(cell => {
+        const x = cell % width - c.tile.x, y = Math.floor(cell / width) - c.tile.y
+        return x >= 0 && x < c.tile.width && y >= 0 && y < c.tile.height && !!c.bytes[2 * c.tile.width * c.tile.height + y * c.tile.width + x]
+      })
+    }).map(c => c.captureId).sort()
     const eastMm = plan.westMm + (sumX / cells.length + 0.5) * cellMm
     const northMm = plan.northMm - (sumY / cells.length + 0.5) * cellMm
     // A centroid can lie in a hole or between cells. Pick an actual warm cell
@@ -154,7 +164,7 @@ function regions(plan: Block, grid: Uint8Array, visit: ReturnType<typeof frames>
         inspectionCell = cell
       }
     }
-    groups.push({ label, cells, reason, captureIds, eastMm, northMm, inspectionCell })
+    groups.push({ label, pixels: cells.length, bounds: { left, top, right, bottom }, reason, captureIds, eastMm, northMm, inspectionCell })
   }
   // A candidate is isolated only when its whole square neighbourhood is observed
   // and contains no other warm region. A summed-area table bounds the work.
@@ -166,17 +176,12 @@ function regions(plan: Block, grid: Uint8Array, visit: ReturnType<typeof frames>
       prefix[(y + 1) * stride + x + 1] = prefix[y * stride + x + 1]! + row
     }
   }
-  return groups.map(({ cells, ...group }) => {
-    let left = width, right = 0, top = height, bottom = 0
-    for (const n of cells) {
-      const x = n % width, y = Math.floor(n / width)
-      left = Math.min(left, x); right = Math.max(right, x + 1)
-      top = Math.min(top, y); bottom = Math.max(bottom, y + 1)
-    }
+  return groups.map(group => {
+    const { left, top, right, bottom } = group.bounds
     const r = plan.isolationCells, x1 = left - r, x2 = right + r, y1 = top - r, y2 = bottom + r
     const isolationReview = !group.reason && x1 >= 0 && y1 >= 0 && x2 <= width && y2 <= height
-      && prefix[y2 * stride + x2]! - prefix[y1 * stride + x2]! - prefix[y2 * stride + x1]! + prefix[y1 * stride + x1]! === cells.length
-    return { ...group, pixels: cells.length, bounds: { left, top, right, bottom }, isolationReview }
+      && prefix[y2 * stride + x2]! - prefix[y1 * stride + x2]! - prefix[y2 * stride + x1]! + prefix[y1 * stride + x1]! === group.pixels
+    return { ...group, isolationReview }
   })
 }
 

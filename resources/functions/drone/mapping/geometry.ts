@@ -19,10 +19,8 @@ function heldOutDepthRange(heldOut: readonly { opticalDepthM: number }[]): reado
   return range
 }
 
-/** Plane intersection. Ray scale is preserved, so optical rays with Z=1 yield optical depth. */
-export function intersectSurveyRay(config: SurveyConfig, origin: SensorVector, ray: SensorVector): SensorVector {
-  const ox = origin[0], oy = origin[1], oz = origin[2]
-  const rx = ray[0], ry = ray[1], rz = ray[2]
+/** Allocation-free plane intersection writing into `out`. */
+export function intersectSurveyRayInto(config: SurveyConfig, ox: number, oy: number, oz: number, rx: number, ry: number, rz: number, out: SensorVector): SensorVector {
   const down = config.terrain.downAtOriginM, gn = config.terrain.gradient[0], ge = config.terrain.gradient[1]
   if (!Number.isFinite(ox) || !Number.isFinite(oy) || !Number.isFinite(oz)
     || !Number.isFinite(rx) || !Number.isFinite(ry) || !Number.isFinite(rz)
@@ -32,7 +30,15 @@ export function intersectSurveyRay(config: SurveyConfig, origin: SensorVector, r
   const depth = (down + gn * ox + ge * oy - oz) / denominator
   const [minDepth, maxDepth] = heldOutDepthRange(config.heldOut)
   if (depth < minDepth || depth > maxDepth) throw new RangeError('Survey terrain outside held-out optical depths')
-  return [ox + rx * depth, oy + ry * depth, oz + rz * depth]
+  out[0] = ox + rx * depth
+  out[1] = oy + ry * depth
+  out[2] = oz + rz * depth
+  return out
+}
+
+/** Plane intersection. Ray scale is preserved, so optical rays with Z=1 yield optical depth. */
+export function intersectSurveyRay(config: SurveyConfig, origin: SensorVector, ray: SensorVector): SensorVector {
+  return intersectSurveyRayInto(config, origin[0], origin[1], origin[2], ray[0], ray[1], ray[2], [0, 0, 0])
 }
 
 /** Four image-corner intersections including the calibrated body-to-camera lever arm. */

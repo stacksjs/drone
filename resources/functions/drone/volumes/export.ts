@@ -85,6 +85,6 @@ export async function writeVolumeDataset(directory: string, input: VolumeRequest
     },
   }
   const manifestJson = json(manifest)
-  const published = await writeCompletedArtifact(directory, entries, manifestJson)
+  const published = await writeCompletedArtifact(directory, entries, manifestJson, { owned: true })
   return { ...published, report: join(published.directory, 'report.json'), contributions: join(published.directory, 'contributions.csv'), manifestSha256: digest(manifestJson) }
 }

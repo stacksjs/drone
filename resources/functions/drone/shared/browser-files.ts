@@ -104,16 +104,22 @@ export function parseStrictJson(text: string): unknown {
     else if (ch === '}' || ch === ']') containers.pop()
     else if (ch === '"') {
       const start = position
+      let hasEscape = false
       while (++position < text.length) {
-        if (text[position] === '\\') position++
-        else if (text[position] === '"') break
+        const code = text.charCodeAt(position)
+        if (code === 92) { hasEscape = true; position++ }
+        else if (code === 34) break
       }
       let next = position + 1
-      while (next < text.length && /\s/.test(text[next]!)) next++
-      if (text[next] !== ':') continue
+      while (next < text.length) {
+        const ws = text.charCodeAt(next)
+        if (ws !== 32 && ws !== 9 && ws !== 10 && ws !== 13) break
+        next++
+      }
+      if (next >= text.length || text.charCodeAt(next) !== 58) continue
       const keys = containers.at(-1)
       if (!keys) throw new SyntaxError('Invalid JSON object key')
-      const key = JSON.parse(text.slice(start, position + 1)) as string
+      const key = hasEscape ? JSON.parse(text.slice(start, position + 1)) as string : text.slice(start + 1, position)
       if (keys.has(key)) throw new SyntaxError('Duplicate JSON object key')
       keys.add(key)
     }

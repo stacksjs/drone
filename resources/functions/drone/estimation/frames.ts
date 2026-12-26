@@ -107,10 +107,19 @@ export function nedToGeodetic(positionM: SensorVector, origin: GeodeticOrigin, m
   return { latitudeDeg: latitude * 180 / Math.PI, longitudeDeg: angle(y, x) * 180 / Math.PI, ellipsoidHeightM: height }
 }
 
-export function rotateBodyToNed(q: Quaternion, v: SensorVector): SensorVector {
+export function rotateBodyToNedInto(q: Quaternion, vx: number, vy: number, vz: number, out: SensorVector): SensorVector {
   const [w, x, y, z] = q
-  const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])]
-  return [v[0] + w * t[0]! + y * t[2]! - z * t[1]!, v[1] + w * t[1]! + z * t[0]! - x * t[2]!, v[2] + w * t[2]! + x * t[1]! - y * t[0]!]
+  const tx = 2 * (y * vz - z * vy)
+  const ty = 2 * (z * vx - x * vz)
+  const tz = 2 * (x * vy - y * vx)
+  out[0] = vx + w * tx + y * tz - z * ty
+  out[1] = vy + w * ty + z * tx - x * tz
+  out[2] = vz + w * tz + x * ty - y * tx
+  return out
+}
+
+export function rotateBodyToNed(q: Quaternion, v: SensorVector): SensorVector {
+  return rotateBodyToNedInto(q, v[0], v[1], v[2], [0, 0, 0])
 }
 export const rotateNedToBody = (q: Quaternion, v: SensorVector) => rotateBodyToNed([q[0], -q[1], -q[2], -q[3]], v)
 

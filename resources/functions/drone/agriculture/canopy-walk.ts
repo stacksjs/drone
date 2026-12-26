@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { utmPoint } from '../mapping/utm'
+import { sha256Hex } from '../shared/digest'
 import type { compareCanopySoil } from './canopy-soil'
 import type { analyzeCanopy } from './canopy'
-import { canopyByteLimit } from './canopy'
+import { canopyByteLimit, canopyCompact } from './canopy'
 
 type Report = ReturnType<typeof analyzeCanopy>
-const digest = (text: string) => createHash('sha256').update(text).digest('hex')
+const digest = sha256Hex
 
 // An old repair site and a new thermal peak may share a location. Preserve
 // both identities and never attach a ground observation to a later peak.
@@ -31,8 +31,9 @@ export async function writeCanopyWalk(directory: string, report: Report, soil?: 
       },
     }
   }
+  const compact = canopyCompact(report)
   const features = inspectionPoints.map(point => {
-    const outside = report.cells[point.peakIndex]!.outsideReferences
+    const outside = compact ? (compact.cwsi[point.peakIndex]! < 0 || compact.cwsi[point.peakIndex]! > 1) : report.cells[point.peakIndex]!.outsideReferences
     return feature(point, visit, 'current', outside, outside ? 'check-references' : 'inspect', null)
   })
   if (repeat && follow) {

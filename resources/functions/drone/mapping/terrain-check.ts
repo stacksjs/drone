@@ -307,7 +307,12 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
     legs.push({ id: leg.id, clearanceM: hasLost ? null : worst, status: hasLost ? 'unknown' : worst < requiredClearanceM ? 'too-low' : 'clear', at: { eastM: ptEastM, northM: ptNorthM, longitude, latitude } })
   }
 
-  const known = legs.every(l => l.clearanceM !== null), minimumClearanceM = known ? Math.min(...legs.map(l => l.clearanceM!)) : null
+  let known = true, minClearance = Infinity
+  for (const leg of legs) {
+    if (leg.clearanceM === null) { known = false; break }
+    if (leg.clearanceM < minClearance) minClearance = leg.clearanceM
+  }
+  const minimumClearanceM = known ? minClearance : null
   // Scale the planner's own bound by depth. On a declared slope that bound already includes some relief.
   const gsdAt = (heightM: number) => heightM <= lensM ? Infinity : plan.gsdM * (heightM - lensM) / plannedDepthM
   const imaging = imagingUnknown || !laneSamples ? null : { groundHeightM: [lowGround, highGround] as [number, number], gsdM: gsdAt(highGround), frontOverlap: overlapAt(config.overlap.front, lowGround), sideOverlap: overlapAt(config.overlap.side, lowGround), shareWithinOverlap: overlapping / laneSamples }

@@ -1,4 +1,5 @@
 import type { analyzeCanopy } from './canopy'
+import { canopyCompact } from './canopy'
 import { escapeXml } from '../shared/browser-files'
 
 /** Render one registered tile without embedding site names, coordinates or source paths. */
@@ -19,27 +20,36 @@ export function canopyMap(report: ReturnType<typeof analyzeCanopy>) {
   const peaks = new Set(report.inspectionPoints.map(point => point.peakIndex))
   const text = (x: number, y: number, value: string, size = 16, color = '#193b39', middle = false) =>
     `<text x="${x}" y="${y}" font-size="${size}" text-anchor="${middle ? 'middle' : 'start'}" fill="${color}">${escapeXml(value)}</text>`
-  const categoryOf = (cell: typeof report.cells[number] | undefined) => !cell ? 4 : cell.label === 'warm' ? 0 : cell.label === 'cool' ? 1 : cell.label === 'between' ? 2 : 3
+  const compact = canopyCompact(report)
+  const totalCells = compact ? compact.label.length : report.cells.length
+  const categoryAt = (index: number) => {
+    if (compact) {
+      const code = compact.label[index]!
+      return code === 0 ? 4 : code - 1
+    }
+    const cell = report.cells[index]
+    return !cell ? 4 : cell.label === 'warm' ? 0 : cell.label === 'cool' ? 1 : cell.label === 'between' ? 2 : 3
+  }
   for (let y = 0; y < height; y++) {
     if (scale < 18) {
       let x = 0
       while (x < width) {
-        const category = categoryOf(report.cells[y * width + x])
+        const category = categoryAt(y * width + x)
         let run = 1
-        while (x + run < width && categoryOf(report.cells[y * width + x + run]) === category) run++
+        while (x + run < width && categoryAt(y * width + x + run) === category) run++
         paths[category]!.push(`M${x} ${y}h${run}v1h-${run}z`)
         x += run
       }
       continue
     }
     for (let x = 0; x < width; x++) {
-      const i = y * width + x, cell = report.cells[i]
-      const category = categoryOf(cell)
+      const i = y * width + x
+      const category = categoryAt(i)
       paths[category]!.push(`M${x} ${y}h1v1h-1z`)
       const cx = left + (x + 0.5) * scale, cy = top + (y + 0.5) * scale
       if (peaks.has(i)) annotations.push(`<circle cx="${cx}" cy="${cy}" r="${scale * 0.41}" fill="none" stroke="white" stroke-width="2"/>`)
       if (scale >= 60) {
-        const label = cell ? cell.cwsi.toFixed(2) : 'NA'
+        const label = compact ? (compact.label[i] ? compact.cwsi[i]!.toFixed(2) : 'NA') : (report.cells[i] ? report.cells[i]!.cwsi.toFixed(2) : 'NA')
         if (label.length <= 6) annotations.push(text(cx, cy + 6, label, Math.min(20, scale / 5), category < 2 ? '#ffffff' : '#193b39', true))
       }
     }
@@ -58,7 +68,7 @@ ${palette.map(([color], i) => paths[i]!.length ? `<path d="${paths[i]!.join('')}
 ${annotations.join('')}
 ${text(726, 158, 'Crop water stress index', 20)}
 ${palette.map(([color, label], i) => `<rect x="726" y="${190 + i * 43}" width="22" height="22" fill="${color}"/>` + text(760, 207 + i * 43, label)).join('')}
-${text(726, 451, report.supported + ' of ' + report.cells.length + ' cells measured')}
+${text(726, 451, report.supported + ' of ' + totalCells + ' cells measured')}
 ${text(726, 483, compare)}
 ${text(726, 515, report.inspectionPoints.length + ' patches to inspect')}
 ${scale >= 18 ? text(726, 547, 'Rings mark inspection points', 15) : ''}

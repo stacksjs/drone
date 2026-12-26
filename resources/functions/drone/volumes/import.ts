@@ -1,5 +1,6 @@
 import type { KnownSurface, SurfaceMetadata, VolumeRequest } from './types'
 import { utf8ByteLengthWithin } from '../shared/browser-files'
+import { sha256HexWeb } from '../shared/digest-web'
 import { validateKnownSurface, validateSurfaceMetadata, validateVolumeRequest, volumeLimits } from './engine'
 
 /** Format parsing is bounded independently of the file reader, including browser callers. */
@@ -15,17 +16,28 @@ function asciiLines(input: unknown): string[] {
   const text = boundedText(input)
   if (/[^\x09\x0A\x0D\x20-\x7E]/.test(text))
     throw new Error('Surface format requires ASCII text without a BOM')
+  const maxNewlines = volumeLimits.vertices + volumeLimits.primitives + 128
+  const lines: string[] = []
+  let start = 0
   let newlineCount = 0
-  for (const character of text) {
-    if (character === '\n' && ++newlineCount > volumeLimits.vertices + volumeLimits.primitives + 128)
+  while (true) {
+    const nl = text.indexOf('\n', start)
+    const rawEnd = nl === -1 ? text.length : nl
+    const end = nl !== -1 && rawEnd > start && text.charCodeAt(rawEnd - 1) === 13 ? rawEnd - 1 : rawEnd
+    if (end - start > surfaceImportLimits.lineCharacters)
+      throw new Error('Surface contains an oversized line or unsupported line ending')
+    const line = text.slice(start, end)
+    if (line.includes('\r'))
+      throw new Error('Surface contains an oversized line or unsupported line ending')
+    lines.push(line.trim())
+    if (nl === -1) break
+    if (++newlineCount > maxNewlines)
       throw new Error('Surface record count exceeds the supported budget')
+    start = nl + 1
   }
-  const lines = text.replace(/\r\n/g, '\n').split('\n')
-  if (lines.some(line => line.length > surfaceImportLimits.lineCharacters || line.includes('\r')))
-    throw new Error('Surface contains an oversized line or unsupported line ending')
-  while (lines.at(-1)?.trim() === '')
+  while (lines.length > 0 && lines[lines.length - 1] === '')
     lines.pop()
-  return lines.map(line => line.trim())
+  return lines
 }
 
 function numeric(token: string | undefined, label: string): number {
@@ -48,9 +60,7 @@ function count(token: string | undefined, label: string, maximum: number): numbe
 
 /** Exact UTF-8 source integrity only; a hash does not authenticate the survey. */
 export async function surfaceSourceDigest(text: string): Promise<string> {
-  const bytes = new TextEncoder().encode(boundedText(text))
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+  return sha256HexWeb(boundedText(text))
 }
 
 async function sourceMetadata(text: string, input: SurfaceMetadata): Promise<SurfaceMetadata> {
@@ -172,21 +182,27 @@ export function exportValidatedGridSurface(surface: KnownSurface): string {
   if (surface.geometry.kind !== 'cell-grid')
     throw new Error('AAIGrid export requires a cell-grid surface')
   const grid = surface.geometry
-  const values = new Set<number>()
+  let nodata = -9999
+  let hasDefaultCollision = false
   let minimum = 0
   for (const row of grid.rows) {
     for (const value of row) {
       if (value !== null) {
-        values.add(value)
+        if (value === -9999) hasDefaultCollision = true
         if (value < minimum) minimum = value
       }
     }
   }
-  let nodata = -9999
-  while (values.has(nodata) && Number.isSafeInteger(nodata * 10)) nodata *= 10
-  if (values.has(nodata)) {
-    nodata = Math.min(-9999, Math.floor(minimum) - 1)
-    while (values.has(nodata)) nodata--
+  if (hasDefaultCollision) {
+    const values = new Set<number>()
+    for (const row of grid.rows) {
+      for (const value of row) if (value !== null) values.add(value)
+    }
+    while (values.has(nodata) && Number.isSafeInteger(nodata * 10)) nodata *= 10
+    if (values.has(nodata)) {
+      nodata = Math.min(-9999, Math.floor(minimum) - 1)
+      while (values.has(nodata)) nodata--
+    }
   }
   return [`ncols ${grid.width}`, `nrows ${grid.height}`, `xllcorner ${grid.westM}`, `yllcorner ${grid.southM}`, `cellsize ${grid.cellSizeM}`, `NODATA_value ${nodata}`, ...grid.rows.map(row => row.map(value => value === null ? nodata : value).join(' ')), ''].join('\n')
 }

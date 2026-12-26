@@ -10,6 +10,7 @@ import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { parseJsonSafe } from '../shared/browser-files'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import { prepareArchivedRegistration } from './archive-registration'
 import { registeredGeoTiff } from './geotiff'
 import type { EarlierMarks } from './joins'
@@ -301,7 +302,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   // after 16 MiB of rasters, before another decode or map encoding.
   function releasePhotos() {
     if (decodedBytes < 16 * MiB) return
-    Bun.gc(true)
+    collectGarbageIfAvailable()
     decodedBytes = 0
   }
   for (const item of input.visits) {

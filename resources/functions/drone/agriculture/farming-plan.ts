@@ -1,5 +1,6 @@
 import type { AgricultureConfig, AgriculturePlan } from './types'
 import { assertWellFormedUtf16, validatePlainData } from '../shared/plain-data'
+import { utf8ByteLength } from '../shared/utf8'
 import { createAgriculturePlan } from './planner'
 
 export interface FarmingPlanningRequest {
@@ -100,7 +101,7 @@ export async function planFarmingObservation(requestJson: string): Promise<Farmi
   let outputBytes: number
   try {
     ordinary(result)
-    outputBytes = new TextEncoder().encode(JSON.stringify(result) + '\n').byteLength
+    outputBytes = utf8ByteLength(JSON.stringify(result)) + 1
   }
   catch { return unavailable() }
   if (outputBytes > resultLimit) throw new RangeError('farming-plan-limit')

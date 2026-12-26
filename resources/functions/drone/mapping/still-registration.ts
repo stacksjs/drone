@@ -2,6 +2,7 @@ import { dirname, join } from 'node:path'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { fullStill } from '../payloads/types'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import { FieldLogError, loadFieldLog, requestPattern } from './field-log'
 import { fullStillLens, verifyFullStill } from './full-still'
 import { widePixelLimit } from './photo'
@@ -84,7 +85,7 @@ export async function prepareStillRegistration(path: string, input: unknown, rou
       paths.set(name, join(root, frame.directory, 'corrected', 'image.png'))
       triggers.push({ captureId, triggerId, capturedAtMs, imageSha256, origin })
       images.push({ captureId, triggerId, capturedAtMs, registration })
-      Bun.gc(true)
+      collectGarbageIfAvailable()
     }
     visits.push({ sequence: visit.sequence, visitId: visit.visitId, triggers, images })
   }

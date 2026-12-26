@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import type { CompletedArtifactEntry } from '../../artifacts/completed-directory'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { sha256Hex } from '../shared/digest'
+import { collectGarbageIfAvailable } from '../shared/gc'
 import type { SurveyCapture } from './types'
 import type { SimulatedFlightObservation } from './simulated-visit'
 import { simulatedVisit, visitInventory } from './simulated-visit'
@@ -65,7 +66,7 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
       mapAfterFlight: map.summary(),
     })
     if (run.status !== 'completed' || !run.boardNeutral) break
-    if (typeof Bun !== 'undefined' && typeof Bun.gc === 'function') Bun.gc(true)
+    collectGarbageIfAvailable()
   }
   const complete = flights.length === campaign.flights.length && flights.every(f => f.status === 'completed' && f.boardNeutral)
   const coverage = footprintCoverage(campaign.config, footprints)

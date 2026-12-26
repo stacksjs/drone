@@ -24,7 +24,7 @@ export async function writeSurveyDataset(directory: string, input: SurveyRun) {
     { path: 'geo.txt', contents: geo },
     { path: 'quality.json', contents: qualityJson },
     { path: 'README.txt', contents: readme },
-  ], manifestJson, { directories: ['images'] })
+  ], manifestJson, { directories: ['images'], owned: true })
   return { ...output, quality: join(output.directory, 'quality.json'), images: encoded.length, manifestSha256: sha256(manifestJson) }
 }
 

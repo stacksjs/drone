@@ -175,11 +175,18 @@ export function registerPlane(input: unknown, width: number, height: number, tol
     const out = { u: 0, v: 0, x: 0, y: 0, margin: 0 }
     return sampleInto(eastMm, northMm, out) ? out : null
   }
-  function pixelCentre(x: number, y: number) {
-    const [eastMm, southMm] = reverse([x + 0.5, y + 0.5])
-    return { eastMm, northMm: -southMm }
+  const centreScratch = { u: 0, v: 0 }
+  function pixelCentreInto(x: number, y: number, out: { eastMm: number, northMm: number }): void {
+    if (!reverse.projectXY(x + 0.5, y + 0.5, centreScratch)) invalid()
+    out.eastMm = centreScratch.u
+    out.northMm = -centreScratch.v
   }
-  return { sample, sampleInto, pixelCentre, residuals, maxControl, control, checks, offsets }
+  function pixelCentre(x: number, y: number) {
+    const out = { eastMm: 0, northMm: 0 }
+    pixelCentreInto(x, y, out)
+    return out
+  }
+  return { sample, sampleInto, pixelCentre, pixelCentreInto, residuals, maxControl, control, checks, offsets }
 }
 
 /** Compare the same surveyed location across visits, even under different point IDs. */

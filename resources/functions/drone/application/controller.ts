@@ -20,7 +20,7 @@ export function createApplicationController(configInput: ApplicationConfig, inpu
   const deliveryQuantum = pulseK ? 1 / pulseK : scaleQuantum, countMax = config.calibration.encoderCounts
   let lastAt = -1, grantSequence = 0, lease: ApplicationGrant | null = null, reference: string | null = null
   let latch: string | null = null, wasApplying = false, previousTarget = 0, previousPrimary = 0, previousMaster = 0
-  let prior: ApplicationMeterFeedback | null = null, signature = '', delivered = 0, lastDeliveryAt = 0, demandedSince: number | null = null, mismatchSince: number | null = null, closedSince: number | null = null
+  let prior: ApplicationMeterFeedback | null = null, delivered = 0, lastDeliveryAt = 0, demandedSince: number | null = null, mismatchSince: number | null = null, closedSince: number | null = null
   const history: { atMs: number, delivered: number }[] = []
   const valveCommands = [{ atMs: -1, primary: 0, master: 0 }]
   let lastPosition: [number, number, number] = [0, 0, 0]
@@ -66,8 +66,15 @@ export function createApplicationController(configInput: ApplicationConfig, inpu
   function readFeedback(input: ApplicationHostInput): { rate: number | null, remaining: number | null } {
     const f = input.feedback
     if (!f || !Number.isSafeInteger(f.sequence) || f.sequence < 1 || !Number.isSafeInteger(f.capturedAtMs) || f.capturedAtMs < 0 || f.capturedAtMs > input.atMs || input.atMs - f.capturedAtMs > 140 || ![f.pulseCount, f.scaleRaw, f.primaryEncoder, f.masterEncoder, f.energyEncoder].every(Number.isSafeInteger) || f.pulseCount < 0 || f.scaleRaw < config.calibration.scale.tareRaw || [f.primaryEncoder, f.masterEncoder, f.energyEncoder].some(n => n < 0 || n > countMax)) { latch ??= 'application-meter-unavailable'; return { rate: null, remaining: null } }
-    const encoded = JSON.stringify(f)
-    if (prior && (f.sequence < prior.sequence || f.capturedAtMs < prior.capturedAtMs || f.sequence === prior.sequence && signature !== encoded || f.sequence > prior.sequence && f.capturedAtMs <= prior.capturedAtMs || f.pulseCount < prior.pulseCount)) { latch ??= 'application-meter-replay'; return { rate: null, remaining: null } }
+    const sameFeedback = prior !== null
+      && f.sequence === prior.sequence
+      && f.capturedAtMs === prior.capturedAtMs
+      && f.pulseCount === prior.pulseCount
+      && f.scaleRaw === prior.scaleRaw
+      && f.primaryEncoder === prior.primaryEncoder
+      && f.masterEncoder === prior.masterEncoder
+      && f.energyEncoder === prior.energyEncoder
+    if (prior && (f.sequence < prior.sequence || f.capturedAtMs < prior.capturedAtMs || f.sequence === prior.sequence && !sameFeedback || f.sequence > prior.sequence && f.capturedAtMs <= prior.capturedAtMs || f.pulseCount < prior.pulseCount)) { latch ??= 'application-meter-replay'; return { rate: null, remaining: null } }
     const remaining = amount(f.scaleRaw)
     if (prior && f.sequence > prior.sequence) {
       const delta = pulseK ? (f.pulseCount - prior.pulseCount) / pulseK : Math.max(0, amount(prior.scaleRaw) - remaining)
@@ -77,7 +84,7 @@ export function createApplicationController(configInput: ApplicationConfig, inpu
       }
       else { delivered += delta; if (delta > deliveryQuantum / 2) lastDeliveryAt = input.atMs }
     }
-    prior = { ...f }; signature = encoded
+    prior = { ...f }
     history.push({ atMs: f.capturedAtMs, delivered })
     while (history.length > 1 && history[1]!.atMs <= f.capturedAtMs - 400) history.shift()
     const first = history[0]!, elapsed = (f.capturedAtMs - first.atMs) / 1000

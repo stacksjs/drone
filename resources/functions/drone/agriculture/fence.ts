@@ -1,4 +1,5 @@
 import { minimumLossColumns } from './fence-sampling'
+import { isWgs84UtmCrs } from '../mapping/utm'
 import { parseJsonSafe } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
 import { id, int, isCanonicalBase64, record } from './patrol-input'
@@ -29,7 +30,7 @@ export function fenceRoute(text: string) {
   const fields = 'profile source routeId revision crs maxReferenceAgeMs maxCurrentAgeMs minContrastDn minLossDn minSpanMm segments'
   const r = record(input, review ? fields + ' reviewGapMm' : fields)
   if (r.profile !== 'rail-contrast-v1' || (r.source !== 'field' && r.source !== 'benchmark' && r.source !== 'synthetic')
-    || typeof r.crs !== 'string' || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(r.crs)
+    || !isWgs84UtmCrs(r.crs)
     || !Array.isArray(r.segments) || !r.segments.length || r.segments.length > 256) invalid()
   const segments = new Map<string, FenceSegment>()
   const minSpanMm = int(r.minSpanMm, 1, 1000000)

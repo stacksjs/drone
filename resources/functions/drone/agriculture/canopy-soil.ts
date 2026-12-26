@@ -1,4 +1,5 @@
 import type { analyzeCanopy } from './canopy'
+import { canopyCompact } from './canopy'
 import { parseJsonSafe } from '../shared/browser-files'
 import { canopyByteLimit, id, invalid, numeric, record, time } from './canopy-input'
 import { digest } from './canopy-digest'
@@ -15,7 +16,9 @@ function read(text: string, fields: string) {
 /** Compare a preselected roster, including non-peak cells, to independent probe readings.
  * Soil classifications apply exclusively at the declared measurement depth and time. */
 export function compareCanopySoil(report: Report, plan: string, measurements?: string) {
-  const { visit, cells } = report
+  const { visit } = report
+  const compact = canopyCompact(report)
+  const cellCount = compact ? compact.label.length : report.cells.length
   const { westM, southM, width, height, cellSizeM, reference } = visit.grid
   const p = read(plan, 'version evidence visitId crs westM southM width height cellSizeM grower crop approvedAtMs depthMm thresholdPpm maxSkewMs coolBelow warmAbove indices')
   if (p.version !== 1 || p.evidence !== visit.evidence || p.visitId !== visit.visitId
@@ -26,7 +29,7 @@ export function compareCanopySoil(report: Report, plan: string, measurements?: s
   const thresholdPpm = numeric(p.thresholdPpm, 1, 999999, true), depthMm = numeric(p.depthMm, 1, 10000, true)
   if (approvedAtMs >= visit.capturedAtMs - visit.clockBoundMs) invalid()
   const planSha256 = digest(plan)
-  const planned = new Set(p.indices.map(i => numeric(i, 0, cells.length - 1, true)))
+  const planned = new Set(p.indices.map(i => numeric(i, 0, cellCount - 1, true)))
   if (planned.size !== p.indices.length) invalid()
   const grid = { westM, southM, width, height, cellSizeM, depthMm, approvedAtMs }
   function observation(input: unknown) {
@@ -54,9 +57,17 @@ export function compareCanopySoil(report: Report, plan: string, measurements?: s
     }
   }
   const sites = [...planned].sort((a, b) => a - b).map(index => {
-    const cell = cells[index], reading = readings.get(index) ?? null
-    const thermal: 'unknown' | 'flagged' | 'clear' = !cell || cell.label === 'uncertain' || cell.outsideReferences
-      ? 'unknown' : cell.label === 'warm' ? 'flagged' : 'clear'
+    const reading = readings.get(index) ?? null
+    let thermal: 'unknown' | 'flagged' | 'clear'
+    if (compact) {
+      const code = compact.label[index]!
+      const cwsi = compact.cwsi[index]!
+      thermal = !code || code === 4 || cwsi < 0 || cwsi > 1 ? 'unknown' : code === 1 ? 'flagged' : 'clear'
+    }
+    else {
+      const cell = report.cells[index]
+      thermal = !cell || cell.label === 'uncertain' || cell.outsideReferences ? 'unknown' : cell.label === 'warm' ? 'flagged' : 'clear'
+    }
     const soil: 'present' | 'absent' | 'unchecked' = reading?.reason === 'below' ? 'present' : reading?.reason === 'at-or-above' ? 'absent' : 'unchecked'
     return { id: 'cell-' + index, index, ...soilCentre(grid, index), thermal, soil, reading }
   })
