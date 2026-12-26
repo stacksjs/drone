@@ -48,14 +48,16 @@ function decode(data: Float32Array, x: number, y: number, tile: number, width: n
         const cx = (data[offset]! + col) * stride, cy = (data[offset + 1]! + row) * stride
         const w = Math.exp(data[offset + 2]!) * stride / 2, h = Math.exp(data[offset + 3]!) * stride / 2
         if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(w) || !Number.isFinite(h)
-          || !(w > 0) || !(h > 0) || cx < 0 || cy < 0 || cx > side || cy > side) {
+          || !(w > 0) || !(h > 0) || w > side * 2 || h > side * 2 || cx < 0 || cy < 0 || cx > side || cy > side) {
           throw new Error('Invalid detector box')
         }
-        const x1 = Math.max(0, Math.round((x + cx - w) * 1000))
-        const y1 = Math.max(0, Math.round((y + cy - h) * 1000))
-        const x2 = Math.min(width * 1000, Math.round((x + cx + w) * 1000))
-        const y2 = Math.min(height * 1000, Math.round((y + cy + h) * 1000))
-        if (![x1, y1, x2, y2].every(Number.isFinite)) throw new Error('Invalid detector box')
+        const rawX1 = (x + cx - w) * 1000, rawY1 = (y + cy - h) * 1000
+        const rawX2 = (x + cx + w) * 1000, rawY2 = (y + cy + h) * 1000
+        if (![rawX1, rawY1, rawX2, rawY2].every(Number.isFinite)) throw new Error('Invalid detector box')
+        const x1 = Math.max(0, Math.round(rawX1))
+        const y1 = Math.max(0, Math.round(rawY1))
+        const x2 = Math.min(width * 1000, Math.round(rawX2))
+        const y2 = Math.min(height * 1000, Math.round(rawY2))
         if (x1 >= x2 || y1 >= y2) continue
         candidates.push({ tile, score, box: [x1, y1, x2, y2] })
       }
@@ -67,7 +69,7 @@ function decode(data: Float32Array, x: number, y: number, tile: number, width: n
 export async function scanHerdPixels(width: number, height: number, rgba: Uint8ClampedArray,
   infer: (bgr: Float32Array) => Promise<Float32Array>, signal?: AbortSignal) {
   const tiles = herdTiles(width, height)
-  if (rgba.length !== width * height * 4) throw new Error('Incomplete photo')
+  if (!(rgba instanceof Uint8ClampedArray) || (typeof SharedArrayBuffer !== 'undefined' && rgba.buffer instanceof SharedArrayBuffer) || rgba.length !== width * height * 4) throw new Error('Incomplete photo')
   const raw: Candidate[] = []
   let unknownPixels = width * height
   let stoppedReason: 'aborted' | 'inference-error' | null = null

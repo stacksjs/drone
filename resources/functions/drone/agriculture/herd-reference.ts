@@ -6,8 +6,9 @@ import { id, int, record } from './patrol-input'
 type Report = ReturnType<typeof analyzeHerd>['report']
 function invalid(): never { throw new TypeError('Invalid independent herd comparison') }
 
-/** Compare simultaneous locations, never animal identities. Only isolated, certain one-to-one edges count. */
-export function compareHerdReference(report: Report, text: string) {
+export interface HerdReferencePoint { pointId: string, eastMm: number, northMm: number }
+
+export function compareHerdReferenceWithPoints(report: Report, text: string) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > herdByteLimit) invalid()
   const ref = record(parseJsonSafe(text, invalid), 'profile blockSha256 visitSha256 observerId independent fullBlock observedAtMs clockBoundMs positionBoundMm toleranceMm followUpSeconds headCount points')
   if (ref.profile !== 'herd-reference-v1' || ref.blockSha256 !== report.blockSha256 || ref.visitSha256 !== report.visitSha256
@@ -21,7 +22,7 @@ export function compareHerdReference(report: Report, text: string) {
   if (at - clock < report.validFromMs || at + clock > Math.min(report.validUntilMs, report.asOfMs)
     || report.asOfMs - (at - clock) > report.maxAgeMs) invalid()
   const ids = new Set<string>(), locations = new Set<string>()
-  const points = ref.points.map(value => {
+  const points: HerdReferencePoint[] = ref.points.map(value => {
     const p = record(value, 'pointId eastMm northMm')
     const pointId = id(p.pointId)
     const eastMm = int(p.eastMm, report.westMm, report.westMm + report.cellMm * report.width - 1)
@@ -40,7 +41,7 @@ export function compareHerdReference(report: Report, text: string) {
     spanMs, boundMm, independenceAuthenticated: false, physicalAnimalVerified: false }
   const blocked = !ref.fullBlock ? 'partial-reference' : report.status !== 'screened' ? 'partial-screen'
     : spanMs > report.maxSkewMs ? 'time-skew' : boundMm > toleranceMm ? 'position-uncertainty' : null
-  if (blocked) return { ...evidence, status: blocked, scores: null, checks: null, missedPoints: null }
+  if (blocked) return { comparison: { ...evidence, status: blocked, scores: null, checks: null, missedPoints: null }, points }
 
   const degrees = new Uint32Array(points.length)
   const links = report.groups.map(group => {
@@ -63,11 +64,16 @@ export function compareHerdReference(report: Report, text: string) {
   })
   const missedPoints = points.filter((_, i) => !degrees[i]).map(p => p.pointId)
   if (checks.some(c => c.result === 'ambiguous'))
-    return { ...evidence, status: 'ambiguous', scores: null, checks, missedPoints }
+    return { comparison: { ...evidence, status: 'ambiguous', scores: null, checks, missedPoints }, points }
   const matched = checks.filter(c => c.result === 'matched').length
   const scores = { matched, falsePositives: checks.length - matched, missed: missedPoints.length,
     precision: checks.length ? matched / checks.length : null, recall: headCount ? matched / headCount : null }
-  return { ...evidence, status: 'compared', scores, checks, missedPoints }
+  return { comparison: { ...evidence, status: 'compared', scores, checks, missedPoints }, points }
+}
+
+/** Compare simultaneous locations, never animal identities. Only isolated, certain one-to-one edges count. */
+export function compareHerdReference(report: Report, text: string) {
+  return compareHerdReferenceWithPoints(report, text).comparison
 }
 
 /** Only scored pairs belong on either operator map. Round their separation bounds outwards. */

@@ -10,8 +10,11 @@ export function formatVector(values: readonly number[] | null | undefined, digit
   return values.map(value => Number.isFinite(value) ? value.toFixed(digits) : 'n/a').join(', ')
 }
 
+const STRICT_DECIMAL_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
+
 export function parseStrictNumber(value: unknown): number {
   const raw = String(value ?? '').trim()
-  if (!raw) return Number.NaN
-  return Number(raw)
+  if (!raw || !STRICT_DECIMAL_PATTERN.test(raw)) return Number.NaN
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) ? parsed : Number.NaN
 }

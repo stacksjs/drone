@@ -1,8 +1,8 @@
 import { dirname, join } from 'node:path'
 import { checkOpaquePng, readBytes } from '../mapping/photo'
 import { readMissionFile } from '../missions/files'
-import { parseJsonSafe } from '../shared/browser-files'
-import { analyzeHerd, herdDigest } from './herd'
+import { parseJsonSafe, utf8ByteLengthWithin } from '../shared/browser-files'
+import { analyzeHerd, herdByteLimit, herdDigest } from './herd'
 import { herdMarks, herdSheet } from './herd-marks'
 import { int, record } from './patrol-input'
 
@@ -33,6 +33,7 @@ export async function prepareHerdView(report: ReturnType<typeof analyzeHerd>['re
     { path: 'blind/herd-sheet.json', contents: JSON.stringify(sheet) + '\n' },
   ]
   if (marked === undefined) return { entries, reference: undefined, overlay: undefined }
+  if (typeof marked !== 'string' || !utf8ByteLengthWithin(marked, herdByteLimit)) invalid()
   const result = herdMarks(sheet, parseJsonSafe(marked, invalid))
   const points = result.marks.map(({ x, y }, i) => ({
     pointId: 'mark-' + (i + 1), eastMm: report.westMm + Math.floor((x + 0.5) * pitch),

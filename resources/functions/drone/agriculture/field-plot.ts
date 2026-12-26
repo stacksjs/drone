@@ -6,6 +6,14 @@ export function fieldPlot(sites: { paths: Point[][] }[]): Shape[] {
   if (!sites.length) return []
   for (const site of sites) {
     if (!site.paths.length || site.paths.some(path => !path.length)) throw new TypeError('Invalid empty plot path')
+    for (const path of site.paths) {
+      for (const point of path) {
+        if (!Array.isArray(point) || point.length !== 2) throw new TypeError('Invalid plot coordinate')
+        const [lon, lat] = point
+        if (typeof lon !== 'number' || typeof lat !== 'number' || !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)
+          throw new RangeError('Invalid plot coordinate')
+      }
+    }
   }
   const [origin, latitude] = sites[0]!.paths[0]![0]!
   const aspect = Math.max(1e-6, Math.abs(Math.cos(latitude * Math.PI / 180)))

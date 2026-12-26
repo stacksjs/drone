@@ -175,6 +175,7 @@ export function piSeriesMonitor(model: string, read: () => SeriesReading, now: (
     const reading = read()
     const elapsedMs = now() - start
     if (!Number.isFinite(elapsedMs) || elapsedMs < (samples.at(-1)?.elapsedMs ?? 0)) invalid()
+    if (samples.length > 0 && (reading.memory !== undefined) !== (samples[0]!.memory !== undefined)) invalid()
     if (reading.active.length || reading.unknownBits)
       throw new Error('Pi series stopped at checkpoint ' + sequence + ' with firmware mask 0x' + reading.mask.toString(16))
     samples.push({ sequence, elapsedMs, ...reading })

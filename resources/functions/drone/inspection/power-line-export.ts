@@ -12,14 +12,16 @@ const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
 /** New private dataset: the recording, its reviews, viewable PNGs, and a manifest published last. */
 export async function writePowerLineDataset(directory: string, input: PowerLineFlight, declarations: readonly PowerLineReview[] = []) {
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid power-line export directory')
+  if (!Array.isArray(declarations)) throw new TypeError('Power-line reviews must be an array')
   if (declarations.length > 64) throw new RangeError('A power-line dataset holds at most 64 reviews')
   const flight = validatePowerLineFlight(input)
   const recording = powerLineRecordingJson(flight)
   if (Buffer.byteLength(recording, 'utf8') > powerLineRecordingBytes) throw new RangeError('Power-line recording exceeds 8 MiB')
   const reviews: PowerLineReview[] = []
-  for (const review of structuredClone(declarations)) {
-    if (reviews.some(r => r.id === review.id)) throw new TypeError('Duplicate power-line review identity')
-    reviews.push(await validatePowerLineReview(flight, review))
+  for (const rawReview of declarations) {
+    const validated = await validatePowerLineReview(flight, rawReview)
+    if (reviews.some(r => r.id === validated.id)) throw new TypeError('Duplicate power-line review identity')
+    reviews.push(validated)
   }
   const entries: { path: string, contents: string | Uint8Array }[] = [{ path: 'recording.json', contents: recording }, { path: 'reviews.json', contents: json(reviews) }]
   for (const capture of flight.captures) {

@@ -5,6 +5,7 @@ import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { parseJsonSafe } from '../shared/browser-files'
 import { collectGarbageIfAvailable } from '../shared/gc'
+import { isPlainRecord } from '../shared/plain-data'
 import { verifySeriesHealth } from './bench-series'
 import { benchConcerns, benchPlan, surveyThroughput } from './bench-survey'
 import { matchesScheduledSession, readCaptureSchedule } from './check-captures'
@@ -42,7 +43,9 @@ export async function verifySurveyBench(schedule: string, sourceDigest: string, 
   await expectEntries(join(root, 'timing'), new Map([['manifest.json', 'file']]))
   const text = await readMissionFile(join(root, 'timing/manifest.json'), { maxBytes: 1024 * 1024, preserveBom: true })
   check(pestHash(text) === digest)
-  const report = parseJsonSafe(text, invalidSurveyBench) as Record<string, any>
+  const parsedReport = parseJsonSafe(text, invalidSurveyBench)
+  check(isPlainRecord(parsedReport))
+  const report = parsedReport as Record<string, any>
   const { flight, health, observations, benchScheduleSha256 } = report
   check(Number.isSafeInteger(flight) && Array.isArray(observations) && benchScheduleSha256 !== sourceDigest)
   const { plan, frames, planned, interval } = await benchPlan(schedule, sourceDigest, String(flight), String(observations.length))
@@ -65,7 +68,7 @@ export async function verifySurveyBench(schedule: string, sourceDigest: string, 
   const lens = await readMissionFile(join(root, 'lens.json'), { maxBytes: 512 * 1024, preserveBom: true })
   check(pestHash(lens) === plan.calibrationSha256)
   if (health !== undefined) {
-    check(health.kind === 'pi5-series-snapshots-v2')
+    check(isPlainRecord(health) && health.kind === 'pi5-series-snapshots-v2')
     verifySeriesHealth(health, frames)
   }
   const timing = surveyThroughput(observations, interval)
@@ -75,11 +78,24 @@ export async function verifySurveyBench(schedule: string, sourceDigest: string, 
     cadenceVerified: false, physicalFlightEnabled: false, georeferenced: false }
   check(isDeepStrictEqual(report, { ...summary, observations, ...(health === undefined ? {} : { health }) }))
   const lensFor = fullStillLens()
+  const slotEntries = new Map<string, 'file' | 'dir'>([
+    ['capture.jpg', 'file'],
+    ['capture.json', 'file'],
+    ['corrected', 'dir'],
+  ])
+  const correctedEntries = new Map<string, 'file' | 'dir'>([
+    ['image.png', 'file'],
+    ['calibration.json', 'file'],
+    ['manifest.json', 'file'],
+  ])
   for (let slot = 1; slot <= frames; slot++) {
     const row = observations[slot - 1]
+    check(isPlainRecord(row))
     const name = slotDirectory(flight, slot)
+    await expectEntries(join(root, name), slotEntries)
+    await expectEntries(join(root, name, 'corrected'), correctedEntries)
     const { manifestSha256, startedMs, finishedMs } = row
-    const replay = await verifyFullStill(root, { directory: name, manifestSha256 }, lensFor)
+    const replay = await verifyFullStill(root, { directory: name, manifestSha256: manifestSha256 as string }, lensFor)
     check(matchesScheduledSession(replay.sessionId, benchScheduleSha256, name)
       && replay.metadata.calibrationSha256 === plan.calibrationSha256
       && isDeepStrictEqual(row, { ...replay.timing, startedMs, finishedMs, slot, manifestSha256, requestId: replay.metadata.requestId }))

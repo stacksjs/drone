@@ -1,4 +1,4 @@
-import { createObjectUrl, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
+import { createObjectUrl, parseStrictJson, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
 import { landingDwellMs } from './mission-budget'
 import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from './field'
 import { headingSummary, prepareDirections } from './headings'
@@ -15,9 +15,9 @@ export async function planFieldFiles(files: File[]) {
   const fail = (): never => {
     throw new TypeError('Select one .geojson field up to 256 KiB, one .json configuration up to 8 MiB and optional survey-packs.json and survey-series.json files up to 4 KiB each.')
   }
-  const config = JSON.parse(await readBoundedUtf8File(settings, 8 * 1024 * 1024, fail))
-  const series = disk ? JSON.parse(await readBoundedUtf8File(disk, 4096, fail)) : undefined
-  const packs = costs ? JSON.parse(await readBoundedUtf8File(costs, 4096, fail)) : undefined
+  const config = parseStrictJson(await readBoundedUtf8File(settings, 8 * 1024 * 1024, fail))
+  const series = disk ? parseStrictJson(await readBoundedUtf8File(disk, 4096, fail)) : undefined
+  const packs = costs ? parseStrictJson(await readBoundedUtf8File(costs, 4096, fail)) : undefined
   const input = importSurveyField(config, await readBoundedUtf8File(field, 262144, fail))
   return {
     ...fieldSource(input, series, packs),

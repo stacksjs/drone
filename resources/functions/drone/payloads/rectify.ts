@@ -6,6 +6,7 @@ import { id, record } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { checkPng } from '../mapping/photo'
+import { parseStrictJson, utf8ByteLengthWithin } from '../shared/browser-files'
 import { collectGarbageIfAvailable } from '../shared/gc'
 import type { VisionCalibration, VisionValidationSample } from '../vision/types'
 import { payloadJson } from './bench'
@@ -14,7 +15,8 @@ import { fullStill } from './types'
 import type { CameraPayloadDescriptor } from './types'
 
 export function prepareStillCorrection(text: string, fullResolution = false) {
-  const input = record(JSON.parse(text), 'calibration heldOut')
+  if (typeof text !== 'string' || !utf8ByteLengthWithin(text, 512 * 1024)) throw new TypeError('Invalid still calibration')
+  const input = record(parseStrictJson(text), 'calibration heldOut')
   const camera = createCalibratedCamera(input.calibration as VisionCalibration, input.heldOut as VisionValidationSample[])
   const profile = camera.calibration
   const { width, height } = profile.output

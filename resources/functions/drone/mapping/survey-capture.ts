@@ -1,6 +1,8 @@
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { prepareStillCorrection } from '../payloads/rectify'
+import { parseStrictJson, utf8ByteLengthWithin } from '../shared/browser-files'
+import { isPlainRecord } from '../shared/plain-data'
 import { importSurveyField, surveyCoordinate } from './field'
 import { headingSummary } from './headings'
 import { createStillVisitCampaign } from './planner'
@@ -8,11 +10,16 @@ import { publishCaptureSchedule, slotDirectory } from './scheduled-capture'
 import { idealStation } from './stations'
 
 export function planFieldCaptures(settings: string, field: string, lens: string) {
-  const input = JSON.parse(settings)
-  if (!input || typeof input !== 'object' || Array.isArray(input) || 'calibration' in input || 'heldOut' in input)
+  if (typeof settings !== 'string' || !utf8ByteLengthWithin(settings, 1024 * 1024)
+    || typeof field !== 'string' || !utf8ByteLengthWithin(field, 262144)
+    || typeof lens !== 'string' || !utf8ByteLengthWithin(lens, 512 * 1024))
+    throw new RangeError('Field capture input exceeds size limit')
+  const input = parseStrictJson(settings)
+  if (!isPlainRecord(input) || 'calibration' in input || 'heldOut' in input)
     throw new TypeError('Use survey settings without calibration or heldOut')
   prepareStillCorrection(lens, true)
-  const camera = JSON.parse(lens)
+  const camera = parseStrictJson(lens)
+  if (!isPlainRecord(camera)) throw new TypeError('Invalid lens calibration')
   const plan = createStillVisitCampaign(importSurveyField({ ...input, ...camera }, field))
   const { eligible, ...summary } = headingSummary(plan)
   if (!eligible || !summary.edgeSamples)

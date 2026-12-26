@@ -6,6 +6,7 @@ import { processApplication } from '../application/coverage'
 import { simulateAerialApplication } from '../application/runtime'
 import { registerRgbCampaign } from '../mapping/registered-rgb'
 import { readMissionFile } from '../missions/files'
+import { parseStrictJson } from '../shared/browser-files'
 import { observeFarmingExecutable } from './farming-producer'
 import { analyzeCanopy } from './canopy'
 import { collectFarmingObservation, verifyFarmingCollection } from './farming-collection'
@@ -51,7 +52,7 @@ export async function runFarmBench(examples: string, directory: string, piHealth
   monitor?.mapped()
   const pests = await scoutRegisteredMaps(maps, mapped.manifestSha256, 1796518500000, join(directory, 'scouting'))
   requireCheck(pests.currentAlerts === 1 && pests.patches === 2 && !pests.treatmentAuthorized)
-  const dry = simulateAerialApplication(JSON.parse(await input('application-aerial-water.json')), { testMode: true, authorizeImplement: false })
+  const dry = simulateAerialApplication(parseStrictJson(await input('application-aerial-water.json')), { testMode: true, authorizeImplement: false })
   const water = processApplication(dry)
   requireCheck(dry.status === 'dry-completed' && water.emittedAmount === 0)
   const collection = join(directory, 'collection')
@@ -86,12 +87,16 @@ export async function runFarmBench(examples: string, directory: string, piHealth
       pendingWritten = true
     }
     finally { await fh.close() }
+    const syncDir = async () => {
+      const dir = await open(directory, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | constants.O_NOFOLLOW)
+      try { await dir.sync() }
+      finally { await dir.close() }
+    }
     await link(pendingPath, receiptPath)
+    await syncDir()
     await unlink(pendingPath)
     pendingWritten = false
-    const dir = await open(directory, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0))
-    try { await dir.sync() }
-    finally { await dir.close() }
+    await syncDir()
   }
   finally {
     if (pendingWritten) await unlink(pendingPath).catch(() => {})
