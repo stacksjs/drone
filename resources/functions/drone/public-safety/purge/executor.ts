@@ -77,7 +77,17 @@ async function blockUnit(id: number, outcome: PurgeOutcome, phase: 'build' | 'db
     if (context.row.state === 'complete' || context.row.completed_at_iso !== null) return
     requirePurgeEnabled()
     const at = new Date().toISOString()
-    await recordStep(tx, context, 'blocked', zeroPurgeProgress(), { state: 'blocked', ...(phase === 'fs' ? { fs_state: 'blocked' as const } : phase === 'db' || phase === 'build' ? { db_state: 'blocked' as const } : {}), outcome_code: outcome, blocked_at_iso: context.row.blocked_at_iso ?? at, review_due_at_iso: context.row.review_due_at_iso ?? new Date(Date.now() + 30 * 86400000).toISOString(), next_eligible_at_iso: new Date(Date.now() + (phase === 'db' && context.row.fs_state !== 'complete' && context.row.fs_state !== 'blocked' || phase === 'fs' && context.row.db_state !== 'complete' && context.row.db_state !== 'blocked' ? 0 : 60000)).toISOString() })
+    const armState = phase === 'fs'
+      ? { fs_state: 'blocked' as const }
+      : phase === 'db' || phase === 'build'
+        ? { db_state: 'blocked' as const }
+        : phase === 'minimize'
+          ? {
+              ...(context.row.fs_state !== 'complete' ? { fs_state: 'blocked' as const } : {}),
+              ...(context.row.db_state !== 'complete' ? { db_state: 'blocked' as const } : {}),
+            }
+          : {}
+    await recordStep(tx, context, 'blocked', zeroPurgeProgress(), { state: 'blocked', ...armState, outcome_code: outcome, blocked_at_iso: context.row.blocked_at_iso ?? at, review_due_at_iso: context.row.review_due_at_iso ?? new Date(Date.now() + 30 * 86400000).toISOString(), next_eligible_at_iso: new Date(Date.now() + (phase === 'db' && context.row.fs_state !== 'complete' && context.row.fs_state !== 'blocked' || phase === 'fs' && context.row.db_state !== 'complete' && context.row.db_state !== 'blocked' ? 0 : 60000)).toISOString() })
   }, { retries: 0 })
 }
 async function dbUnit(tx: TransactionHandle, context: Context, maxRows: number): Promise<boolean> {

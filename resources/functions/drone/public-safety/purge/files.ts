@@ -57,14 +57,22 @@ function namespace(plan: PurgeFilePlan, registeredNames?: Record<string, string[
 function readHash(expected: CompletedArtifactIdentity, maximum: number, links: string): { bytes: number, hash: string, stat: PurgeObservedStat } {
   const before = match(expected, links)
   if (before.size < 0n || before.size > BigInt(maximum) || maximum > 33554432) blocked('identity-changed')
-  const fd = openSync(expected.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  let fd: number
+  try { fd = openSync(expected.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code
+    if (code === 'ENOENT' || code === 'ELOOP' || code === 'ENOTDIR' || code === 'EISDIR') blocked('identity-changed')
+    throw error
+  }
   try {
-    identityMatches(expected, fstatSync(fd, { bigint: true }), links)
+    try { identityMatches(expected, fstatSync(fd, { bigint: true }), links) }
+    catch { blocked('identity-changed') }
     const hash = createHash('sha256'), scratch = new Uint8Array(65536), size = Number(before.size)
     let offset = 0
     while (offset < size) { const read = readSync(fd, scratch, 0, Math.min(scratch.length, size - offset), offset); if (read <= 0) blocked('identity-changed'); hash.update(scratch.subarray(0, read)); offset += read }
     if (readSync(fd, scratch, 0, 1, size) !== 0) blocked('identity-changed')
-    identityMatches(expected, fstatSync(fd, { bigint: true }), links)
+    try { identityMatches(expected, fstatSync(fd, { bigint: true }), links) }
+    catch { blocked('identity-changed') }
     const after = match(expected, links)
     if (after.size !== before.size || after.ctimeNs !== before.ctimeNs || after.mtimeNs !== before.mtimeNs) blocked('identity-changed')
     return { bytes: size, hash: hash.digest('hex'), stat: snapshotStat(after) }
@@ -121,8 +129,19 @@ function syncParent(path: string, identity: CompletedArtifactIdentity): void {
   const parent = dirname(path)
   if (parent !== identity.path) blocked('identity-changed')
   match(identity)
-  const fd = openSync(parent, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
-  try { identityMatches(identity, fstatSync(fd, { bigint: true })); fsyncSync(fd); match(identity) }
+  let fd: number
+  try { fd = openSync(parent, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW) }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code
+    if (code === 'ENOENT' || code === 'ELOOP' || code === 'ENOTDIR') blocked('identity-changed')
+    throw error
+  }
+  try {
+    try { identityMatches(identity, fstatSync(fd, { bigint: true })) }
+    catch { blocked('identity-changed') }
+    fsyncSync(fd)
+    match(identity)
+  }
   finally { closeSync(fd) }
 }
 /** Exact synchronous effect stack. Caller must place its captured SQLite nonce fence immediately before this call. */

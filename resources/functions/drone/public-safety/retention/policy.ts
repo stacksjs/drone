@@ -4,7 +4,7 @@ import type { RetentionAbility } from './types'
 import { Gate } from '@stacksjs/auth/gate'
 import { asRow, db } from '@stacksjs/database/runtime'
 import { requirePublicSafetyPrincipal } from '../access/principal'
-import { validateIncidentKey } from '../access/policy'
+import { matchesGateUserId, validateIncidentKey } from '../access/policy'
 import { projection } from '../access/mutations'
 import { PublicSafetyAccessError } from '../access/errors'
 import { publicSafetyRecordingData } from '../evidence'
@@ -42,11 +42,11 @@ export async function publicSafetyRetentionGate(user: unknown, key: string, abil
   if (preVerified && typeof preVerified === 'object') {
     const tagged = verifiedRetentionAccess.get(preVerified)
     if (tagged && tagged.key === key && tagged.ability === ability) {
-      return !!user && typeof user === 'object' && 'id' in user && user.id === tagged.userId
+      return matchesGateUserId(user, tagged.userId)
     }
   }
   const access = await requirePublicSafetyRetentionAccess(key, ability)
-  return !!user && typeof user === 'object' && 'id' in user && user.id === access.principal.userId
+  return matchesGateUserId(user, access.principal.userId)
 }
 export async function authorizePublicSafetyRetention(key: string, ability: RetentionAbility): Promise<void> {
   const access = await requirePublicSafetyRetentionAccess(key, ability)

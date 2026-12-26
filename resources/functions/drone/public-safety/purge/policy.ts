@@ -6,7 +6,7 @@ import { db } from '@stacksjs/database/runtime'
 import { env } from '@stacksjs/env'
 import { PublicSafetyAccessError } from '../access/errors'
 import { requirePublicSafetyRetentionAccess } from '../retention/policy'
-import { validateIncidentKey } from '../access/policy'
+import { matchesGateUserId, validateIncidentKey } from '../access/policy'
 import { purgeAbilities } from './types'
 export type { PurgeAbility } from './types'
 
@@ -25,11 +25,11 @@ export async function publicSafetyPurgeGate(user: unknown, key: string, ability:
   if (preVerified && typeof preVerified === 'object') {
     const tagged = verifiedPurgeAccess.get(preVerified)
     if (tagged && tagged.key === key && tagged.ability === ability) {
-      return !!user && typeof user === 'object' && 'id' in user && user.id === tagged.userId
+      return matchesGateUserId(user, tagged.userId)
     }
   }
   const access = await requirePublicSafetyPurgeAccess(key, ability)
-  return !!user && typeof user === 'object' && 'id' in user && user.id === access.principal.userId
+  return matchesGateUserId(user, access.principal.userId)
 }
 export async function authorizePublicSafetyPurge(key: string, ability: PurgeAbility): Promise<void> {
   const access = await requirePublicSafetyPurgeAccess(key, ability)

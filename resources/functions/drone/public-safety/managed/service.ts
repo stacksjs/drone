@@ -143,12 +143,18 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
   const requestId = body.requestId
   if (body.datasetProfile !== 'owned-public-safety-dataset-v1') throw new PublicSafetyAccessError(422, 'Invalid managed dataset profile')
   await authorizePublicSafetyManaged(key, 'create')
+  if (resolvedDatabaseDriver() !== 'sqlite') managedUnavailable()
   const staged = await transaction(async tx => {
     const access = await requirePublicSafetyManagedAccess(key, 'create', tx), fingerprint = sha256(JSON.stringify(['create', access.principal.userId, body]))
     const existing = await replay(tx, access, requestId, fingerprint)
     if (existing) return { existing }
     const scope = await scopeFor(tx, access)
     if (access.incident.version !== expected || scope.version !== expectedRetention) conflict()
+    const existingArtifacts = asRows<{ total_planned_bytes: number }>(await tx.selectFrom(table).select(['total_planned_bytes']).where('incident_id', '=', access.incident.id).limit(maxArtifactsPerIncident + 1).execute())
+    const usedBytes = existingArtifacts.reduce((sum, item) => sum + Number(item.total_planned_bytes || 0), 0)
+    if (existingArtifacts.length >= maxArtifactsPerIncident || usedBytes >= maxArtifactBytesPerIncident) {
+      throw new PublicSafetyAccessError(422, 'Incident managed dataset quota exceeded')
+    }
     const source = asRow<SourceRow>(await tx.selectFrom('public_safety_sources').select(sourceFields).where('incident_id', '=', access.incident.id).where('digest', '=', body.sourceDigest).executeTakeFirst()) ?? unavailable()
     return { source, incident: access.incident, fingerprint }
   }, { retries: 0 })
@@ -327,6 +333,7 @@ export async function reconcilePublicSafetyManagedArtifact(key: string, artifact
   const body = plain(input, ['expectedVersion', 'expectedArtifactVersion', 'requestId']), expected = expectedVersion(body.expectedVersion), expectedArtifact = expectedVersion(body.expectedArtifactVersion)
   uuid(body.requestId)
   await authorizePublicSafetyManaged(key, 'reconcile')
+  if (resolvedDatabaseDriver() !== 'sqlite') managedUnavailable()
   const claim = await writeTransaction(async tx => {
     const access = await locked(tx, key, 'reconcile'), row = await findArtifact(tx, access, artifactKey)
     await boundSource(tx, access, row)

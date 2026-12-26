@@ -3,7 +3,7 @@ import type { IncidentRow, IncidentMemberRow } from './policy'
 import { Gate } from '@stacksjs/auth/gate'
 import { asRow, db } from '@stacksjs/database/runtime'
 import { requirePublicSafetyPrincipal } from './principal'
-import { assertIncidentPayload, requireIncidentUnfrozen, validateIncidentKey } from './policy'
+import { assertIncidentPayload, matchesGateUserId, requireIncidentUnfrozen, validateIncidentKey } from './policy'
 import { projection } from './mutations'
 import { PublicSafetyAccessError } from './errors'
 import { livePermissions } from './live-permissions'
@@ -40,11 +40,11 @@ export async function publicSafetyHandoverGate(user: unknown, key: string, abili
   if (preVerified && typeof preVerified === 'object') {
     const tagged = verifiedHandoverAccess.get(preVerified)
     if (tagged && tagged.key === key && tagged.ability === ability) {
-      return !!user && typeof user === 'object' && 'id' in user && user.id === tagged.userId
+      return matchesGateUserId(user, tagged.userId)
     }
   }
   const access = await requireHandoverAccess(key, ability)
-  return !!user && typeof user === 'object' && 'id' in user && user.id === access.principal.userId
+  return matchesGateUserId(user, access.principal.userId)
 }
 export async function authorizePublicSafetyHandover(key: string, ability: HandoverAbility): Promise<void> {
   const access = await requireHandoverAccess(key, ability)

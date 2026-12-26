@@ -52,6 +52,18 @@ export function activeFlagValue(): boolean | number {
   return resolvedDatabaseDriver() === 'postgres' ? true : 1
 }
 
+export function matchesGateUserId(user: unknown, expectedUserId: number): boolean {
+  if (!user || typeof user !== 'object' || !('id' in user)) return false
+  const raw = (user as { id?: unknown }).id
+  if (typeof raw === 'number') return Number.isSafeInteger(raw) && raw === expectedUserId
+  if (typeof raw === 'bigint') return raw >= 1n && raw <= BigInt(Number.MAX_SAFE_INTEGER) && Number(raw) === expectedUserId
+  if (typeof raw === 'string' && /^[1-9]\d{0,15}$/.test(raw)) {
+    const parsed = Number(raw)
+    return Number.isSafeInteger(parsed) && parsed === expectedUserId
+  }
+  return false
+}
+
 export function tagVerifiedCreatePrincipal(principal: { userId: number }): void {
   verifiedCreateAccess.set(principal, principal.userId)
 }
@@ -78,19 +90,19 @@ export async function publicSafetyIncidentGate(user: unknown, key: string, abili
   if (preVerified && typeof preVerified === 'object') {
     const tagged = verifiedIncidentAccess.get(preVerified)
     if (tagged && tagged.key === key && tagged.ability === ability) {
-      return !!user && typeof user === 'object' && 'id' in user && user.id === tagged.userId
+      return matchesGateUserId(user, tagged.userId)
     }
   }
   const access = await requireIncidentAccess(key, ability)
-  return !!user && typeof user === 'object' && 'id' in user && user.id === access.principal.userId
+  return matchesGateUserId(user, access.principal.userId)
 }
 export async function publicSafetyCreateGate(user: unknown, preVerified?: object): Promise<boolean> {
   if (preVerified && typeof preVerified === 'object') {
     const taggedUserId = verifiedCreateAccess.get(preVerified)
     if (taggedUserId !== undefined) {
-      return !!user && typeof user === 'object' && 'id' in user && user.id === taggedUserId
+      return matchesGateUserId(user, taggedUserId)
     }
   }
   const principal = await requirePublicSafetyPrincipal('coordinate', true)
-  return !!user && typeof user === 'object' && 'id' in user && user.id === principal.userId
+  return matchesGateUserId(user, principal.userId)
 }

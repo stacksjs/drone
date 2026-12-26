@@ -96,6 +96,8 @@ async function inventory(tx: Reader, access: Access): Promise<Pick<RetentionPrev
     observations: ['id', 'source_id', 'capture_id', 'modality', 'pixel_x', 'pixel_y', 'actor_id', 'observed_at_iso', 'created_sequence'],
     reviews: ['id', 'observation_id', 'previous_review_id', 'disposition', 'actor_id', 'reviewed_at_iso', 'created_sequence'],
   }
+  const maxInventoryRows = 100_000
+  let totalRows = 0
   for (const table of ['sources', 'observations', 'reviews'] as const) {
     let after = 0
     for (;;) {
@@ -105,6 +107,8 @@ async function inventory(tx: Reader, access: Access): Promise<Pick<RetentionPrev
           ? tx.selectFrom('public_safety_observations').innerJoin('public_safety_sources', 'public_safety_sources.id', '=', 'public_safety_observations.source_id').where('public_safety_sources.incident_id', '=', access.incident.id)
           : tx.selectFrom('public_safety_reviews').innerJoin('public_safety_observations', 'public_safety_observations.id', '=', 'public_safety_reviews.observation_id').innerJoin('public_safety_sources', 'public_safety_sources.id', '=', 'public_safety_observations.source_id').where('public_safety_sources.incident_id', '=', access.incident.id)
       const rows = asRows<Record<string, string | number | null>>(await owned.select(fields[table].map(field => `public_safety_${table}.${field}`)).where(`public_safety_${table}.id`, '>', after).orderBy(`public_safety_${table}.id`, 'asc').limit(100).execute())
+      totalRows += rows.length
+      if (totalRows > maxInventoryRows) conflict()
       for (const row of rows) digest.update(`${JSON.stringify([table, ...fields[table].map(field => row[field])])}\n`)
       counts[table] += rows.length
       if (rows.length < 100) break
@@ -123,6 +127,8 @@ async function inventory(tx: Reader, access: Access): Promise<Pick<RetentionPrev
         ? tx.selectFrom(table).where('public_safety_managed_artifacts.incident_id', '=', access.incident.id)
         : tx.selectFrom(table).innerJoin('public_safety_managed_artifacts', 'public_safety_managed_artifacts.id', '=', 'public_safety_managed_artifact_files.artifact_id').where('public_safety_managed_artifacts.incident_id', '=', access.incident.id)
       const rows = asRows<Record<string, string | number | null>>(await owned.select(columns.map(field => `${table}.${field}`)).where(`${table}.id`, '>', after).orderBy(`${table}.id`, 'asc').limit(100).execute())
+      totalRows += rows.length
+      if (totalRows > maxInventoryRows) conflict()
       for (const row of rows) digest.update(`${JSON.stringify([kind, ...columns.map(field => row[field])])}\n`)
       if (kind === 'artifacts') managedArtifactCount += rows.length
       if (rows.length < 100) break

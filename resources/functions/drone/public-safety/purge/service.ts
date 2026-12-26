@@ -3,7 +3,7 @@ import type { IncidentRow } from '../access/policy'
 import type { PurgePreview, PurgeReceipt, PurgeStatus, PurgeEventPage, PurgeEventOptions } from './types'
 import type { PurgeRow, PurgeScopeRow, PurgeEventRow } from './internal'
 import { randomUUID } from 'node:crypto'
-import { asRow, asRows, lockRow, mutationCount, writeTransaction } from '@stacksjs/database/runtime'
+import { asRow, asRows, lockRow, mutationCount, resolvedDatabaseDriver, writeTransaction } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult } from '../access/deadline'
 import { PublicSafetyAccessError } from '../access/errors'
@@ -41,6 +41,7 @@ export async function acceptPublicSafetyPurge(key: string, input: unknown): Prom
   const exclusions = purgePlain(body.exclusions, Object.keys(purgeExclusions))
   if (body.policyVersion !== purgePolicy || body.coverage !== purgeCoverage || Object.values(exclusions).some(value => value !== true) || typeof body.inventoryDigest !== 'string' || body.inventoryDigest.length !== 64 || !/^[a-f0-9]{64}$/.test(body.inventoryDigest) || typeof receiptRetentionDays !== 'number' || !Number.isSafeInteger(receiptRetentionDays) || receiptRetentionDays < 1 || receiptRetentionDays > 365) throw new PublicSafetyAccessError(422, 'Invalid purge acceptance')
   await authorizePublicSafetyPurge(key, 'accept')
+  if (resolvedDatabaseDriver() !== 'sqlite') throw new PublicSafetyAccessError(503, 'Local purge continuity requires the SQLite database driver')
   return checkedIncidentResult(writeTransaction(async tx => {
     const access = await locked(tx, key, 'accept'), fingerprint = sha256(JSON.stringify(['accept', key, access.principal.userId, expected, expectedRetention, purgePolicy, purgeCoverage, body.inventoryDigest, Object.keys(purgeExclusions).map(name => exclusions[name]), receiptRetentionDays, requestId]))
     const existing = asRow<PurgeRow>(await tx.selectFrom(purgeTables.purge).selectAll().where('incident_id', '=', access.incident.id).executeTakeFirst())

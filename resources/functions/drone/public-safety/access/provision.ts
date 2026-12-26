@@ -29,22 +29,23 @@ export async function provisionIncidentAccess(input: IncidentAccessProvision) {
     const file = await open(tokenPath, 'wx', 0o600)
     try {
       fileIdentity = await file.stat()
-      const minted = await writeTransaction(async tx => {
+      const { minted, added } = await writeTransaction(async tx => {
         const user = await tx.selectFrom('users').select('id').where('id', '=', userId).executeTakeFirst()
         if (!user) throw new TypeError('Native user does not exist')
         const store = createBqbRbacStore()
         const existingDirect = new Set((await store.getUserDirectPermissions(userId)).map(permission => permission.id))
-        const added: number[] = []
+        const newlyAdded: number[] = []
         for (const name of permissions) {
           const permission = await store.findPermissionByName(name, 'web') ?? await store.createPermission(name, 'web')
           if (!existingDirect.has(permission.id)) {
             await store.assignPermissionToUser(userId, permission.id)
-            added.push(permission.id)
+            newlyAdded.push(permission.id)
           }
         }
-        newlyGrantedPermissionIds = added
-        return createToken(userId, 'public-safety-operator', scopes, { expiresInMinutes: minutes, withRefreshToken: false })
+        const created = await createToken(userId, 'public-safety-operator', scopes, { expiresInMinutes: minutes, withRefreshToken: false })
+        return { minted: created, added: newlyAdded }
       }, { retries: 0 })
+      newlyGrantedPermissionIds = added
       mintedTokenId = minted.accessToken.id
       // Write and sync token.json only after DB COMMIT so retries or rollbacks never duplicate or orphan credentials.
       await file.writeFile(`${JSON.stringify({ userId, tokenType: 'Bearer', token: minted.plainTextToken, scopes, expiresInSeconds: minted.expiresIn })}\n`)
