@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createArduPilotDriver, downloadVehicleFile } from '../resources/functions/drone/drivers'
@@ -42,7 +42,10 @@ function stage(name: string, digest: string) {
 }
 function stageFirmware() {
   const bytes = readFileSync('arducopter'), digest = createHash('sha256').update(bytes).digest('hex')
-  assert(digest === published || bytes.includes(Buffer.from(revision.slice(0, 8))), 'Expected the pinned ArduPilot release')
+  const receiptDigest = existsSync('arducopter.sha256') ? readFileSync('arducopter.sha256', 'utf8').trim() : null
+  const matchesReceipt = receiptDigest !== null && /^[a-f0-9]{64}$/.test(receiptDigest) && digest === receiptDigest && bytes.includes(Buffer.from(revision.slice(0, 8)))
+  const matchesFullRevision = bytes.includes(Buffer.from(revision))
+  assert(digest === published || matchesReceipt || matchesFullRevision, 'Expected the pinned ArduPilot release digest or verified build receipt')
   writeFileSync(join(root, 'arducopter'), bytes, { flag: 'wx', mode: 0o700 })
   return digest
 }

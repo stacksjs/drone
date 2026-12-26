@@ -10,6 +10,7 @@ import { pestRoute } from '../resources/functions/drone/agriculture/pests'
 
 const digest = '0efd8a573b8b5800524a588cf6e44e9fa9d0bccad01f3d6188417ce65eddf801'
 const threshold = pestRoute(await Bun.file('examples/pests/route.json').text()).excessGreenDn
+assert(process.argv.length <= 3, 'Usage: bun scripts/benchmark-cofly.ts [directory]')
 const directory = resolve(process.argv[2] ?? '.')
 const hash = createHash('sha256')
 for await (const chunk of createReadStream(resolve(directory, 'cofly.parquet'))) hash.update(chunk)
@@ -88,7 +89,7 @@ finally {
   if (reader.exitCode === null && reader.signalCode === null) {
     reapProcessGroup(reader, 'SIGTERM')
     await Promise.race([reader.exited, Bun.sleep(1000)])
-    if (reader.exitCode === null && reader.signalCode === null) reapProcessGroup(reader, 'SIGKILL')
-    await reader.exited
   }
+  reapProcessGroup(reader, 'SIGKILL')
+  await reader.exited
 }

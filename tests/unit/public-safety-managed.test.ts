@@ -59,8 +59,8 @@ test('managed attempts survive process death without recreating a lost writer', 
       const running = spawn(process.execPath, [...args, 'create', stage], { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       child = running
       const output = collectStream(running.stdout), errors = collectStream(running.stderr), exited = waitForClose(running)
-      const deadline = Date.now() + 60000
-      while (!await Bun.file(join(root, 'managed-pause.json')).exists() && running.exitCode === null && running.signalCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+      const deadline = performance.now() + 60000
+      while (!await Bun.file(join(root, 'managed-pause.json')).exists() && running.exitCode === null && running.signalCode === null && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
       if (!await Bun.file(join(root, 'managed-pause.json')).exists()) {
         reapPidGroup(running.pid, 'SIGKILL'); await exited
         throw new Error(`${stage} did not reach the actual barrier\n${await output}\n${await errors}`)
@@ -103,8 +103,8 @@ test('managed recovery classifies registered partial and manifest alias states w
       const running = spawn(process.execPath, [...args, 'create', stage], { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       child = running
       const output = collectStream(running.stdout), errors = collectStream(running.stderr), exited = waitForClose(running)
-      const deadline = Date.now() + 60000
-      while (!await Bun.file(join(root, 'managed-pause.json')).exists() && running.exitCode === null && running.signalCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+      const deadline = performance.now() + 60000
+      while (!await Bun.file(join(root, 'managed-pause.json')).exists() && running.exitCode === null && running.signalCode === null && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
       if (!await Bun.file(join(root, 'managed-pause.json')).exists()) { reapPidGroup(running.pid, 'SIGKILL'); await exited; throw new Error(`${stage}\n${await output}\n${await errors}`) }
       reapPidGroup(running.pid, 'SIGKILL'); await exited; await Promise.all([output, errors])
       const { code, stdout, stderr, timedOut } = await runBoundedProcess(process.execPath, [...args, 'recover', stage], { cwd: root, env, timeoutMs: 75_000 })
@@ -131,12 +131,11 @@ test('managed real writer authority fences competing reconciliation in both file
       const running = spawn(process.execPath, [...args, 'create', stage], { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       child = running
       const output = collectStream(running.stdout), errors = collectStream(running.stderr), exited = waitForClose(running)
-      const deadline = Date.now() + 60000
-      while (!await Bun.file(join(root, 'managed-process.json')).exists() && running.exitCode === null && running.signalCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+      const deadline = performance.now() + 60000
+      while (!await Bun.file(join(root, 'managed-process.json')).exists() && running.exitCode === null && running.signalCode === null && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
       if (!await Bun.file(join(root, 'managed-process.json')).exists()) { reapPidGroup(running.pid, 'SIGKILL'); await exited; throw new Error(`${stage}\n${await output}\n${await errors}`) }
-      const contenderPromise = runBoundedProcess(process.execPath, [...args, 'contend', stage], { cwd: root, env: { ...env, MANAGED_REUSE_DATABASE: '1' }, timeoutMs: 75_000 })
       let stopped = false
-      while (running.exitCode === null && running.signalCode === null && Date.now() < deadline) {
+      while (running.exitCode === null && running.signalCode === null && performance.now() < deadline) {
         const state = runTestSpawnSync('ps', ['-o', 'state=', '-p', String(running.pid)], { encoding: 'utf8', timeout: 5000 })
         if (state.status === 0 && state.stdout.trim().startsWith('T')) { stopped = true; break }
         await new Promise(resolve => setTimeout(resolve, 10))
@@ -144,7 +143,7 @@ test('managed real writer authority fences competing reconciliation in both file
       expect(stopped, `${stage} must hold actual OS stopped state before the competing command`).toBe(true)
       // The child's marker precedes self-SIGSTOP. This acknowledgment prevents a lost early SIGCONT.
       await writeFile(join(root, 'writer-stopped-confirmed'), 'stopped')
-      const { code: contenderCode, stdout: contenderOut, stderr: contenderError, timedOut: contenderTimedOut } = await contenderPromise
+      const { code: contenderCode, stdout: contenderOut, stderr: contenderError, timedOut: contenderTimedOut } = await runBoundedProcess(process.execPath, [...args, 'contend', stage], { cwd: root, env: { ...env, MANAGED_REUSE_DATABASE: '1' }, timeoutMs: 75_000 })
       expect(contenderTimedOut).toBe(false)
       expect(contenderCode, `${stage}\n${contenderOut}\n${contenderError}`).toBe(0)
       expect(contenderOut).toContain(stage === 'generation-claim' ? 'PASS real public reconciliation commits new generation' : `PASS real public reconciler cannot write during ${stage}`)

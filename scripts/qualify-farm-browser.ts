@@ -112,7 +112,7 @@ try {
     observerUrl = process.env.DRONE_TEST_OBSERVER_URL ?? ''
     assert.match(observerUrl, /^http:\/\/127\.0\.0\.1:\d+\/trial$/)
     assert.notEqual(new URL(observerUrl).origin, base.origin)
-    assert.equal((await fetch(new URL('/trial', base))).status, 404)
+    assert.equal((await fetch(new URL('/trial', base), { signal: AbortSignal.timeout(10_000) })).status, 404)
   }
 
   if (portable || process.env.DRONE_TEST_PACKAGED_UI === '1') {

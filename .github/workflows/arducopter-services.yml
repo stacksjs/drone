@@ -83,6 +83,7 @@ jobs:
           ./waf copter
           mkdir ../simulator
           cp build/sitl/bin/arducopter Tools/autotest/default_params/copter.parm ../simulator/
+          sha256sum ../simulator/arducopter | awk '{print $1}' > ../simulator/arducopter.sha256
       # Saved before the check, so a failed check does not cost another build.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: steps.simulator.outputs.cache-hit != 'true'
@@ -95,7 +96,7 @@ jobs:
           docker pull -q "$BUN_IMAGE"
           bun build scripts/qualify-arducopter.ts --target bun --outfile simulator/qualify.js
           campaign() {
-            tar -cf - -C simulator arducopter copter.parm qualify.js |
+            tar -cf - -C simulator arducopter copter.parm arducopter.sha256 qualify.js |
               docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp -i "$BUN_IMAGE" \
                 sh -ec 'tar xf -; timeout 420 bun qualify.js "$@"' sh "$@"
           }

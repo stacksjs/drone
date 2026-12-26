@@ -34,7 +34,6 @@ export async function readBrowserFiles(executable: string) {
 }
 
 if (import.meta.main) {
-  const executable = process.argv[2]
-  if (!executable) throw new Error('Usage: bun scripts/read-browser-files.ts <browser>')
-  console.log(JSON.stringify(await readBrowserFiles(executable)))
+  if (process.argv.length !== 3 || !process.argv[2]) throw new Error('Usage: bun scripts/read-browser-files.ts <browser>')
+  console.log(JSON.stringify(await readBrowserFiles(process.argv[2])))
 }

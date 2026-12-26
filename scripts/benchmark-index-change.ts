@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { runSpawnSync } from './lib/bounded-spawn'
 
 // Exact eo-learn TestEOPatch release only. No generic NPY decoder or pickle support.
+assert(process.argv.length >= 4 && process.argv.length <= 5, 'Usage: bun scripts/benchmark-index-change.ts <input-dir> <output-dir> [cli-path]')
 const directory = resolve(process.argv[2]!)
 const output = resolve(process.argv[3]!)
 const command = process.argv[4] ? resolve(process.argv[4]) : './buddy'

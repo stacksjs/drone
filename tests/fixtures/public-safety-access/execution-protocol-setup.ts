@@ -30,8 +30,8 @@ export async function setupProtocolExecution(mode: string) {
     if (value.latestEvent) eventViews++
   }
   const wait = async (predicate: () => boolean, description: string, timeoutMs = 8000) => {
-    const until = Date.now() + timeoutMs
-    while (!predicate() && Date.now() < until) await Bun.sleep(10)
+    const until = performance.now() + timeoutMs
+    while (!predicate() && performance.now() < until) await Bun.sleep(10)
     assert(predicate(), description)
   }
   const settle = async () => {

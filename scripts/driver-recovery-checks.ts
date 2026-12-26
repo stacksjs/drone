@@ -57,6 +57,7 @@ async function openRaw(options: RecoveryReference['options'], link: Link) {
       catch { /* already closed */ }
       throw error
     }
+    socket.on('error', () => { /* expected transient socket errors when peer is SIGKILLed */ })
     let closing: Promise<void> | undefined
     return {
       signing,
@@ -72,7 +73,19 @@ async function openRaw(options: RecoveryReference['options'], link: Link) {
   // Closing happens once, so a second call has to find the first one's result.
   const closed = new Promise<void>(resolve => { socket.once('close', () => resolve()) })
   socket.on('data', data => receive(typeof data === 'string' ? Buffer.from(data) : data))
-  await new Promise<void>((resolve, reject) => { socket.once('error', reject); socket.once('connect', resolve) })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const onError = (error: Error) => { socket.off('connect', onConnect); reject(error) }
+      const onConnect = () => { socket.off('error', onError); resolve() }
+      socket.once('error', onError)
+      socket.once('connect', onConnect)
+    })
+  }
+  catch (error) {
+    socket.destroy()
+    throw error
+  }
+  socket.on('error', () => { /* expected ECONNRESET/EPIPE when peer is SIGKILLed */ })
   return { signing, frames, send: (bytes: Uint8Array) => { socket.write(bytes) }, close: () => { socket.destroy(); return closed } }
 }
 

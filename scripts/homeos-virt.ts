@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const compiler = process.env.HOME_COMPILER, zig = process.env.ZIG ?? 'zig'
-assert(compiler && process.argv[2], 'Set HOME_COMPILER and supply the HomeOS checkout')
+assert(compiler && process.argv[2] && process.argv.length >= 3 && process.argv.length <= 4, 'Set HOME_COMPILER and supply the HomeOS checkout')
 const os = resolve(process.argv[2])
 
 export function run(tool: string, ...args: string[]) {

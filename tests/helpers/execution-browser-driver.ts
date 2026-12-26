@@ -14,9 +14,9 @@ const control = async (action: string): Promise<any> => {
   assert(response.ok, `Private execution fixture control must succeed: ${action}, ${response.status}`)
   return response.json()
 }
-const browser = await startWorkspaceBrowser(root)
 const evidence = process.env.EXECUTION_BROWSER_EVIDENCE ?? join(root, 'execution-evidence')
 await mkdir(evidence, { recursive: true })
+const browser = await startWorkspaceBrowser(root)
 let phase = 'initialization'
 const mark = (next: string) => { phase = next; console.log(`Execution browser phase: ${next}`) }
 const watchdog = setTimeout(() => { console.error('Execution browser watchdog expired'); void browser.close().finally(() => process.exit(1)) }, 85000)

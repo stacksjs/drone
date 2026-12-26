@@ -82,6 +82,7 @@ async function review() {
         await waitFor(async () => await cdp.evaluate('location.href') === expected && await cdp.evaluate('document.images[0]?.naturalWidth > 0'), 5000)
       }
     }
+    assert.deepEqual(cdp.errors, [])
   }
   finally { await close() }
 }

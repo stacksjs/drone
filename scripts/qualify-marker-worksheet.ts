@@ -131,6 +131,7 @@ try {
   await press('#unknown')
   await wait('document.querySelector("#count")?.textContent.includes("1 unsure")')
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  assert.deepEqual(cdp.errors, [])
   console.log(run.stdout)
 }
 catch (error) {
@@ -138,4 +139,8 @@ catch (error) {
   catch {}
   throw error
 }
-finally { await close() }
+finally {
+  try { await setDownloadDirectory(cdp, null) }
+  catch { /* browser may already be closed */ }
+  await close()
+}

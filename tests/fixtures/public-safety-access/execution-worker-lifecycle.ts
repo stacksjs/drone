@@ -58,8 +58,9 @@ try {
     assert.equal(Atomics.load(started.slot.control, h.executionWords.returned), 0)
     assert.equal((await h.core.closeIncidentExecution(h.context, started.locator)).phase, 'stopping')
   }
-  const until = Date.parse(started.view.availableUntil) + 5000
-  while ((!closes.length || started.slot.producer === 'pending') && Date.now() < until) await Bun.sleep(20)
+  const waitBudgetMs = Math.max(5000, Date.parse(started.view.availableUntil) - Date.now() + 5000)
+  const until = performance.now() + waitBudgetMs
+  while ((!closes.length || started.slot.producer === 'pending') && performance.now() < until) await Bun.sleep(20)
   releaseCallback()
   await h.wait(() => h.executionOwner().pendingChecks === 0, 'Actual native work settled before oracle reads')
   await h.sourceZero()

@@ -38,7 +38,7 @@ cleanup_out_dir() {
 }
 trap cleanup_out_dir EXIT
 
-mkdir -m 700 -p -- "$OUT_DIR"
+mkdir -m 700 -- "$OUT_DIR"
 OUT_DIR="$(cd -- "$OUT_DIR" && pwd)"
 OUT_DIR_CREATED="$OUT_DIR"
 printf 'Extracting X500 bench topics from %s into %s...\n' "$ULOG_ABS" "$OUT_DIR"

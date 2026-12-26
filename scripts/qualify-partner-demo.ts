@@ -22,6 +22,7 @@ function stage(name: string) {
   clickMs = 0
 }
 
+assert.equal(process.argv.length, 3, 'Usage: bun scripts/qualify-partner-demo.ts <url-or-file-url>')
 const site = new URL(process.argv[2]!)
 assert((site.protocol === 'file:' && site.pathname.endsWith('.html')) || (['localhost', '127.0.0.1'].includes(site.hostname) && site.pathname === '/demo'))
 const { cdp, close } = await launch({ shared: false, viewport: { width: 1280, height: 800 } })
@@ -266,7 +267,8 @@ async function checkSharing() {
     await see('#trip-service', 'Service costs $1459.10 less per season than the cheapest included layout.')
   }
   finally {
-    await setDownloadDirectory(cdp, null)
+    try { await setDownloadDirectory(cdp, null) }
+    catch { /* browser may already be closed */ }
     rmSync(sites, { recursive: true, force: true })
   }
   await enterPrice('drive-time', '1441')
@@ -355,7 +357,8 @@ async function checkSharing() {
     }
   }
   finally {
-    await setDownloadDirectory(cdp, null)
+    try { await setDownloadDirectory(cdp, null) }
+    catch { /* browser may already be closed */ }
     rmSync(scratch, { recursive: true, force: true })
   }
   await press('#planned-costs')
@@ -440,7 +443,8 @@ async function checkDiscussion() {
     assert.equal(summary.topics[6]!.unsure, 1)
   }
   finally {
-    await setDownloadDirectory(cdp, null)
+    try { await setDownloadDirectory(cdp, null) }
+    catch { /* browser may already be closed */ }
     rmSync(scratch, { recursive: true, force: true })
   }
   await press('#reset-discussion')

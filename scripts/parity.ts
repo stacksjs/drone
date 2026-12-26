@@ -61,6 +61,11 @@ export function localParityPath(root: string, path: string) {
   if (!path || isAbsolute(path) || rel.startsWith('..') || isAbsolute(rel)) throw new Error(`Unsafe parity path: ${path}`)
   return absolute
 }
+export function hasExecutableTestDeclaration(source: string, testName: string): boolean {
+  if (!testName.trim()) return false
+  const escapedName = testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(^|\\n)[ \\t]*test(?:\\.(?:concurrent|serial))?\\((['"])${escapedName}\\2`).test(source)
+}
 export function checkParityAudit(inventory: Inventory, issues: WorkItem[], audit: ParityAudit, root = process.cwd()) {
   const errors: string[] = []
   const entries = new Map<string, UpstreamEntry>()
@@ -134,10 +139,8 @@ export function checkParityAudit(inventory: Inventory, issues: WorkItem[], audit
     for (const e of c.evidence) {
       try {
         const file = localParityPath(root, e.testFile)
-        const escapedName = e.testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        const declarationPattern = new RegExp(`(^|\\n)[ \\t]*test(?:\\.[a-zA-Z]+)?\\('${escapedName}'`)
         if (!/^tests\/.*\.test\.ts$/.test(e.testFile) || !existsSync(file) || !e.testName.trim()
-          || !declarationPattern.test(readFileSync(file, 'utf8'))) errors.push(`Dangling executable evidence: ${c.id}`)
+          || !hasExecutableTestDeclaration(readFileSync(file, 'utf8'), e.testName)) errors.push(`Dangling executable evidence: ${c.id}`)
         if (!['unit', 'simulation', 'scripted-protocol', 'host-bench', 'sitl', 'hil', 'vehicle'].includes(e.kind)) errors.push(`Invalid evidence kind: ${c.id}`)
         const physical = ['sitl', 'hil', 'vehicle'].includes(e.kind)
         if (physical && (e.firmware.status !== 'tested' || !e.firmware.version || !sha.test(e.firmware.revision ?? '') || !e.artifact)) errors.push(`Missing firmware/environment evidence: ${c.id}`)

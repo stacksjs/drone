@@ -16,12 +16,12 @@ export function spawnWorkspaceFixture(command: string[], directory: string, env:
     stop() {
       return stopping ??= (async () => {
         if (signal(0)) signal('SIGTERM')
-        let end = Date.now() + 3000
-        while (signal(0) && Date.now() < end) await Bun.sleep(25)
+        let end = performance.now() + 3000
+        while (signal(0) && performance.now() < end) await Bun.sleep(25)
         if (signal(0)) signal('SIGKILL')
         await Promise.race([child.exited, Bun.sleep(1000)])
-        end = Date.now() + 2000
-        while (signal(0) && Date.now() < end) await Bun.sleep(25)
+        end = performance.now() + 2000
+        while (signal(0) && performance.now() < end) await Bun.sleep(25)
         assert(!signal(0), 'Owned fixture processes must exit before disposable files are removed')
       })()
     },

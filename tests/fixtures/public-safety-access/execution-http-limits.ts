@@ -79,13 +79,13 @@ try {
   cleanup = async () => {
     if (!started || !executionOwner().slot) return
     await send('/close', { execution: started.execution, scope })
-    const until = Date.now() + 4000
-    while (slot?.producer === 'pending' && Date.now() < until) await Bun.sleep(20)
+    const until = performance.now() + 4000
+    while (slot?.producer === 'pending' && performance.now() < until) await Bun.sleep(20)
     if (slot?.producer === 'finished') await send('/close', { execution: started.execution, scope })
   }
   const wait = async (predicate: () => boolean, message: string, duration = 5000) => {
-    const until = Date.now() + duration
-    while (!predicate() && Date.now() < until) await Bun.sleep(10)
+    const until = performance.now() + duration
+    while (!predicate() && performance.now() < until) await Bun.sleep(10)
     assert(predicate(), message)
   }
   if (scenario === 'preflight') {
@@ -240,14 +240,14 @@ finally {
   await observe('cleanup-execution', async () => { await cleanup?.() })
   await observe('cleanup-producer', async () => {
     if (slot?.producer === 'pending') {
-      const until = Date.now() + 4000
-      while (slot.producer === 'pending' && Date.now() < until) await Bun.sleep(20)
+      const until = performance.now() + 4000
+      while (slot.producer === 'pending' && performance.now() < until) await Bun.sleep(20)
       if (slot.producer === 'pending') slot.worker?.terminate()
     }
   })
   await observe('cleanup-pending-checks', async () => {
-    const until = Date.now() + 5000
-    while (executionOwner().pendingChecks && Date.now() < until) await Bun.sleep(10)
+    const until = performance.now() + 5000
+    while (executionOwner().pendingChecks && performance.now() < until) await Bun.sleep(10)
   })
   assert.equal(executionOwner().pendingChecks, 0)
   await observe('cleanup-server', async () => { await server.stop(true) })

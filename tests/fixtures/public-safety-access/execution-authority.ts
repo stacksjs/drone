@@ -42,8 +42,8 @@ try {
       await f.tokens.revokeToken(ownerToken)
     })
     await attachment.activate()
-    const until = Date.now() + 8000
-    while (slot.producer === 'pending' && Date.now() < until) await Bun.sleep(20)
+    const until = performance.now() + 8000
+    while (slot.producer === 'pending' && performance.now() < until) await Bun.sleep(20)
     assert.equal(slot.producer, 'finished', 'The canceled owned producer acknowledged the end of its work')
     assert.equal(callbacks, 1)
     assert.equal(Atomics.load(slot.control, executionWords.credit), 0, 'Revocation during the observer cannot release a stale credit')

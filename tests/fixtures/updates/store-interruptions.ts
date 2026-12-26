@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { collectStream, reapPidGroup, runTestSpawnSync, waitForExit } from '../../helpers/spawn-isolated'
+import { collectStream, reapPidGroup, runBoundedProcess, waitForExit } from '../../helpers/spawn-isolated'
 import { enrollRuntimeTrust } from '../../../resources/functions/drone/updates/enrollment'
 import { createRuntimeTrustStore, inspectRuntimeFirmwareCandidates, inspectRuntimeTrustStore, prepareRuntimeFirmwareUpdate, recoverRuntimeTrustStore, refreshRuntimeTrustStore, reserveRuntimeFirmwareCandidate, retireRuntimeFirmwareCandidate } from '../../../resources/functions/drone/updates/store'
 import type { RuntimeUpdateProgress } from '../../../resources/functions/drone/updates/store'
@@ -86,8 +86,9 @@ async function qualifyInterruptions(directory: string, operation: 'refresh' | 'p
       })
       const ready = JSON.parse(stdout.trim())
       assert.equal(ready.ready, true); assert.equal(ready.phase, cut)
-      const contender = runTestSpawnSync(process.execPath, [import.meta.path, 'contend', file], { encoding: 'utf8', timeout: 10000 })
-      assert.equal(contender.status, 17)
+      const contender = await runBoundedProcess(process.execPath, [import.meta.path, 'contend', file], { timeoutMs: 10000 })
+      assert.equal(contender.timedOut, false)
+      assert.equal(contender.code, 17)
       assert.equal(JSON.parse(contender.stdout).blocked, true)
       reapPidGroup(child.pid, 'SIGKILL')
       const [exit, signal] = await exited
@@ -128,7 +129,7 @@ async function qualifyInterruptions(directory: string, operation: 'refresh' | 'p
       if (!preparation) assert.equal(fresh.generation, 3)
       assert.equal(fresh.releaseFloor, 9)
       assert.equal(fresh.attempt?.phase, 'verified'); assert.equal(fresh.physicalDeploymentAllowed, false)
-      results.push({ cut, ready, killedExit: exit, killedSignal: signal, contenderExit: contender.status, contender: contender.stdout, candidateStagePresent, candidateBefore, interrupted, recovered, fresh })
+      results.push({ cut, ready, killedExit: exit, killedSignal: signal, contenderExit: contender.code, contender: contender.stdout, candidateStagePresent, candidateBefore, interrupted, recovered, fresh })
     }
     finally {
       clearTimeout(timer)
