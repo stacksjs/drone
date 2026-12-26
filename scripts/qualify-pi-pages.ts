@@ -1,7 +1,7 @@
 import { checkSurvey, generateSurvey, height, surveyFiles, width } from './farm-memory-survey'
 import { replayFiles } from './check-index-replay'
 import assert from 'node:assert/strict'
-import { runSpawnSync as spawnSync } from './lib/bounded-spawn'
+import { runDetachedCommand } from './lib/bounded-spawn'
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -20,10 +20,10 @@ const label = 'drone-farm-linux-arm64-' + revision.slice(0, 12)
 const scratch = mkdtempSync(join(tmpdir(), 'pi-pages-'))
 const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 
-function run(tool: string, ...args: string[]) {
-  const child = spawnSync(tool, args, { cwd: scratch, encoding: 'utf8', timeout: 240000, maxBuffer: 1024 * 1024 })
-  if (child.error) throw child.error
-  assert.equal(child.status, 0, tool + ' failed ' + child.stderr)
+async function run(tool: string, ...args: string[]) {
+  const child = await runDetachedCommand(tool, args, { cwd: scratch, captureStdout: true, captureStderr: true, timeoutMs: 240000 })
+  assert.equal(child.timedOut, false, tool + ' timed out')
+  assert.equal(child.exitCode, 0, tool + ' failed ' + child.stderr)
   return child.stdout.trim()
 }
 
@@ -156,21 +156,21 @@ try {
   assert.equal(original.archiveSha256, archiveSha256)
   assert.equal(original.installerSha256, installerSha256)
   writeFileSync(join(scratch, 'init'), init, { mode: 0o755 })
-  const container = run('docker', 'create', '--pull=never', '--network=none', '--platform=linux/arm64', image)
+  const container = await run('docker', 'create', '--pull=never', '--network=none', '--platform=linux/arm64', image)
   assert.match(container, /^[a-f0-9]{64}$/)
-  try { run('docker', 'export', '-o', 'root.tar', container) }
-  finally { run('docker', 'rm', container) }
+  try { await run('docker', 'export', '-o', 'root.tar', container) }
+  finally { await run('docker', 'rm', container) }
   // No Docker calls remain. The builder VM can release its memory before QEMU starts.
   console.error('Debian filesystem exported. Docker is no longer needed.')
   Bun.gc(true)
   const pngBytes = generateSurvey(transfer, resolve('examples'))
   for (const file of ['route.json', 'campaign.json', 'frame-0.png', 'frame-1.png', 'frame-2.png'])
     chmodSync(join(transfer, file), 0o644)
-  run('bsdtar', '--format=newc', '--uid', '0', '--gid', '0', '-cf', 'root.cpio', '@root.tar', 'init', 'transfer')
+  await run('bsdtar', '--format=newc', '--uid', '0', '--gid', '0', '-cf', 'root.cpio', '@root.tar', 'init', 'transfer')
   // Release the builder’s image and archive buffers before allocating guest RAM.
   Bun.gc(true)
   const native = process.arch === 'arm64' && process.platform === 'darwin'
-  const log = run('qemu-system-aarch64', '-machine', native ? 'virt,accel=hvf' : 'virt,accel=tcg',
+  const log = await run('qemu-system-aarch64', '-machine', native ? 'virt,accel=hvf' : 'virt,accel=tcg',
     '-cpu', native ? 'host' : 'max', '-m', String(memoryMiB), '-smp', '2', '-display', 'none', '-monitor', 'none',
     '-serial', 'stdio', '-nic', 'none', '-no-reboot', '-kernel', 'Image', '-initrd', 'root.cpio',
     '-append', 'console=ttyAMA0 quiet panic=1')

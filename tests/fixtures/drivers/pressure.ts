@@ -1,7 +1,10 @@
+import { fileURLToPath } from 'node:url'
+import { reapPidGroup } from '../../helpers/spawn-isolated'
+
 /** An independently owned OS peer, so runtime pause/buffering behavior cannot consume test traffic. */
 export async function createPressurePeer(telemetry: Uint8Array) {
-  const fixture = new URL('./tcp-pressure-peer.py', import.meta.url).pathname
-  const child = Bun.spawn(['python3', fixture, Buffer.from(telemetry).toString('hex')], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
+  const fixture = fileURLToPath(new URL('./tcp-pressure-peer.py', import.meta.url))
+  const child = Bun.spawn(['python3', fixture, Buffer.from(telemetry).toString('hex')], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', detached: true })
   let port: number | undefined, receiveBufferBytes = 0, receivedBytes = 0, failure: Error | undefined, stderr = ''
   async function consume(stream: ReadableStream<Uint8Array>, limit: number, receive: (text: string) => void) {
     const reader = stream.getReader(), decoder = new TextDecoder()
@@ -15,7 +18,7 @@ export async function createPressurePeer(telemetry: Uint8Array) {
         receive(decoder.decode(chunk.value, { stream: true }))
       }
     }
-    catch (error) { failure ??= error instanceof Error ? error : new Error(String(error)); child.kill('SIGKILL') }
+    catch (error) { failure ??= error instanceof Error ? error : new Error(String(error)); reapPidGroup(child.pid, 'SIGKILL') }
     finally { reader.releaseLock() }
   }
   let partial = ''
@@ -40,8 +43,8 @@ export async function createPressurePeer(telemetry: Uint8Array) {
   async function close() {
     let endError: unknown
     try { child.stdin.end() }
-    catch (error) { endError = error; child.kill('SIGTERM') }
-    const guard = setTimeout(() => child.kill('SIGKILL'), 1000)
+    catch (error) { endError = error; reapPidGroup(child.pid, 'SIGTERM') }
+    const guard = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 1000)
     try {
       const exit = await child.exited
       await Promise.all([stdout, errors])
@@ -49,7 +52,7 @@ export async function createPressurePeer(telemetry: Uint8Array) {
       if (failure) throw failure
       if (exit !== 0 || partial || stderr) throw new Error(`Native pressure peer failed: exit ${exit}, ${stderr}`)
     }
-    finally { clearTimeout(guard) }
+    finally { clearTimeout(guard); reapPidGroup(child.pid, 'SIGKILL') }
   }
   try {
     const deadline = performance.now() + 5000

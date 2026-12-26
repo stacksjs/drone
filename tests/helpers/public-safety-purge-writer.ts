@@ -13,7 +13,7 @@ export async function qualifyPurgeStoppedWriter(stage: 'between-stages' | 'held-
     function run(mode: string, reuse: boolean) {
       const child = spawn(process.execPath, ['--no-install', `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/public-safety-access/purge-writer.ts`, mode, stage], {
         cwd: root,
-        env: { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite'), MANAGED_REUSE_DATABASE: reuse ? '1' : '0' },
+        env: { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', APP_DEBUG: 'false', DEBUG: 'false', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite'), MANAGED_REUSE_DATABASE: reuse ? '1' : '0' },
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       })
@@ -22,17 +22,17 @@ export async function qualifyPurgeStoppedWriter(stage: 'between-stages' | 'held-
       const result = Promise.all([waitForClose(child), collectStream(child.stdout), collectStream(child.stderr)]).finally(() => clearTimeout(timer))
       return { child, result }
     }
-    const writer = run('writer', false), deadline = Date.now() + 45000
+    const writer = run('writer', false), deadline = performance.now() + 45000
     let accepter: ReturnType<typeof run> | undefined
     if (stage !== 'between-stages') {
-      while (!existsSync(join(root, 'purge-writer.json')) && writer.child.exitCode === null && writer.child.signalCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+      while (!existsSync(join(root, 'purge-writer.json')) && writer.child.exitCode === null && writer.child.signalCode === null && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
       expect(existsSync(join(root, 'purge-writer.json'))).toBe(true)
       accepter = run('accept', true)
     }
-    while (!existsSync(join(root, 'purge-writer-paused.json')) && writer.child.exitCode === null && writer.child.signalCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+    while (!existsSync(join(root, 'purge-writer-paused.json')) && writer.child.exitCode === null && writer.child.signalCode === null && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
     if (!existsSync(join(root, 'purge-writer-paused.json'))) { reapPidGroup(writer.child.pid, 'SIGKILL'); const [code, stdout, stderr] = await writer.result; throw new Error(`Actual B writer barrier missing (${code})\n${stdout}\n${stderr}`) }
     let stopped = false
-    while (writer.child.exitCode === null && writer.child.signalCode === null && Date.now() < deadline) {
+    while (writer.child.exitCode === null && writer.child.signalCode === null && performance.now() < deadline) {
       const state = runTestSpawnSync('ps', ['-o', 'state=', '-p', String(writer.child.pid)], { encoding: 'utf8', timeout: 5000 })
       if (state.status === 0 && state.stdout.trim().startsWith('T')) { stopped = true; break }
       await new Promise(resolve => setTimeout(resolve, 10))

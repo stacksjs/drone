@@ -16,7 +16,8 @@ export async function qualifySerialScout(installed: string, root: string) {
   assert.equal(build.status, 0, build.stderr)
   const peer = spawn(helper, { stdio: ['pipe', 'pipe', 'inherit'], detached: true })
   const finished = waitForClose(peer)
-  const lines = createInterface({ input: peer.stdout })[Symbol.asyncIterator]()
+  const peerRl = createInterface({ input: peer.stdout })
+  const lines = peerRl[Symbol.asyncIterator]()
   const timeout = setTimeout(() => reapProcessGroup(peer, 'SIGKILL'), 180000)
   async function command(input: string, expected: string) {
     peer.stdin.write(input + '\n')
@@ -30,7 +31,8 @@ export async function qualifySerialScout(installed: string, root: string) {
       { cwd: installed, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
     const ended = waitForClose(receiver)
     const receiverTimeout = setTimeout(() => reapProcessGroup(receiver, 'SIGKILL'), 180000)
-    const output = createInterface({ input: receiver.stdout })[Symbol.asyncIterator]()
+    const receiverRl = createInterface({ input: receiver.stdout })
+    const output = receiverRl[Symbol.asyncIterator]()
     let errors = ''
     receiver.stderr.on('data', data => { errors += data })
     async function marker() {
@@ -123,12 +125,14 @@ export async function qualifySerialScout(installed: string, root: string) {
       return { synthetic: true, positionBatchesDuringCapture: during, telemetry, bench }
     }
     finally {
+      receiverRl.close()
       clearTimeout(receiverTimeout)
       reapProcessGroup(receiver, 'SIGKILL')
       await ended
     }
   }
   finally {
+    peerRl.close()
     clearTimeout(timeout)
     if (peer.exitCode === null && peer.signalCode === null) reapProcessGroup(peer, 'SIGKILL')
     await finished
