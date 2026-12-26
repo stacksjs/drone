@@ -1,3 +1,4 @@
+import { parseJsonSafe } from '../shared/browser-files'
 import type { analyzeHerd } from './herd'
 import { herdByteLimit, herdDigest } from './herd'
 import { id, int, record } from './patrol-input'
@@ -8,7 +9,7 @@ function invalid(): never { throw new TypeError('Invalid independent herd compar
 /** Compare simultaneous locations, never animal identities. Only isolated, certain one-to-one edges count. */
 export function compareHerdReference(report: Report, text: string) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > herdByteLimit) invalid()
-  const ref = record(JSON.parse(text), 'profile blockSha256 visitSha256 observerId independent fullBlock observedAtMs clockBoundMs positionBoundMm toleranceMm followUpSeconds headCount points')
+  const ref = record(parseJsonSafe(text, invalid), 'profile blockSha256 visitSha256 observerId independent fullBlock observedAtMs clockBoundMs positionBoundMm toleranceMm followUpSeconds headCount points')
   if (ref.profile !== 'herd-reference-v1' || ref.blockSha256 !== report.blockSha256 || ref.visitSha256 !== report.visitSha256
     || ref.independent !== true || typeof ref.fullBlock !== 'boolean' || !Array.isArray(ref.points)) invalid()
   const headCount = int(ref.headCount, 0, 100000)

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
 import { lstat, open } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
@@ -72,9 +73,10 @@ export async function captureSlot(path: string, digest: string, flight: string, 
   if (existing) throw new Error('Capture directory exists')
   // Reserve before starting the camera. Retain an empty or interrupted
   // receipt on failure. No automatic retry after an uncertain trigger.
+  if (!(await lstat(root)).isDirectory()) throw new Error('Capture root must be a directory')
   const receipt = await open(target + '.receipt.json', 'wx', 0o600)
   try {
-    const parent = await open(root, 'r')
+    const parent = await open(root, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0))
     try { await parent.sync() }
     finally { await parent.close() }
     const sessionId = slotPrefix(digest, entry.directory) + randomUUID()

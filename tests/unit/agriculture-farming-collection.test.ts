@@ -3,8 +3,9 @@ import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { collectFarmingObservation } from '../../resources/functions/drone/agriculture/farming-collection'
+import { farmingProducerSourcePaths } from '../../resources/functions/drone/agriculture/farming-producer'
 
 function declaration() {
   const plan = JSON.parse(readFileSync('examples/farming-plan.json', 'utf8'))
@@ -185,4 +186,24 @@ test('collection rejects unexecutable config and encoding limits without reservi
     expect(existsSync(join(parent, 'attempt'))).toBe(false)
   }
   finally { rmSync(parent, { recursive: true, force: true }) }
+})
+
+test('farmingProducerSourcePaths covers the full transitive local import closure of FarmingCollect', () => {
+  const root = process.cwd()
+  const declared = new Set<string>(farmingProducerSourcePaths)
+  const visited = new Set<string>()
+  const queue = ['app/Commands/FarmingCollect.ts', 'resources/functions/drone/agriculture/farming-collection.ts']
+  while (queue.length) {
+    const rel = queue.shift()!
+    if (visited.has(rel)) continue
+    visited.add(rel)
+    const text = readFileSync(resolve(root, rel), 'utf8')
+    for (const match of text.matchAll(/(?:from|import)\s+['"](\.[^'"]+)['"]/g)) {
+      const spec = match[1]!
+      const target = resolve(dirname(resolve(root, rel)), spec.endsWith('.ts') ? spec : `${spec}.ts`)
+      queue.push(relative(root, target))
+    }
+  }
+  const missing = [...visited].filter(path => !declared.has(path)).sort()
+  expect(missing).toEqual([])
 })

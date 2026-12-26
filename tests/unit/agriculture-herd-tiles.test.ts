@@ -75,8 +75,10 @@ test('zero suggestions cannot clear a field, and corrupt results cannot pass as 
   }
   const nan = empty()
   nan[nan.length - 1] = NaN
-  for (const bad of [nan, empty().slice(1), cow(2, 2), cow(300, 300, 1.1)])
+  for (const bad of [nan, empty().slice(1), cow(-20, -20), cow(300, 300, 1.1)])
     await expect(run(bad)).rejects.toThrow()
+  // Border-touching animals clamp cleanly to the photo bounds rather than aborting the scan.
+  expect((await run(cow(2, 2))).proposals).toEqual([{ tile: 0, score: .75, box: [0, 0, 6000, 6000] }])
   await expect(scanHerdPixels(640, 640, image.slice(1), async () => empty())).rejects.toThrow()
 })
 

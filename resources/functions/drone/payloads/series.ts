@@ -13,7 +13,7 @@ type Correction = ReturnType<typeof prepareStillCorrection>
 
 async function space(path: string, required: number) {
   const fs = await statfs(path)
-  const available = fs.bavail * fs.bsize
+  const available = fs.bavail * (fs.frsize || fs.bsize)
   if (!Number.isFinite(available) || available < required) throw new RangeError('Insufficient space for series')
 }
 

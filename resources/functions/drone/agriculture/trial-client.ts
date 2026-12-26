@@ -1,4 +1,4 @@
-import { readBoundedUtf8File } from '../shared/browser-files'
+import { parseJsonSafe, readBoundedUtf8File } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
 import { groupLimit, reportBytes, summarizeTrials } from './trial-summary'
 import type { TrialHeader, TrialStep } from './grower-trial'
@@ -18,10 +18,10 @@ export async function checkpointText(header: TrialHeader, steps: TrialStep[]) {
 
 export async function restoreCheckpoint(header: TrialHeader, file: File): Promise<TrialStep[]> {
   const text = await readBoundedUtf8File(file, 16384, () => { throw new TypeError('Invalid checkpoint size') })
-  const saved = JSON.parse(text)
+  const saved = parseJsonSafe(text, () => { throw new TypeError('Mismatched checkpoint') }) as { kind?: unknown, steps?: TrialStep[] } | null
   // Rebuild from the newly confirmed header. Exact bytes also rule out
   // duplicate keys, extra metadata and final reports presented as drafts.
-  if (saved?.kind !== checkpointKind || text !== await checkpointText(header, saved.steps))
+  if (!saved || saved.kind !== checkpointKind || !Array.isArray(saved.steps) || text !== await checkpointText(header, saved.steps))
     throw new TypeError('Mismatched checkpoint')
   return saved.steps
 }

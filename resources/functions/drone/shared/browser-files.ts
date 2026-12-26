@@ -2,6 +2,22 @@
 
 const utcIsoPattern = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/
 const bearerTokenPattern = /^[!-~]{1,4096}$/
+export const maxSupportedUtcMs = 253402300799999 // 9999-12-31T23:59:59.999Z
+
+export function formatUtcIso(ms: number): string {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0 || ms > maxSupportedUtcMs) {
+    throw new RangeError('Timestamp outside supported UTC range')
+  }
+  return new Date(ms).toISOString()
+}
+
+export function splitStrictAsciiLines(text: unknown, maxBytes: number, onError: () => never, maxLines?: number): string[] {
+  if (typeof text !== 'string' || !utf8ByteLengthWithin(text, maxBytes) || /[^\x20-\x7E\r\n]/.test(text)) onError()
+  const normalized = text.replaceAll('\r\n', '\n')
+  if (normalized.includes('\r')) onError()
+  const stripped = normalized.endsWith('\n') ? normalized.slice(0, -1) : normalized
+  return maxLines === undefined ? stripped.split('\n') : stripped.split('\n', maxLines)
+}
 
 export async function readBoundedBytes(file: File, maxBytes: number, onError?: string | (() => never)): Promise<ArrayBuffer> {
   const fail = (oversized: boolean): never => {

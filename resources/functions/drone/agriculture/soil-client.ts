@@ -1,4 +1,4 @@
-import { parseStrictUtcIso, readBoundedUtf8File } from '../shared/browser-files'
+import { parseJsonSafe, parseStrictUtcIso, readBoundedUtf8File } from '../shared/browser-files'
 import { canopyByteLimit, id, invalid, numeric, record, time } from './canopy-input'
 import { soilCentre, soilDecimal, soilPosition, soilReading } from './soil-reading'
 import { teamWalkFiles } from './team-walk'
@@ -42,7 +42,7 @@ function samplesFor(walk: SoilWalk, rows: unknown[]) {
 }
 
 export async function openSoilWalk(files: File[]) {
-  const read = async (file: File) => JSON.parse(await readBoundedUtf8File(file, canopyByteLimit, invalid))
+  const read = async (file: File) => parseJsonSafe(await readBoundedUtf8File(file, canopyByteLimit, invalid), invalid)
   const roster = files.find(file => file.name === 'soil-walk.json')
   if (!roster || files.length > 33) invalid()
   const walk = parseSoilWalk(await read(roster))

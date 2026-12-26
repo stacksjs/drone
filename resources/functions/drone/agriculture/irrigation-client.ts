@@ -1,5 +1,5 @@
 import type { RootTiming } from './root-input'
-import { parseStrictUtcIso, readBoundedUtf8File } from '../shared/browser-files'
+import { formatUtcIso, maxSupportedUtcMs, parseStrictUtcIso, readBoundedUtf8File } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
 import { canopyByteLimit, invalid } from './canopy-input'
 import { assessRoots, rootInputs } from './root-input'
@@ -31,8 +31,8 @@ function timingText(window: RootTiming | undefined, reasons: string[]) {
   if (reasons.includes('time-skew')) return 'Readings too far apart. Repeat the profile within the allowed time span.'
   if (!window) return 'Timing window unavailable until all depths are recorded.'
   const { startMs, endMs, limitingDepths } = window
-  if (startMs > endMs || endMs > Date.parse('9999-12-31T23:59:59.999Z')) return 'Timing window outside supported dates.'
-  return 'Timing only · ' + new Date(startMs).toISOString() + ' through ' + new Date(endMs).toISOString()
+  if (startMs > endMs || startMs < 0 || endMs > maxSupportedUtcMs) return 'Timing window outside supported dates.'
+  return 'Timing only · ' + formatUtcIso(startMs) + ' through ' + formatUtcIso(endMs)
     + ' inclusive. First to expire · ' + limitingDepths.join(', ') + ' mm.'
 }
 
@@ -55,11 +55,10 @@ export async function irrigationReview(files: File[], utc: string) {
   const { grid, evidence, visitId, crop, stage, crs, soilId } = plan
   const size = 288 / Math.max(grid.width, grid.height)
   const left = (320 - grid.width * size) / 2, top = (320 - grid.height * size) / 2
-  const maxSupportedIsoMs = Date.parse('9999-12-31T23:59:59.999Z')
   const sites = comparison.sites.map(site => ({
     timing: timingText(windows.get(site.index), site.reasons),
-    returnDeadline: site.returnVisit?.latestUpperBoundMs !== null && site.returnVisit?.latestUpperBoundMs !== undefined && site.returnVisit.latestUpperBoundMs <= maxSupportedIsoMs
-      ? new Date(site.returnVisit.latestUpperBoundMs).toISOString() : null,
+    returnDeadline: site.returnVisit?.latestUpperBoundMs !== null && site.returnVisit?.latestUpperBoundMs !== undefined && site.returnVisit.latestUpperBoundMs >= 0 && site.returnVisit.latestUpperBoundMs <= maxSupportedUtcMs
+      ? formatUtcIso(site.returnVisit.latestUpperBoundMs) : null,
     ...site, label: labels[site.decision]!, fill: fills[site.decision]!,
     x: left + site.index % grid.width * size, y: top + Math.floor(site.index / grid.width) * size,
     number: size >= 12 + String(site.index).length * 8 ? String(site.index) : '',
@@ -78,7 +77,7 @@ export async function irrigationReview(files: File[], utc: string) {
           : 'May exceed field capacity by up to ' + excess.highMm + ' mm.',
         followUp: issues?.reasons.map(reason => followUp[reason]).join(' ') ?? '',
         depth: sheet.depthMm, value: reading ? reading.waterPpm / 10000 + '% ± ' + reading.errorPpm / 10000 + ' pp' : 'Missing',
-        time: reading ? new Date(reading.measuredAtMs).toISOString() + ' ± ' + reading.clockBoundMs + ' ms' : '',
+        time: reading ? formatUtcIso(reading.measuredAtMs) + ' ± ' + reading.clockBoundMs + ' ms' : '',
         location: reading ? reading.eastM + ' E / ' + reading.northM + ' N ± ' + reading.positionBoundM + ' m' : '',
         source: reading ? reading.readingId + ' / ' + reading.probeId + ' / ' + reading.calibrationId : '',
       }

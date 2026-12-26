@@ -9,6 +9,7 @@ import { greenSample } from '../agriculture/green'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
+import { parseJsonSafe } from '../shared/browser-files'
 import { prepareArchivedRegistration } from './archive-registration'
 import { registeredGeoTiff } from './geotiff'
 import type { EarlierMarks } from './joins'
@@ -241,7 +242,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   }
   const raw = await readMissionFile(campaignPath, { maxBytes: 6 * MiB, preserveBom: true })
   if (mode === 'verify' && pestHash(raw) !== pinnedWorksheet) invalid()
-  const parsed = JSON.parse(raw)
+  const parsed = parseJsonSafe(raw, invalid) as Record<string, any>
   const base = dirname(resolve(mapRoot))
   if (parsed?.profile === 'imx500-archive-log-v1' && mode === 'publish' && dirname(resolve(campaignPath)) !== base) invalid()
   const archive = parsed?.profile === 'imx500-archive-log-v1'
@@ -250,7 +251,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
     : parsed?.profile === 'imx500-registration-v1' || parsed?.profile === 'imx500-field-log-v1' ? prepareSeriesRegistration : null
   const series = mode === 'publish' && prepare ? await prepare(campaignPath, parsed, plan.routeSha256, plan.crs) : undefined
   const text = series?.text ?? raw
-  const input = record(archive?.campaign ?? (series ? JSON.parse(text) : parsed), 'profile routeSha256 geometry independence calibrationId toleranceMm maxVisitSpanMs visits')
+  const input = record(archive?.campaign ?? (series ? parseJsonSafe(text, invalid) : parsed), 'profile routeSha256 geometry independence calibrationId toleranceMm maxVisitSpanMs visits')
   const wide = input.profile === 'plane-registration-v2' || !!archive
   if (!wide && Buffer.byteLength(text) > 2 * MiB) invalid()
   if ((input.profile !== 'plane-registration-v1' && !wide) || input.routeSha256 !== plan.routeSha256 || input.geometry !== 'declared-flat-undistorted'

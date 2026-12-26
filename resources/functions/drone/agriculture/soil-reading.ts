@@ -21,11 +21,15 @@ type Registration = { mapErrorM: number } | { maxOffsetM: number }
 // coordinates first can put an exact touch on either side of a cell edge.
 function commonScale<T extends Array<string | number>>(...values: T) {
   const parts = values.map(value => {
-    const [digits, power = '0'] = value.toString().split('e')
+    if (typeof value === 'number' && !Number.isFinite(value)) invalid()
+    const raw = value.toString()
+    if (!/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(raw)) invalid()
+    const [digits, power = '0'] = raw.toLowerCase().split('e')
     const [whole, fraction = ''] = digits!.split('.')
     return { units: BigInt(whole! + fraction), exponent: Number(power) - fraction.length }
   })
   const base = Math.min(...parts.map(part => part.exponent))
+  if (parts.some(part => part.exponent - base > 64)) invalid()
   return parts.map(({ units, exponent }) => units * 10n ** BigInt(exponent - base)) as { [K in keyof T]: bigint }
 }
 
@@ -38,12 +42,19 @@ export function soilDecimal(text: string) {
 }
 
 export function soilPosition(grid: SoilGrid, index: number, eastM: number, northM: number, positionBoundM: number, registration?: Registration) {
+  if (!grid || typeof grid !== 'object') invalid()
+  numeric(grid.width, 1, 10000, true)
+  numeric(grid.height, 1, 10000, true)
+  numeric(grid.westM, 0, 1e6)
+  numeric(grid.southM, 0, 1e7)
+  numeric(grid.cellSizeM, 1e-4, 1e4)
   numeric(index, 0, grid.width * grid.height - 1, true)
   numeric(eastM, 100000, 900000)
   numeric(northM, 0, 1e7)
   numeric(positionBoundM, 0, 100)
   const radius = registration && 'maxOffsetM' in registration
   const limit = registration ? ('maxOffsetM' in registration ? registration.maxOffsetM : registration.mapErrorM) : 0
+  numeric(limit, 0, 1000)
   const [east, north, west, south, size, bound, allowance] = commonScale(
     eastM, northM, grid.westM, grid.southM, grid.cellSizeM, positionBoundM, limit,
   )

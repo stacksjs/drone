@@ -1,4 +1,4 @@
-import { utf8ByteLengthWithin } from '../shared/browser-files'
+import { parseJsonSafe, utf8ByteLengthWithin } from '../shared/browser-files'
 import { reviewTrial, trialConfusions, trialExercises, trialResponses } from './grower-trial'
 
 export const groupLimit = 100
@@ -21,7 +21,7 @@ export function summarizeTrials(texts: string[]) {
 
 export function parseTrialReport(text: string) {
   if (!utf8ByteLengthWithin(text, reportBytes)) throw new RangeError('Oversize report')
-  const input = JSON.parse(text)
+  const input = parseJsonSafe(text, () => { throw new TypeError('Invalid trial report JSON') })
   const report = reviewTrial(input)
   // Exported strings contain no whitespace or escapes. Reject repeated keys and lossy numbers.
   if (JSON.stringify(input) !== text.replace(/[ \t\r\n]/g, '')) throw new Error('Unexpected report encoding')

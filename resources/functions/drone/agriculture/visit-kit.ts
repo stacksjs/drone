@@ -3,6 +3,7 @@ import { lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { readMissionFile } from '../missions/files'
+import { parseJsonSafe } from '../shared/browser-files'
 import { participantPages } from './workspace'
 
 type Page = { path: string, contents: string }
@@ -58,7 +59,8 @@ export async function verifyVisitFolder(directory: string, expected: string) {
   const read = (name: string, maxBytes: number) => readMissionFile(join(directory, name), { maxBytes, preserveBom: true })
   const raw = await read('manifest.json', 16384)
   check(digest(raw) === expected)
-  const { role, revision, label, files } = JSON.parse(raw)
+  const invalid = (): never => { throw new Error('Invalid visit workspace') }
+  const { role, revision, label, files } = parseJsonSafe(raw, invalid) as { role?: unknown, revision?: unknown, label?: unknown, files?: unknown }
   check((role === 'participant' || role === 'observer') && typeof revision === 'string' && /^[a-f0-9]{40}$/.test(revision)
     && typeof label === 'string' && /^[a-f0-9]{12}$/.test(label) && Array.isArray(files))
   const names = paths(role)

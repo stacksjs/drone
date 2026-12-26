@@ -1,6 +1,6 @@
 import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
-import { escapeXml } from '../shared/browser-files'
+import { escapeXml, formatUtcIso } from '../shared/browser-files'
 import { compareFence, fenceDecisions, fenceDigest } from './fence'
 import { fenceMaps } from './fence-map'
 import { extractFencePhotos } from './fence-photos'
@@ -16,7 +16,7 @@ async function sheet({ report, reference, current }: Inspection, decisions: Deci
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="${height}" viewBox="0 0 1060 ${height}" font-family="system-ui,sans-serif">`,
     '<title>Fence patrol comparison for ground review</title><rect width="100%" height="100%" fill="#f7f7f1"/>',
-    text(40, 38, (report.source === 'synthetic' ? 'SYNTHETIC PATROL' : 'UNVERIFIED PATROL') + '    /    ' + new Date(report.asOfMs).toISOString(), 13),
+    text(40, 38, (report.source === 'synthetic' ? 'SYNTHETIC PATROL' : 'UNVERIFIED PATROL') + '    /    ' + formatUtcIso(report.asOfMs), 13),
     text(40, 82, 'Fence inspection', 34),
     text(40, 118, metres(report.lengthMm) + ' planned route', 17),
     text(296, 118, metres(report.flaggedMm) + ' contrast loss', 17, '#a73721'),
@@ -43,7 +43,7 @@ async function sheet({ report, reference, current }: Inspection, decisions: Deci
       }
       const png = Buffer.from(await encode(image, 'png')).toString('base64')
       parts.push(`<image x="${x}" y="${y}" width="380" height="54" preserveAspectRatio="none" href="data:image/png;base64,${png}"/>`)
-      parts.push(text(x, y + 91, new Date(view.capturedAtMs).toISOString(), 12))
+      parts.push(text(x, y + 91, formatUtcIso(view.capturedAtMs), 12))
     }
     for (const span of s.spans) {
       const color = span.state === 'stable' ? '#146a64' : span.state === 'loss' ? '#bc3f23' : '#d79a17'

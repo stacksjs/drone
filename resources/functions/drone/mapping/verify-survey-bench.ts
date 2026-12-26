@@ -1,27 +1,64 @@
+import { lstat, opendir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
+import { parseJsonSafe } from '../shared/browser-files'
 import { verifySeriesHealth } from './bench-series'
 import { benchConcerns, benchPlan, surveyThroughput } from './bench-survey'
 import { matchesScheduledSession, readCaptureSchedule } from './check-captures'
 import { fullStillLens, verifyFullStill } from './full-still'
 import { slotDirectory } from './scheduled-capture'
 
+function invalidSurveyBench(): never {
+  throw new TypeError('Inconsistent full still bench evidence')
+}
+
 function check(value: unknown): asserts value {
-  if (!value) throw new TypeError('Inconsistent full still bench evidence')
+  if (!value) invalidSurveyBench()
+}
+
+async function expectEntries(dir: string, required: ReadonlyMap<string, 'file' | 'dir'>, optional: ReadonlyMap<string, 'file' | 'dir'> = new Map()) {
+  const seen = new Set<string>()
+  const handle = await opendir(dir)
+  for await (const entry of handle) {
+    if (entry.isSymbolicLink()) invalidSurveyBench()
+    const expected = required.get(entry.name) ?? optional.get(entry.name)
+    if (!expected || seen.has(entry.name)) invalidSurveyBench()
+    if (expected === 'file' ? !entry.isFile() : !entry.isDirectory()) invalidSurveyBench()
+    seen.add(entry.name)
+  }
+  for (const name of required.keys()) {
+    if (!seen.has(name)) invalidSurveyBench()
+  }
 }
 
 // Both digests come from outside the transferred files. Receipt paths are
 // Pi-local, so use the pinned observation hashes and relative slot names.
 export async function verifySurveyBench(schedule: string, sourceDigest: string, directory: string, digest: string) {
   const root = resolve(directory)
+  check((await lstat(root)).isDirectory() && (await lstat(join(root, 'timing'))).isDirectory())
+  await expectEntries(join(root, 'timing'), new Map([['manifest.json', 'file']]))
   const text = await readMissionFile(join(root, 'timing/manifest.json'), { maxBytes: 1024 * 1024, preserveBom: true })
   check(pestHash(text) === digest)
-  const report = JSON.parse(text)
+  const report = parseJsonSafe(text, invalidSurveyBench) as Record<string, any>
   const { flight, health, observations, benchScheduleSha256 } = report
   check(Number.isSafeInteger(flight) && Array.isArray(observations) && benchScheduleSha256 !== sourceDigest)
   const { plan, frames, planned, interval } = await benchPlan(schedule, sourceDigest, String(flight), String(observations.length))
+  const requiredRoot = new Map<string, 'file' | 'dir'>([
+    ['schedule.json', 'file'],
+    ['lens.json', 'file'],
+    ['survey.geojson', 'file'],
+    ['manifest.json', 'file'],
+    ['timing', 'dir'],
+  ])
+  const optionalRoot = new Map<string, 'file' | 'dir'>()
+  for (let slot = 1; slot <= frames; slot++) {
+    const name = slotDirectory(flight, slot)
+    requiredRoot.set(name, 'dir')
+    optionalRoot.set(name + '.receipt.json', 'file')
+  }
+  await expectEntries(root, requiredRoot, optionalRoot)
   const copy = await readCaptureSchedule(join(root, 'schedule.json'), benchScheduleSha256)
   check(copy.surveySha256 === plan.surveySha256 && isDeepStrictEqual(copy.slots, plan.slots))
   const lens = await readMissionFile(join(root, 'lens.json'), { maxBytes: 512 * 1024, preserveBom: true })

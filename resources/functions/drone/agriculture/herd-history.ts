@@ -1,3 +1,4 @@
+import { parseJsonSafe } from '../shared/browser-files'
 import { analyzeHerdPatrol, herdByteLimit, herdDigest, parseHerdBlock } from './herd'
 import type { analyzeHerd } from './herd'
 import { int, record } from './patrol-input'
@@ -80,8 +81,8 @@ function associate(before: Report, after: Report, ids: (string | null)[], maxGap
 /** Short source-bound thermal sequences. Never carry a track through a
  * partial snapshot or infer an animal identity from a spatial match. */
 export function herdHistory(block: string, current: Report, text: string) {
-  if (Buffer.byteLength(text) > herdByteLimit) invalid()
-  const input = record(JSON.parse(text), 'profile currentSha256 maxGapMs previous')
+  if (typeof text !== 'string' || Buffer.byteLength(text) > herdByteLimit) invalid()
+  const input = record(parseJsonSafe(text, invalid), 'profile currentSha256 maxGapMs previous')
   if (input.profile !== 'thermal-sequence-v1' || input.currentSha256 !== current.visitSha256
     || !Array.isArray(input.previous) || !input.previous.length || input.previous.length > 31) invalid()
   const maxGapMs = int(input.maxGapMs, 1, current.maxAgeMs)

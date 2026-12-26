@@ -1,3 +1,5 @@
+import { splitStrictAsciiLines } from '../shared/browser-files'
+
 export const farmCostsByteLimit = 512 * 1024
 const optionsHeader = 'option,aircraft,eachCents,sharedCents,seasons,fixedCents,hourlyCents'
 const workHeader = 'work,quantity'
@@ -78,8 +80,7 @@ export function calculateFarmCosts(text: string) {
 }
 
 export function analyzeFarmCosts(text: string) {
-  if (typeof text !== 'string' || text.length > farmCostsByteLimit || /[^\x20-\x7E\r\n]/.test(text)) invalid()
-  const rows = text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+  const rows = splitStrictAsciiLines(text, farmCostsByteLimit, invalid)
   const meta = rows[0]!.split(',')
   const [, evidence, task, currency] = meta
   if (rows.length > 10000 || meta.length !== 4 || meta[0] !== 'farm-costs-v1'

@@ -1,4 +1,4 @@
-import { createObjectUrl, readBoundedBytes, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
+import { createObjectUrl, parseJsonSafe, readBoundedBytes, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
 import { photoPixel } from './photo-pixel'
 import { checkHerdJpegSize, jpegFrame } from './herd-jpeg'
@@ -19,12 +19,16 @@ export async function openHerdJpeg(files: File[]) {
   const raw = jpegFrame(new Uint8Array(bytes))
   const blob = new Blob([bytes], { type: 'image/jpeg' })
   const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' })
-  const { width, height } = bitmap
-  bitmap.close()
-  if (!(width === raw.width && height === raw.height || width === raw.height && height === raw.width))
+  let width: number, height: number
+  try {
+    ({ width, height } = bitmap)
+  }
+  finally { bitmap.close() }
+  if (width !== raw.width || height !== raw.height)
     throw new Error('Unexpected decoded dimensions')
   const sheet = { width, height, photoSha256: await digestPhoto(bytes) }
-  const marks = saved ? photoMarks(sheet, JSON.parse(await readBoundedUtf8File(saved, 131072, () => { throw new Error('Invalid photo selection') }))).marks : []
+  const invalidPhoto = (): never => { throw new Error('Invalid photo selection') }
+  const marks = saved ? photoMarks(sheet, parseJsonSafe(await readBoundedUtf8File(saved, 131072, invalidPhoto), invalidPhoto)).marks : []
   return { sheet, marks, image: createObjectUrl(blob) }
 }
 
@@ -32,10 +36,11 @@ export async function openHerdView(files: File[]) {
   const sheetFile = files.find(f => f.name === 'herd-sheet.json')
   const photo = files.find(f => f.name === 'view.png')
   const saved = files.find(f => f !== sheetFile && f !== photo)
+  const invalidSelection = (): never => { throw new Error('Invalid selection') }
   if (!sheetFile || !photo || files.length > 3 || sheetFile.size > 4096 || photo.size > 16777216 || (saved && saved.size > 131072))
     throw new Error('Invalid selection')
-  const sheet = herdSheet(JSON.parse(await readBoundedUtf8File(sheetFile, 4096, () => { throw new Error('Invalid selection') })))
-  const marks = saved ? herdMarks(sheet, JSON.parse(await readBoundedUtf8File(saved, 131072, () => { throw new Error('Invalid selection') }))).marks : []
+  const sheet = herdSheet(parseJsonSafe(await readBoundedUtf8File(sheetFile, 4096, invalidSelection), invalidSelection))
+  const marks = saved ? herdMarks(sheet, parseJsonSafe(await readBoundedUtf8File(saved, 131072, invalidSelection), invalidSelection)).marks : []
   const bytes = await readBoundedBytes(photo, 16777216, () => { throw new Error('Wrong view') })
   if (bytes.byteLength < 24) throw new Error('Wrong view')
   const header = new DataView(bytes)

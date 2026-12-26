@@ -109,3 +109,25 @@ export function volumeBounds(points: VolumeXY[]): [number, number, number, numbe
 export function volumeBoundsOverlap(a: [number, number, number, number], b: [number, number, number, number]): boolean {
   return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 }
+/** Partition count along one axis, guarding against IEEE-754 overshoot (e.g. 0.3 / 0.1 -> 3.0000000000000004). */
+export function gridExtentCount(min: number, max: number, resolution: number): number {
+  return Math.max(1, Math.ceil((max - min) / resolution - 1e-12))
+}
+/** Cell bounds [northMin, eastMin, northMax, eastMax] clamped on the final row/column to exact extent limits. */
+export function gridCellBounds(
+  northMin: number,
+  eastMin: number,
+  northMax: number,
+  eastMax: number,
+  resolution: number,
+  row: number,
+  column: number,
+  rows: number,
+  columns: number,
+): [number, number, number, number] {
+  const n1 = northMax - row * resolution
+  const n0 = row === rows - 1 ? northMin : Math.max(northMin, n1 - resolution)
+  const e0 = eastMin + column * resolution
+  const e1 = column === columns - 1 ? eastMax : Math.min(eastMax, e0 + resolution)
+  return [n0, e0, n1, e1]
+}

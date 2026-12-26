@@ -1,6 +1,7 @@
 import { dirname, join } from 'node:path'
 import { checkOpaquePng, readBytes } from '../mapping/photo'
 import { readMissionFile } from '../missions/files'
+import { parseJsonSafe } from '../shared/browser-files'
 import { analyzeHerd, herdDigest } from './herd'
 import { herdMarks, herdSheet } from './herd-marks'
 import { int, record } from './patrol-input'
@@ -10,7 +11,7 @@ function invalid(): never { throw new Error('Invalid registered herd view') }
 /** One externally registered, north-up image covering the exact outer edges of the block. */
 export async function prepareHerdView(report: ReturnType<typeof analyzeHerd>['report'], path: string, marked?: string) {
   const text = await readMissionFile(path, { maxBytes: 16384, preserveBom: true })
-  const view = record(JSON.parse(text), 'profile blockSha256 visitSha256 photoSha256 observedAtMs clockBoundMs positionBoundMm toleranceMm')
+  const view = record(parseJsonSafe(text, invalid), 'profile blockSha256 visitSha256 photoSha256 observedAtMs clockBoundMs positionBoundMm toleranceMm')
   if (view.profile !== 'north-up-block-v1' || view.blockSha256 !== report.blockSha256 || view.visitSha256 !== report.visitSha256) invalid()
   const observedAtMs = int(view.observedAtMs, report.validFromMs, report.asOfMs)
   const clockBoundMs = int(view.clockBoundMs, 0, report.maxSkewMs)
@@ -32,7 +33,7 @@ export async function prepareHerdView(report: ReturnType<typeof analyzeHerd>['re
     { path: 'blind/herd-sheet.json', contents: JSON.stringify(sheet) + '\n' },
   ]
   if (marked === undefined) return { entries, reference: undefined, overlay: undefined }
-  const result = herdMarks(sheet, JSON.parse(marked))
+  const result = herdMarks(sheet, parseJsonSafe(marked, invalid))
   const points = result.marks.map(({ x, y }, i) => ({
     pointId: 'mark-' + (i + 1), eastMm: report.westMm + Math.floor((x + 0.5) * pitch),
     northMm: report.northMm - Math.floor((y + 0.5) * pitch),

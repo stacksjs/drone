@@ -1,3 +1,4 @@
+import { parseJsonSafe } from '../shared/browser-files'
 import { blindDraw } from './blind-draw'
 import { invalid, scoutingByteLimit } from './scouting-input'
 
@@ -25,7 +26,8 @@ export function worksheetReceipt(content: ReturnType<typeof worksheetContent>, w
 
 export function savedSelection(surveySha256: string, samples: string[], plan: string) {
   if (typeof plan !== 'string' || plan.length > 1024) invalid()
-  const { walkNumber, size } = JSON.parse(plan)?.draw ?? invalid()
+  const parsed = parseJsonSafe(plan, invalid) as { draw?: { walkNumber?: unknown, size?: unknown } } | null
+  const { walkNumber, size } = parsed?.draw ?? invalid()
   if (typeof walkNumber !== 'string' || !Number.isSafeInteger(size)) invalid()
   const content = worksheetContent(surveySha256, samples, walkNumber + ',' + size)
   if (!content.selection) invalid()

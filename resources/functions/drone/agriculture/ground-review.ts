@@ -1,4 +1,4 @@
-import { readBoundedBytes } from '../shared/browser-files'
+import { parseJsonSafe, readBoundedBytes } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
 import { fenceCoverage } from './fence-coverage'
 import { fieldPlot } from './field-plot'
@@ -16,7 +16,9 @@ async function read(file: File, max: number) {
 
 // Only the baseline and the latest image supply the current loss comparison.
 export function pixelReuseBySite(text: string, observations: Map<string, string>, source: string) {
-  return supportBySite(JSON.parse(text), observations, source, 'reuse')
+  const parsed = parseJsonSafe(text, invalid)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) invalid()
+  return supportBySite(parsed as Record<string, unknown>, observations, source, 'reuse')
 }
 
 function supportBySite(registration: Record<string, unknown>, observations: Map<string, string>, source: string, reason: 'reuse' | 'loss') {
@@ -59,12 +61,13 @@ export async function reviewGround(files: File[], expected: string) {
   const take = (name: string) => byName.get(name) ?? invalid()
   const manifest = await read(take('manifest.json'), 1024 * 1024)
   if (manifest.sha256 !== expected) invalid()
-  const receipt = JSON.parse(manifest.text)
-  if (!Array.isArray(receipt.files)) invalid()
+  const receipt = parseJsonSafe(manifest.text, invalid) as { files?: { path: string, sha256: string, bytes: number }[], profile?: unknown } | null
+  if (!receipt || !Array.isArray(receipt.files)) invalid()
+  const receiptFiles = receipt.files
   async function original(path: string, file: File, limit: number) {
-    const matches = receipt.files.filter((row: { path: string }) => row.path === path)
+    const matches = receiptFiles.filter(row => row.path === path)
     const source = await read(file, limit)
-    if (matches.length !== 1 || matches[0].sha256 !== source.sha256 || matches[0].bytes !== file.size) invalid()
+    if (matches.length !== 1 || matches[0]!.sha256 !== source.sha256 || matches[0]!.bytes !== file.size) invalid()
     return source
   }
   const survey = await original('survey.csv', take('survey.csv'), scoutingByteLimit)
@@ -78,7 +81,7 @@ export async function reviewGround(files: File[], expected: string) {
     || receipt.profile !== (crop ? 'rgb-loss-v1' : 'rail-contrast-v1')) invalid()
   if (byName.size !== 5 && walk.sites.some(s => s.gaps.length)) invalid()
   const registration = crop && byName.size === 5
-    ? JSON.parse((await original('registration.json', take('registration.json'), 1024 * 1024)).text)
+    ? parseJsonSafe((await original('registration.json', take('registration.json'), 1024 * 1024)).text, invalid) as Record<string, unknown>
     : undefined
   const repeated = registration === undefined ? undefined : supportBySite(registration, observations, source, 'reuse')
   const unsupported = registration === undefined ? undefined : supportBySite(registration, observations, source, 'loss')
