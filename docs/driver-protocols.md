@@ -826,7 +826,19 @@ A height limit is a setting, not a stored region: `FENCE_ALT_MAX` with bit 0 of 
   settings at most once a second. One CI run sent the plan about half a second later and PX4 judged it by the old limit.
 - **ArduCopter lowers its return height** to stay below the limit, less `FENCE_MARGIN`.
 
-[The route check](#check-a-route-against-a-fence) does not look at height.
+`checkHeightLimit(items, { driver, limitM, marginM, homeAltitudeM })` finds such a place before the upload. It sends
+nothing, and an upload does not run it or depend on it.
+
+- **`limitM`** is above home. Both firmwares measure from there by default, and both count reaching the limit as
+  breaking it. It does not apply when `FENCE_ALT_MAX_TP` gives ArduCopter another reference.
+- **`marginM`** has to cover how far the vehicle rises above a planned height. It has no default. Set it to at least
+  `FENCE_MARGIN` on ArduCopter.
+- **`blocked`** names each item that comes too close, with its height and what is left below the limit.
+- **`unchecked`** names what it cannot judge: a return, a height above terrain, or one above sea level without
+  `homeAltitudeM`. `clear` is `false` when there is one.
+
+In the simulated flights it has to name the place at 18 m, and nothing once the limit is 25 m.
+[The route check](#check-a-route-against-a-fence) does not look at height, so a plan needs both.
 
 ### Check a route against a fence
 
@@ -1093,7 +1105,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Parameter list | Full tables from both simulated firmwares. Indexed repair has scripted peers only. |
 | Parameter persistence | A changed value survived killing and restarting both simulated firmwares. Real storage is untested. |
 | Parameter descriptions | [Limits, units and flags](#limits-and-units-from-the-vehicle) read from the vehicle, on simulated PX4. ArduPilot stores none. |
-| Extended parameters (`PARAM_EXT`) | Deferred under #7 |
+| Extended parameters (`PARAM_EXT`) | Deferred under #7. Cameras and other components use them. Neither pinned firmware offers its own settings that way, so this needs a real or simulated camera. |
 | Log listing and download | Whole logs from both simulated firmwares. Lost packets have scripted peers only. Erasing is not offered. |
 | Reading files (MAVLink FTP) | Listing and checksummed copies on both simulated firmwares. Lost packets have scripted peers only. Writing is not offered. |
 | Clock offset | `TIMESYNC` round trips with a stated uncertainty on both simulated firmwares |

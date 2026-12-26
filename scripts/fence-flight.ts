@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import type { createPx4Driver, GeofenceRegion, MissionItem, RallyPoint } from '../resources/functions/drone/drivers'
 import type { AutopilotDriverId } from '../resources/functions/drone/drivers/profiles'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
+import { checkHeightLimit } from '../resources/functions/drone/drivers/height-limit'
 import { checkRouteAgainstFence } from '../resources/functions/drone/drivers/route-fence'
 import { defaultLimits } from '../resources/functions/drone/safety'
 import { at, flightProfiles } from './uploaded-mission-flight'
@@ -37,7 +38,7 @@ const detour: Place[] = [[2, -12], [30, -12]]
 /** The detour is planned to keep 4 m from every edge. The check has to accept it with a margin of 3 m. */
 const plannedGapM = 4, marginM = 3
 /** The far place is 3 m above the limit and every other place is 3 m below it. */
-const limitM = 15, tallM = 18, raisedLimitM = 25
+const limitM = 15, tallM = 18, raisedLimitM = 25, heightMarginM = 1
 /** The circle to stay inside holds home and the rally point, and its edge crosses the leg to `far` 18.6 m out. */
 const areaCenter: Place = [6, -6], areaM = 14, widerAreaM = 40
 const areaRegions = (radius: number): GeofenceRegion[] => [
@@ -222,12 +223,16 @@ async function flyHeightLimit(adapter: Adapter, driver: AutopilotDriverId, respo
   // Only the height limit is left on, so nothing else can explain what the vehicle does.
   for (const [id, value] of [...Object.entries(shared), ...driver === 'ardupilot' ? [['FENCE_TYPE', 1] as const] : [], [limit, limitM] as const, [action, values[response]] as const]) written.push(await write(p, id, value))
   const items = planOf(driver, [waypoint(driver, home), waypoint(driver, far, tallM), waypoint(driver, home)])
+  // The driver's own check has to name the one place that is too high, and nothing once the limit is raised.
+  const heights = checkHeightLimit(items, { driver, limitM, marginM: heightMarginM }), tallIndex = items.findIndex(item => 'altitudeM' in item && item.altitudeM === tallM)
+  assert.deepEqual(heights.blocked, [{ index: tallIndex, heightM: tallM, clearanceM: limitM - tallM }])
+  assert.equal(checkHeightLimit(items, { driver, limitM: raisedLimitM, marginM: heightMarginM }).clear, true)
   await settingsTaken(driver)
   assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
 
   let refused: { message: string, error: string } | null = null
   if (driver === 'px4') {
-    refused = await refusedStart(adapter, items.findIndex(item => 'altitudeM' in item && item.altitudeM === tallM))
+    refused = await refusedStart(adapter, tallIndex)
     // PX4 does not check a stored plan again when a setting changes, so the plan is removed and sent again.
     written.push(await write(p, limit, raisedLimitM))
     await settingsTaken(driver)
@@ -237,7 +242,7 @@ async function flyHeightLimit(adapter: Adapter, driver: AutopilotDriverId, respo
   if (profile.requestProgress) await p.setMessageRate(42, 5)
 
   const { deepestM: highestPastLimitM, ...flown } = await followMission(adapter, driver, ({ down }) => -down - limitM, 24, truth)
-  const result = { shape: 'height', response, settings: written, items: items.length, limitM, refused, highestPastLimitM, ...flown }
+  const result = { shape: 'height', response, settings: written, items: items.length, limitM, heights, refused, highestPastLimitM, ...flown }
   const facts = JSON.stringify(result), returned = flown.modes.includes('rtl')
   if (driver === 'px4' || response === 'report') {
     assert(!returned, `The vehicle was sent back: ${facts}`)

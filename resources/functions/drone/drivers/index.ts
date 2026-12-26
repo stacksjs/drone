@@ -26,6 +26,8 @@ export type { AutopilotProtocol, DriverOperationOptions, CommandAcknowledgement,
 export type { DriverCapabilities, DriverMissionProgress, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'
 export type { MissionDelay, MissionHold, MissionItem, MissionJump, MissionLand, MissionLookAhead, MissionLookAt, MissionPhotoDistance, MissionPhotos, MissionReturn, MissionSpeed, MissionTakeoff, MissionTurns, StoredMissionItem } from './mission-items'
 export type { DriverPosition, GeofenceRegion, RallyPoint } from './plan-items'
+export { checkHeightLimit } from './height-limit'
+export type { HeightLimitReport, TooHighItem, UncheckedHeight } from './height-limit'
 export { checkRouteAgainstFence } from './route-fence'
 export type { BlockedLeg, RouteFenceReport, RouteLeg, UncheckedLeg } from './route-fence'
 export { downloadVehicleFile } from './vehicle-files'
