@@ -87,7 +87,8 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
     const quiet = Math.abs(magnitude - gravity) < Math.max(0.05 * gravity, 5 * forceSigma) && Math.hypot(...value.angularRateRadS) < Math.max(0.1, 5 * rateSigma)
     const dt = lastImuUs === null ? 0 : Number(o.capturedUs - lastImuUs) / 1e6
     if (inertial && lastImuMs !== null && lastImuUs !== null && Math.abs(at - lastImuMs - dt * 1000) > 1e-6) resetTilt('inertial-epoch-remapped')
-    if (lastImuUs !== null && (dt <= 0 || dt > 0.05)) resetTilt('imu-gap-or-time-reversal')
+    if (lastImuUs !== null && dt <= 0) { resetTilt('imu-gap-or-time-reversal'); return }
+    if (lastImuUs !== null && dt > 0.05) resetTilt('imu-gap-or-time-reversal')
     lastImuMs = at; lastImuUs = o.capturedUs
     if (!q) {
       if (!quiet || (window.length && Math.hypot(...f.map((n, i) => n - window[0]!.force[i]!)) > Math.max(0.1, 5 * Math.SQRT2 * forceSigma))) window = []
@@ -132,7 +133,7 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
       const noise = [0, 1, 2].map(i => columns.reduce((sum, column, j) => sum + column[i]! ** 2 * value.specificForceVariance![j]!, orientationVariance)) as SensorVector
       inertial.record(at, acceleration, noise)
     }
-    imuExpires = now + limits.imu - o.measurementAgeUpperMs!
+    if (q) imuExpires = now + limits.imu - o.measurementAgeUpperMs!
   }
   function position(o: SensorObservation) {
     const v = o.value as GnssMeasurement
@@ -184,7 +185,14 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
     const baselineS = Number(atUs - first.atUs) / 1e6
     if (baselineS < c.minimumBaselineS) return
     const samples = forceHistory.filter(row => row.atUs > first.atUs && row.atUs <= atUs)
-    if (samples.length < c.minimumSampleFraction * baselineS / 0.02 || Number(samples[0]!.atUs - first.atUs) / 1e6 > 0.1) return
+    if (samples.length < 2 || Number(samples[0]!.atUs - first.atUs) / 1e6 > 0.1 || Number(atUs - samples.at(-1)!.atUs) / 1e6 > 0.1) return
+    let minGapS = Infinity
+    for (let i = 1; i < samples.length; i++) {
+      const gapS = Number(samples[i]!.atUs - samples[i - 1]!.atUs) / 1e6
+      if (gapS > 0 && gapS < minGapS) minGapS = gapS
+    }
+    const nominalPeriodS = Number.isFinite(minGapS) ? Math.min(0.05, Math.max(0.02, minGapS)) : 0.02
+    if (samples.length < c.minimumSampleFraction * baselineS / nominalPeriodS) return
     const measured = [0, 1, 2].map(i => samples.reduce((sum, row) => sum + row.forceNed[i]!, 0) / samples.length) as SensorVector
     const expected = velocityNed.map((n, i) => (n - first.velocityNed[i]!) / baselineS - (i === 2 ? gravity : 0)) as SensorVector
     const measuredNorm = Math.hypot(...measured), expectedNorm = Math.hypot(...expected)

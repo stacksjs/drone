@@ -249,7 +249,7 @@ function runWorld(plan: MissionPlan | TaskMotionMissionPlan, budget: { worstCase
     sensors = feed.advanceTo(nowMs)
     estimate = estimator.update(sensors)
     if (nowMs < 600 || nowMs % 20 !== 0) continue
-    const nominalBattery = scenario === 'reserve' && nowMs >= 5000 ? 29 : (scenario === 'branch-return' ? 75 : 100) - plan.power.hoverW * Math.max(0, nowMs - 600) / 3600000 / plan.power.availableWh * 100
+    const nominalBattery = Math.max(0, Math.min(100, scenario === 'reserve' && nowMs >= 5000 ? 29 : (scenario === 'branch-return' ? 75 : 100) - plan.power.hoverW * Math.max(0, nowMs - 600) / 3600000 / plan.power.availableWh * 100))
     let supplied: MissionSimulationObservation = {}, instrumentInvalid = false
     try {
       const provider = arm.kind === 'legacy' ? arm.options.instrument?.observation : arm.instrument?.observation

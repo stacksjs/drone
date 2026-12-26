@@ -6,8 +6,21 @@ import type { SensorVector } from '../sensors/types'
  */
 export const rateDoubletV1 = Object.freeze({ startMs: 6000, amplitudeRadS: Object.freeze([0.6, 0.6, 0.4] as const), halfMs: 250, restMs: 1500, maxTiltRad: 0.3 })
 
+function validateDoubletSchedule(schedule: typeof rateDoubletV1) {
+  if (!schedule || typeof schedule !== 'object'
+    || !Number.isFinite(schedule.startMs) || schedule.startMs < 0
+    || !Number.isFinite(schedule.halfMs) || schedule.halfMs <= 0
+    || !Number.isFinite(schedule.restMs) || schedule.restMs < 0
+    || !Array.isArray(schedule.amplitudeRadS) || schedule.amplitudeRadS.length !== 3
+    || !schedule.amplitudeRadS.every(a => Number.isFinite(a) && a > 0)) {
+    throw new RangeError('Invalid rate doublet schedule')
+  }
+}
+
 /** Rate setpoint excitation at a time, or zeros outside the doublets. */
 export function rateDoublet(nowMs: number, schedule = rateDoubletV1): SensorVector {
+  if (!Number.isFinite(nowMs)) throw new RangeError('Invalid doublet timestamp')
+  validateDoubletSchedule(schedule)
   const excitation: SensorVector = [0, 0, 0], axisMs = 2 * schedule.halfMs + schedule.restMs, elapsed = nowMs - schedule.startMs
   if (elapsed < 0 || elapsed >= 3 * axisMs) return excitation
   const axis = Math.floor(elapsed / axisMs), within = elapsed - axis * axisMs
@@ -18,6 +31,8 @@ export function rateDoublet(nowMs: number, schedule = rateDoubletV1): SensorVect
 
 /** Window of an axis's doublet plus its rest, where that axis's samples are fitted. */
 export function rateDoubletWindow(axis: number, schedule = rateDoubletV1): [number, number] {
+  if (!Number.isInteger(axis) || axis < 0 || axis > 2) throw new RangeError('Invalid rate doublet axis')
+  validateDoubletSchedule(schedule)
   const axisMs = 2 * schedule.halfMs + schedule.restMs, start = schedule.startMs + axis * axisMs
   return [start, start + axisMs]
 }
@@ -63,13 +78,21 @@ export function identifyRateAxes(samplesInput: RateIdentificationSample[], optio
     motor = motor.map((n, i) => n + (s.achievedTorqueNm[i]! - n) * blend) as SensorVector
     history.push({ atMs: s.controlAtMs, torqueNm: [...motor] as SensorVector }); previousAt = s.controlAtMs
   }
-  const torqueAt = (atMs: number) => history.findLast(h => h.atMs <= atMs)?.torqueNm ?? null
+  const torqueAt = (atMs: number) => {
+    let lo = 0, hi = history.length - 1, found = -1
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1
+      if (history[mid]!.atMs <= atMs) { found = mid; lo = mid + 1 }
+      else hi = mid - 1
+    }
+    return found >= 0 ? history[found]!.torqueNm : null
+  }
   return [0, 1, 2].map((axis) => {
     const [from, to] = rateDoubletWindow(axis, schedule)
     const rows: { x: [number, number, number], y: number }[] = []
     for (let k = 1; k < samples.length; k++) {
       const a = samples[k - 1]!, b = samples[k]!, interval = (b.rateCapturedAtMs - a.rateCapturedAtMs) / 1000
-      if (interval <= 0 || b.rateCapturedAtMs < from || a.rateCapturedAtMs > to) continue
+      if (interval <= 0 || interval > 0.08 || b.rateCapturedAtMs < from || a.rateCapturedAtMs > to) continue
       const torque = torqueAt((a.rateCapturedAtMs + b.rateCapturedAtMs) / 2)
       if (!torque) continue
       rows.push({ x: [(b.angularRateRadS[axis]! - a.angularRateRadS[axis]!) / interval, (a.angularRateRadS[axis]! + b.angularRateRadS[axis]!) / 2, 1], y: torque[axis]! })

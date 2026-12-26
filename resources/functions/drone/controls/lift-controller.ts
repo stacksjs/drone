@@ -212,14 +212,15 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
       // A scaled rate output is the rate PID with every gain and limit scaled; tracking stays in PID units.
       const outputScale = scheduled?.rateScale ?? [1, 1, 1], massKg = scheduled?.massKg ?? model.massKg
       const law = profile.stateFeedback
-      const lqrSaturated = [false, false, false]
+      const lqrExcess = [0, 0, 0]
       const feedback = lqrAngle && law
         ? lqrAngle.map((angle, i) => {
             const command = law.command(i, [lqrTorque[i]!, input.angularRateRadS[i]!, angle, lqrIntegral[i]!])
             if (!Number.isFinite(command)) return Number.NaN
             const limit = liftControlGains.rate[i]!.outputLimit
-            if (Math.abs(command) > limit) lqrSaturated[i] = true
-            return clampControl(command, limit) * outputScale[i]!
+            const clamped = clampControl(command, limit)
+            lqrExcess[i] = command - clamped
+            return clamped * outputScale[i]!
           }) as SensorVector
         : rates.map((n, i) => ratePid[i]!.step(n - input.angularRateRadS[i]!, input.angularRateRadS[i]!, dt) * outputScale[i]!) as SensorVector
       if (observer && observedRate !== null && input.rateCapturedAtMs < observedAtMs) {
@@ -254,7 +255,7 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
           const achievedFeedback = (allocation.achieved.torqueNm[i]! - trim) / outputScale[i]!
           lqrTorque[i] = lqrTorque[i]! + torqueBlend * (achievedFeedback - lqrTorque[i]!)
           const k3 = law.integralGain[i]!, bound = k3 > 0 ? liftControlGains.rate[i]!.integralLimit / k3 : 0
-          const pushingIntoLimit = lqrSaturated[i] && lqrAngle[i]! * lqrIntegral[i]! >= 0
+          const pushingIntoLimit = lqrAngle[i]! * lqrExcess[i]! < 0
           if (!allocation.limited && !pushingIntoLimit) lqrIntegral[i] = Math.max(-bound, Math.min(bound, lqrIntegral[i]! + lqrAngle[i]! * dt))
         }
       }

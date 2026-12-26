@@ -16,19 +16,34 @@ export function designNotch(options: { sampleHz: number, centerHz: number, q: nu
   return { sampleHz, centerHz, q, b: [1 / a0, -2 * cos / a0, 1 / a0], a: [-2 * cos / a0, (1 - alpha) / a0] }
 }
 
+function cloneNotchCoefficients(value: NotchCoefficients): NotchCoefficients {
+  if (!value || typeof value !== 'object'
+    || !Number.isFinite(value.sampleHz) || value.sampleHz <= 0
+    || !Number.isFinite(value.centerHz) || value.centerHz <= 0 || value.centerHz >= value.sampleHz / 2
+    || !Number.isFinite(value.q) || value.q <= 0
+    || !Array.isArray(value.b) || value.b.length !== 3 || !value.b.every(Number.isFinite)
+    || !Array.isArray(value.a) || value.a.length !== 2 || !value.a.every(Number.isFinite)) {
+    throw new RangeError('Invalid notch coefficients')
+  }
+  return { sampleHz: value.sampleHz, centerHz: value.centerHz, q: value.q, b: [value.b[0], value.b[1], value.b[2]], a: [value.a[0], value.a[1]] }
+}
+
 /** Gain and phase of the filter at a frequency, from H(e^jw) = (b0 + b1 z^-1 + b2 z^-2) / (1 + a1 z^-1 + a2 z^-2). */
 export function notchResponse(coefficients: NotchCoefficients, hz: number): { gain: number, phaseRad: number } {
-  if (!Number.isFinite(hz) || hz < 0 || hz > coefficients.sampleHz / 2) throw new RangeError('Notch response frequency must lie in 0..Nyquist')
-  const w = 2 * Math.PI * hz / coefficients.sampleHz, [b0, b1, b2] = coefficients.b, [a1, a2] = coefficients.a
+  const c = cloneNotchCoefficients(coefficients)
+  if (!Number.isFinite(hz) || hz < 0 || hz > c.sampleHz / 2) throw new RangeError('Notch response frequency must lie in 0..Nyquist')
+  const w = 2 * Math.PI * hz / c.sampleHz, [b0, b1, b2] = c.b, [a1, a2] = c.a
   const re = (c0: number, c1: number, c2: number) => c0 + c1 * Math.cos(w) + c2 * Math.cos(2 * w)
   const im = (c1: number, c2: number) => -c1 * Math.sin(w) - c2 * Math.sin(2 * w)
   const nr = re(b0, b1, b2), ni = im(b1, b2), dr = re(1, a1, a2), di = im(a1, a2)
-  return { gain: Math.hypot(nr, ni) / Math.hypot(dr, di), phaseRad: Math.atan2(ni * dr - nr * di, nr * dr + ni * di) }
+  const denom = Math.hypot(dr, di)
+  if (!(denom > 0)) throw new RangeError('Notch response denominator is zero')
+  return { gain: Math.hypot(nr, ni) / denom, phaseRad: Math.atan2(ni * dr - nr * di, nr * dr + ni * di) }
 }
 
 /** Transposed direct form II; retuning keeps the two state values so a moving center stays continuous. */
 export function createNotchFilter(initial: NotchCoefficients) {
-  let c = initial, s1 = 0, s2 = 0
+  let c = cloneNotchCoefficients(initial), s1 = 0, s2 = 0
   return {
     step(x: number): number {
       if (!Number.isFinite(x)) throw new RangeError('Notch input must be finite')
@@ -38,10 +53,11 @@ export function createNotchFilter(initial: NotchCoefficients) {
       return y
     },
     retune(next: NotchCoefficients) {
-      if (next.sampleHz !== c.sampleHz) throw new RangeError('A notch cannot change its sampling rate')
-      c = next
+      const checked = cloneNotchCoefficients(next)
+      if (checked.sampleHz !== c.sampleHz) throw new RangeError('A notch cannot change its sampling rate')
+      c = checked
     },
-    get coefficients() { return c },
+    get coefficients() { return cloneNotchCoefficients(c) },
     reset() { s1 = 0; s2 = 0 },
   }
 }

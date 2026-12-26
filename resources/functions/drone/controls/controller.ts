@@ -56,6 +56,10 @@ export function createSimulatedMultirotorController(options: { simulationMath?: 
  * release acknowledgment, not on the release itself.
  */
 export function payloadStateSchedule(load: { massKg: number, forwardM: number }, attached: (nowMs: number) => boolean) {
+  if (!load || typeof load !== 'object' || !Number.isFinite(load.massKg) || load.massKg <= 0 || load.massKg > model.massKg
+    || !Number.isFinite(load.forwardM) || Math.abs(load.forwardM) > 1 || typeof attached !== 'function') {
+    throw new RangeError('Invalid payload state schedule input')
+  }
   const reduced = load.massKg * model.massKg / (model.massKg + load.massKg), added = reduced * load.forwardM ** 2
   const torqueTrimNm: [number, number, number] = [0, load.massKg * model.gravityMps2 * load.forwardM, 0]
   const loaded = { massKg: model.massKg + load.massKg, torqueTrimNm, rateScale: [1, (model.inertiaKgM2[1]! + added) / model.inertiaKgM2[1]!, (model.inertiaKgM2[2]! + added) / model.inertiaKgM2[2]!] as [number, number, number] }

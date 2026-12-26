@@ -159,7 +159,7 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
     if (faults.linkLost) link.connected = false
     if (nowMs < 600) return true
     const b = board.snapshot()
-    const batteryPercent = batteryModel ? qualified && batteryObservation && !batteryObservation.cutoff ? batteryObservation.remainingPercentLowerBound : 0 : 100 - plan.power.maxW * Math.max(0, nowMs - 600) / 3600000 / plan.power.availableWh * 100
+    const batteryPercent = batteryModel ? qualified && batteryObservation && !batteryObservation.cutoff ? batteryObservation.remainingPercentLowerBound : 0 : Math.max(0, Math.min(100, 100 - plan.power.maxW * Math.max(0, nowMs - 600) / 3600000 / plan.power.availableWh * 100))
     const observation = { kind: 'simulation' as const, nowMs, estimate,
       runtime: { bootId: b.bootId, capturedAtMs: nowMs, watchdogHealthy: b.fault === null },
       rc: { capturedAtMs: nowMs, connected: true, armSwitch: true, override: faults.rcOverride ?? false },
