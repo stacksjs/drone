@@ -221,7 +221,9 @@ export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeo
       ] : [],
       { command: 21, frame: 6, ...place, altitudeM: 0 }, { command: 20 },
     ]
-    await p.uploadMission(items)
+    // Only storage is checked here. ArduCopter 4.7 would fly these turns the other way, so the driver has to be told.
+    if (arduPilotItems) await assert.rejects(p.uploadMission(items), /fly the turns clockwise/)
+    await p.uploadMission(items, { allowWrongTurns: true })
     const stored = await p.downloadMission(), from = home ? 1 : 0
     assert.equal(stored.length, items.length)
     assert.deepEqual(stored.slice(from), items.slice(from).map(normalizeMissionItem))

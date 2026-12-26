@@ -10,7 +10,7 @@ import { defaultLimits, decide } from '../resources/functions/drone/safety'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
 import { fenceFlights, flyFencedMission } from './fence-flight'
-import { flyTurns } from './turns-flight'
+import { flyTurns, turnDirections } from './turns-flight'
 import { flyUploadedMission } from './uploaded-mission-flight'
 import { checkDriverRecovery } from './driver-recovery-checks'
 import { checkDriverServices } from './driver-service-checks'
@@ -30,7 +30,7 @@ const surveyPass = process.argv.length === 3 && process.argv[2] === '--survey-pa
 const pair = process.argv.length === 3 ? /^--survey-pair=([1-9]|1[0-2])$/.exec(process.argv[2]!) : null
 const services = process.argv.length === 3 && process.argv[2] === '--services'
 const missionFlight = process.argv.length === 3 && process.argv[2] === '--mission'
-const turnsFlight = process.argv.length === 3 && process.argv[2] === '--turns'
+const turnsFlight = process.argv.length === 3 ? turnDirections.find(direction => process.argv[2] === `--turns=${direction}`) : undefined
 const recovery = process.argv.length === 3 && process.argv[2] === '--recovery'
 const fenced = process.argv.length === 3 ? fenceFlights.find(flight => process.argv[2] === `--fence=${flight}`) : undefined
 assert(process.argv.length === 2 || surveyPass || pair || services || missionFlight || turnsFlight || fenced || recovery)
@@ -186,7 +186,7 @@ async function run() {
       }
       if (missionFlight || turnsFlight || fenced) {
         assert(ownsSimulatorSocket(sim.pid, adapter.localPort), 'Connected peer must be the pinned simulator')
-        const flight = fenced ? await flyFencedMission(adapter, 'ardupilot', fenced) : turnsFlight ? await flyTurns(adapter) : await flyUploadedMission(adapter, 'ardupilot')
+        const flight = fenced ? await flyFencedMission(adapter, 'ardupilot', fenced) : turnsFlight ? await flyTurns(adapter, turnsFlight) : await flyUploadedMission(adapter, 'ardupilot')
         return { evidence: fenced ? 'arducopter-sitl-fence' : turnsFlight ? 'arducopter-sitl-turns' : 'arducopter-sitl-uploaded-mission', revision, firmware, defaults, flightSoftwareVersion: version.flightSoftwareVersion, ...flight, photosCaptured: 0, hardwareValidated: false }
       }
       if (surveyPass || pair) {

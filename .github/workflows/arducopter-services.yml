@@ -102,7 +102,8 @@ jobs:
           campaign > "$RUNNER_TEMP/disarmed.json"
           campaign --services | tee "$RUNNER_TEMP/services.json"
           campaign --mission | tee "$RUNNER_TEMP/mission.json"
-          campaign --turns | tee "$RUNNER_TEMP/turns.json"
+          campaign --turns=clockwise | tee "$RUNNER_TEMP/turns-clockwise.json"
+          campaign --turns=counterclockwise | tee "$RUNNER_TEMP/turns-counterclockwise.json"
           campaign --fence=report | tee "$RUNNER_TEMP/fence-report.json"
           campaign --fence=return | tee "$RUNNER_TEMP/fence-return.json"
           campaign --fence=notch-report | tee "$RUNNER_TEMP/fence-notch-report.json"
@@ -126,7 +127,8 @@ jobs:
             ${{ runner.temp }}/disarmed.json
             ${{ runner.temp }}/services.json
             ${{ runner.temp }}/mission.json
-            ${{ runner.temp }}/turns.json
+            ${{ runner.temp }}/turns-clockwise.json
+            ${{ runner.temp }}/turns-counterclockwise.json
             ${{ runner.temp }}/fence-report.json
             ${{ runner.temp }}/fence-return.json
             ${{ runner.temp }}/fence-notch-report.json

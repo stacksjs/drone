@@ -931,11 +931,24 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         o.phase(() => emit(20, readParameterPayload(id, systemId, componentId)))
       })
     },
-    async uploadMission(items: readonly MissionItem[], operationOptions: DriverOperationOptions = {}) {
+    /**
+     * Replaces the stored plan. An empty list removes it.
+     *
+     * ArduCopter 4.7 stores the direction of turns, then flies them all by the sign of its `CIRCLE_RATE` setting.
+     * Turns it would fly the wrong way, or never finish, are refused before anything is sent, unless
+     * `allowWrongTurns` is set. The setting can still change after the upload.
+     */
+    async uploadMission(items: readonly MissionItem[], operationOptions: DriverOperationOptions & { allowWrongTurns?: boolean } = {}) {
       requireSitl()
       requireMission()
       if (!Array.isArray(items) || items.length > limits.missionItems) throw new RangeError('Mission exceeds 128 item budget')
       const sent = missionItems(items, driver)
+      // The upper half of the version is its major and minor number. 4.6 and older, and the code after 4.7, use the plan's direction.
+      if (driver === 'ardupilot' && capabilities!.flightSoftwareVersion >>> 16 === 0x0407 && sent.some(item => item.command === 18) && operationOptions.allowWrongTurns !== true) {
+        const { value } = await api.readParameter('CIRCLE_RATE', operationOptions), flown = value > 0 ? 'clockwise' : 'counterclockwise'
+        const wrong = sent.flatMap((item, index) => item.command === 18 && (value === 0 || item.direction !== flown) ? [index] : [])
+        if (wrong.length > 0) throw new DriverProtocolError('unavailable', `ArduCopter 4.7 would ${value === 0 ? 'never finish the turns' : `fly the turns ${flown}`} in item ${wrong.join(', ')}, because CIRCLE_RATE is ${value}`)
+      }
       planItems = null
       const accepted = await upload('mission', sent.length, seq => missionItemPayload(sent[seq]!, seq, systemId, componentId), operationOptions)
       planItems = sent

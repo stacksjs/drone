@@ -669,9 +669,10 @@ being simplified.
 
 An upload is checked as a whole first. A jump must target another item of the same plan that is not itself
 a jump, and endless repeats are refused. Items a firmware lacks are refused before anything is sent.
-Both firmwares flew [a leg repeated by a jump](#both-firmwares-fly-an-uploaded-plan). For the photo,
-pointing, turn and terrain items only storage was checked: no simulator here has a camera, gimbal or
-terrain data. ArduPilot needs that data on board, or a terrain leg fails in flight.
+Both firmwares flew [a leg repeated by a jump](#both-firmwares-fly-an-uploaded-plan), and ArduCopter
+flew [turns](#turns-around-a-place). For the photo, pointing and terrain items only storage was checked:
+no simulator here has a camera, gimbal or terrain data. ArduPilot needs that data on board, or a terrain
+leg fails in flight.
 
 Hold and delay take whole seconds because ArduPilot stores a hold as an integer. Takeoff and landing leave
 the heading to the autopilot, since ArduPilot does not keep one. ArduPilot also
@@ -692,6 +693,22 @@ final ACK. A bounded completion record re-ACKs matching final-item/empty-COUNT r
 10 seconds, including during a following resume request. New uploads/downloads clear it. Ahead-of-order items cannot advance progress; conflicting duplicates/count changes fail.
 A zero-item transfer is supported. Uploading an empty list replaces the simulator plan with an empty
 plan, so call it deliberately. Cancellation/failed transfer makes remote plan state uncertain.
+
+### Turns around a place
+
+**ArduCopter 4.7 ignores the direction of turns in a plan.** It stores and returns the direction, then
+[starts the circle](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/ArduCopter/mode_auto.cpp#L586-L589)
+with [the rate from its settings](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AC_WPNav/AC_Circle.h#L69).
+The sign of `CIRCLE_RATE` therefore decides every turn: positive is clockwise. In CI a circle planned
+counterclockwise was flown clockwise. From their source, 4.5 and 4.6 use the plan's direction, and so does the
+development version after 4.7.
+
+- On 4.7, `uploadMission` reads `CIRCLE_RATE` before it sends a plan with turns. It refuses turns that would go the
+  wrong way, or never finish because the rate is zero, and names their items.
+- To fly counterclockwise there, make `CIRCLE_RATE` negative first. One plan cannot hold both directions.
+- `allowWrongTurns` sends the plan anyway. The setting can still change after the upload.
+- `CIRCLE_RATE` also limits how fast the vehicle turns, in degrees per second. The plan's ground speed and the
+  allowed acceleration can make it slower.
 
 ## Fences and rally points
 
@@ -1099,7 +1116,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Both pinned firmwares took, enforced and replaced keys in simulation. Physical provisioning, trusted time and power-loss evidence remain under #7/#9. |
 | Plan IDs and external edits | Detected on PX4 before and during resume. Reading the plan back found a second client's edit on both simulated firmwares. |
 | Fence and rally plans | Transfer, readback and clearing on both simulated firmwares. Both flew [closed and stay-inside areas and a rally point](#a-fence-and-a-rally-point-in-flight), [a height limit](#a-height-limit-in-flight) and [two overlapping areas](#two-areas-to-stay-inside). The driver refuses a fence region that PX4 would ignore. Neither vehicle uses fence return points. |
-| Mission commands | [All listed items](#missions) read back exactly on the simulated firmwares that have them, and a jump was flown on both. Camera, pointing, turn and terrain items were stored, not flown. |
+| Mission commands | [All listed items](#missions) read back exactly on the simulated firmwares that have them, and a jump was flown on both. [Turns](#turns-around-a-place) were flown on ArduCopter, whose 4.7 release ignores their direction, so the driver refuses the wrong one. Camera, pointing and terrain items were stored, not flown. |
 | Exclusive mission ownership | Not offered. Neither MAVLink nor either firmware can lock a plan, so edits are detected instead. |
 | Partial mission transfers | Not offered. PX4 has no partial upload, and a partly replaced plan is unsafe if it is interrupted. |
 | Parameter list | Full tables from both simulated firmwares. Indexed repair has scripted peers only. |

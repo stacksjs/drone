@@ -14,7 +14,7 @@ const mast: GeofenceRegion = { kind: 'circle', rule: 'stay-outside', center: { l
 const rally: RallyPoint = { ...home, frame: 6, altitudeM: 30 }
 const waypoint = { command: 16 as const, frame: 6 as const, latitudeDeg: 0.001, longitudeDeg: 0.002, altitudeM: 10 }
 
-async function session(driver: AutopilotDriverId = 'px4', flags = 57356n) {
+async function session(driver: AutopilotDriverId = 'px4', flags = 57356n, softwareVersion?: number) {
   let now = 0, seq = 0
   const sent: { id: number, payload: Uint8Array }[] = []
   const protocol = createDriverProtocol({ driver, kind: 'sitl', systemId: 1, componentId: 1, now: () => now, transmit(id, payload) { if (id !== 0) sent.push({ id, payload: payload.slice() }) } })
@@ -24,6 +24,7 @@ async function session(driver: AutopilotDriverId = 'px4', flags = 57356n) {
   heartbeat()
   const discovered = protocol.discover(), version = packet('version').payload.slice(), ack = new Uint8Array(10)
   new DataView(version.buffer).setBigUint64(0, flags | (driver === 'px4' ? 16n : 131072n), true)
+  if (softwareVersion !== undefined) new DataView(version.buffer).setUint32(16, softwareVersion, true)
   new DataView(ack.buffer).setUint16(0, 512, true); ack.set([245, 191], 8)
   deliver(148, version); deliver(77, ack); await discovered
   sent.length = 0
@@ -41,7 +42,16 @@ async function session(driver: AutopilotDriverId = 'px4', flags = 57356n) {
     if (place) deliver(242, position)
     await Bun.sleep(0)
   }
-  return { protocol, sent, deliver, request, count, accept, advance, answerHome }
+  /** Answers the circle rate request that an ArduCopter 4.7 plan with turns sends first. */
+  const answerCircleRate = async (rate: number) => {
+    const value = new Uint8Array(25), v = new DataView(value.buffer)
+    v.setFloat32(0, rate, true); v.setUint16(4, 1, true); value.set(new TextEncoder().encode('CIRCLE_RATE'), 8); value[24] = 9
+    expect(sent.map(f => f.id)).toEqual([20])
+    sent.length = 0
+    deliver(22, value)
+    await Bun.sleep(0)
+  }
+  return { protocol, sent, deliver, request, count, accept, advance, answerHome, answerCircleRate }
 }
 const settle = (operation: Promise<unknown>) => operation.then(value => ({ value }), error => ({ error }))
 
@@ -140,6 +150,45 @@ test('a PX4 fence is not sent when home does not arrive, and removing or ArduPil
   expect(await removed).toEqual({ value: { count: 0, accepted: true } })
   const other = await session('ardupilot'), upload = settle(other.protocol.uploadFence([mast]))
   other.request(0, 1); other.accept(1)
+  expect(await upload).toEqual({ value: { count: 1, accepted: true } })
+})
+
+const turns = (direction: 'clockwise' | 'counterclockwise') => ({ command: 18, frame: 6, latitudeDeg: 0.001, longitudeDeg: 0.002, altitudeM: 10, turns: 1, radiusM: 5, direction } as const)
+
+test('turns that ArduCopter 4.7 would fly the wrong way are refused before anything is sent', async () => {
+  for (const [rate, plan, reason] of [
+    [20, [waypoint, turns('clockwise'), turns('counterclockwise')], 'fly the turns clockwise in item 2'],
+    [-20, [waypoint, turns('clockwise'), waypoint, turns('clockwise')], 'fly the turns counterclockwise in item 1, 3'],
+    [0, [waypoint, turns('clockwise')], 'never finish the turns in item 1'],
+  ] as const) {
+    const s = await session('ardupilot', 57356n, 0x040703FF), refused = settle(s.protocol.uploadMission(plan))
+    await s.answerCircleRate(rate)
+    expect(await refused).toMatchObject({ error: { code: 'unavailable', message: `ArduCopter 4.7 would ${reason}, because CIRCLE_RATE is ${rate}` } })
+    expect(s.sent).toEqual([])
+    expect(s.protocol.snapshot().quarantined).toEqual([])
+  }
+})
+
+test('turns are sent when the setting matches, the caller allows them or the version flies the plan', async () => {
+  for (const [version, rate, direction, allowed] of [
+    [0x040703FF, 20, 'clockwise', false], [0x040703FF, -20, 'counterclockwise', false], [0x040703FF, null, 'counterclockwise', true],
+    [0x040603FF, null, 'counterclockwise', false], [0x040800FF, null, 'counterclockwise', false],
+  ] as const) {
+    const s = await session('ardupilot', 57356n, version), upload = settle(s.protocol.uploadMission([waypoint, turns(direction)], { allowWrongTurns: allowed }))
+    if (rate !== null) await s.answerCircleRate(rate)
+    s.request(0, 0); s.request(1, 0); s.accept(0)
+    expect(await upload).toEqual({ value: { count: 2, accepted: true } })
+    expect(s.sent.map(f => f.id)).toEqual([44, 73, 73])
+  }
+})
+
+test('turns are not sent when the setting does not arrive, and other plans do not ask', async () => {
+  const s = await session('ardupilot', 57356n, 0x040703FF), silent = settle(s.protocol.uploadMission([waypoint, turns('clockwise')]))
+  s.advance(10000)
+  expect(await silent).toMatchObject({ error: { code: 'timeout' } })
+  expect(s.sent.every(f => f.id === 20)).toBe(true)
+  const other = await session('ardupilot', 57356n, 0x040703FF), upload = settle(other.protocol.uploadMission([waypoint]))
+  other.request(0, 0); other.accept(0)
   expect(await upload).toEqual({ value: { count: 1, accepted: true } })
 })
 
