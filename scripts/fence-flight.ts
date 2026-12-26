@@ -300,45 +300,60 @@ async function flyStayInside(adapter: Adapter, driver: AutopilotDriverId, respon
 }
 
 /**
- * Two overlapping circles to stay inside, with the vehicle standing in only one of them. Both firmwares ask for every
- * circle, so neither may arm. ArduCopter has a setting that accepts any one circle. PX4 needs one region that holds the route.
+ * Two overlapping circles to stay inside, with home in only one of them. ArduCopter asks for both, so it must not arm
+ * until a setting accepts either one. PX4 stores both and drops the one without home, which then limits nothing.
  */
 async function flyOverlap(adapter: Adapter, driver: AutopilotDriverId, truth?: Truth) {
   const p = adapter.protocol, profile = flightProfiles[driver], { shared, action, values } = settings[driver]
-  const regions: GeofenceRegion[] = [areaRegions(areaM)[0]!, { kind: 'circle', rule: 'stay-inside', center: at(...secondCenter), radiusM: areaM }]
+  const second: GeofenceRegion = { kind: 'circle', rule: 'stay-inside', center: at(...secondCenter), radiusM: areaM }
+  const regions = [areaRegions(areaM)[0]!, second], shapesOf = (list: readonly GeofenceRegion[]) => list.map(({ kind, rule }) => [kind, rule])
+  const reported = async (text: string) => {
+    const deadline = performance.now() + 5000
+    for (;;) {
+      const found = p.messages().find(message => message.text.includes(text))
+      if (found) return found.text
+      assert(performance.now() < deadline, `No message with "${text}": ${JSON.stringify(p.messages().map(message => message.text))}`)
+      await Bun.sleep(50)
+    }
+  }
   assert.equal((await p.uploadFence(regions)).accepted, true)
   assert.equal((await p.uploadRally([{ ...at(...rally), frame: 6, altitudeM: 0 }])).accepted, true)
-  assert.deepEqual((await p.downloadFence()).map(({ kind, rule }) => [kind, rule]), regions.map(({ kind, rule }) => [kind, rule]))
   const written = []
   for (const [id, value] of [...Object.entries(shared), ...driver === 'ardupilot' ? [['FENCE_OPTIONS', 0] as const] : [], [action, values.return] as const]) written.push(await write(p, id, value))
   const items = planOf(driver, [home, far, home].map(place => waypoint(driver, place)))
-  // The driver's own check asks for every circle too, so it has to name both.
+  // The driver's own check asks for every circle, so it has to name both.
   const route = checkRouteAgainstFence(items, regions, { driver, start: at(...home), marginM })
   assert.deepEqual([...new Set(route.blocked.map(leg => leg.region))].sort(), [0, 1])
   // Long enough for either firmware to check where it stands against the new fence.
   await Bun.sleep(1500)
   assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
 
-  const error = await p.arm().then(() => null, (reason: unknown) => reason)
-  assert(error instanceof DriverProtocolError && error.code === 'rejected' && adapter.read()?.armed === false, `The vehicle did not refuse to arm: ${String(error)}`)
-  const reason = driver === 'px4' ? 'outside geofence' : 'breaching', deadline = performance.now() + 5000
-  let message: string | undefined
-  while (!(message = p.messages().find(({ text }) => text.includes(reason))?.text)) {
-    assert(performance.now() < deadline, `The fence was not named as the reason: ${JSON.stringify(p.messages().map(({ text }) => text))}`)
-    await Bun.sleep(50)
+  let refused: { message: string, error: string }, dropped: string | null = null
+  if (driver === 'px4') {
+    dropped = await reported('Geofence invalid, doesn\'t contain Home position')
+    // It names the place outside the first circle, and not an earlier one that is outside the second.
+    refused = await refusedStart(adapter, items.findIndex(item => item.command === 16 && item.latitudeDeg === at(...far).latitudeDeg))
+    // Only the circle without home is left, so any limit it still sets would keep the vehicle on the ground.
+    assert.equal((await p.uploadFence([second])).accepted, true)
   }
-  if (driver === 'px4') assert.equal((await p.uploadFence([areaRegions(widerAreaM)[0]!])).accepted, true)
-  else written.push(await write(p, 'FENCE_OPTIONS', 2))
+  else {
+    const error = await p.arm().then(() => null, (reason: unknown) => reason)
+    assert(error instanceof DriverProtocolError && error.code === 'rejected' && adapter.read()?.armed === false, `The vehicle did not refuse to arm: ${String(error)}`)
+    refused = { message: await reported('breaching'), error: error.message }
+    written.push(await write(p, 'FENCE_OPTIONS', 2))
+  }
+  const stored = await p.downloadFence()
+  assert.deepEqual(shapesOf(stored), shapesOf(driver === 'px4' ? [second] : regions))
   await Bun.sleep(1500)
   if (profile.requestProgress) await p.setMessageRate(42, 5)
 
-  // Negative while the vehicle is inside at least one of the two circles.
-  const outsideBothM = (position: Position) => Math.min(distance(position, areaCenter), distance(position, secondCenter)) - areaM
-  const { deepestM: closestToLeavingM, ...flown } = await followMission(adapter, driver, outsideBothM, 20, truth)
-  const result = { shape: 'overlap', regions: regions.length, response: 'return', settings: written, items: items.length, route, areaM, refused: { message, error: error.message }, closestToLeavingM, ...flown }
+  // Negative while the vehicle is inside. ArduCopter may be in either circle, PX4 has only the second one stored.
+  const outsideM = (position: Position) => Math.min(driver === 'px4' ? Infinity : distance(position, areaCenter), distance(position, secondCenter)) - areaM
+  const { deepestM: farthestOutsideM, ...flown } = await followMission(adapter, driver, outsideM, 20, truth)
+  const result = { shape: 'overlap', regions: regions.length, response: 'return', settings: written, items: items.length, route, areaM, refused, dropped, storedRegions: stored.length, farthestOutsideM, ...flown }
   const facts = JSON.stringify(result)
   assert(!flown.modes.includes('rtl') && flown.closestToFarM < 2.5, `The plan was not finished: ${facts}`)
-  assert(closestToLeavingM < 0, `The vehicle left both circles: ${facts}`)
+  assert(driver === 'px4' ? farthestOutsideM > 10 : farthestOutsideM < 0, `Unexpected distance to the circles: ${facts}`)
   assert(flown.fromHomeM < profile.toleranceM, `The plan did not end at home: ${facts}`)
   return result
 }
