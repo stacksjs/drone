@@ -1,7 +1,22 @@
+function resolveEventImage(event: MouseEvent): HTMLImageElement | null {
+  const target = event.target as { tagName?: string, complete?: unknown, querySelector?: (selector: string) => unknown } | null
+  if (target && (target.tagName === 'IMG' || typeof target.complete === 'boolean')) {
+    return target as unknown as HTMLImageElement
+  }
+  const current = event.currentTarget as { tagName?: string, complete?: unknown, querySelector?: (selector: string) => unknown } | null
+  if (current && (current.tagName === 'IMG' || typeof current.complete === 'boolean')) {
+    return current as unknown as HTMLImageElement
+  }
+  const child = current?.querySelector?.('img') ?? target?.querySelector?.('img')
+  return (child ?? null) as HTMLImageElement | null
+}
+
 // The entire borderless photo fills its displayed rectangle. Use viewport
 // coordinates for both the pointer and the image, including after scrolling.
 export function photoPixel(source: { width: number, height: number }, event: MouseEvent) {
-  const rect = (event.target as HTMLImageElement).getBoundingClientRect()
+  const image = resolveEventImage(event)
+  if (!image) return null
+  const rect = image.getBoundingClientRect()
   const dx = event.clientX - rect.left, dy = event.clientY - rect.top
   if (!(dx >= 0 && dx < rect.width && dy >= 0 && dy < rect.height)) return null
   const x = Math.floor(dx * source.width / rect.width)
@@ -10,8 +25,8 @@ export function photoPixel(source: { width: number, height: number }, event: Mou
 }
 
 export function capturePixel(source: { width: number, height: number }, preview: string, event: MouseEvent) {
-  const image = event.target as HTMLImageElement
-  if (!preview || !image.complete || image.currentSrc !== preview
+  const image = resolveEventImage(event)
+  if (!preview || !image || !image.complete || image.currentSrc !== preview
     || image.naturalWidth !== source.width || image.naturalHeight !== source.height) return null
   return photoPixel(source, event)
 }

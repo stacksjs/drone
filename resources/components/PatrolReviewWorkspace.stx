@@ -60,6 +60,7 @@ const ready = derived(() => review().status === 'current' && !review().busy && !
 const statusText = derived(() => ({ disconnected: 'Not connected', connecting: 'Connecting', current: 'Up to date', stale: 'Decisions paused', refused: 'Not connected' })[review().status])
 onDestroy(() => { approvalTimer.pause(); unsubscribe(); token.set(''); model.close() })
 function submit() {
+  if (review().busy || connected()) return
   const key = scheduleKey().trim()
   if (mode() === 'create' && !first() && !second()) {
     void model.create(key, '', { sessionId: sessionId().trim(), bootId: bootId().trim(), resets: resets().trim(), first: false, second: false })

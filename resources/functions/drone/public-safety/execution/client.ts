@@ -117,6 +117,7 @@ export function openIncidentExecution(settings: ExecutionClientOptions) {
     closeStream(); reading = null
     for (const controller of pending) controller.abort()
     pending.clear()
+    if (view.connected) publish({ connected: false })
   }
   function current(version: number, scope: string | null) { return version === generation && context.available && scope === context.scope }
   async function refresh(): Promise<void> {

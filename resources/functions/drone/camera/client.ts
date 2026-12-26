@@ -8,6 +8,20 @@ export class CameraRequestError extends Error {
   }
 }
 
+function isCameraSnapshot(value: Record<string, unknown>): boolean {
+  const sources = ['stopped', 'replay', 'imx500']
+  const statuses = ['stopped', 'starting', 'running', 'error']
+  const states = ['idle', 'tracking', 'lost']
+  const tracking = value.tracking
+  if (!sources.includes(String(value.source)) || !statuses.includes(String(value.status)) || value.physicalFlightEnabled !== false) return false
+  if (value.sessionId !== null && typeof value.sessionId !== 'string') return false
+  if (value.error !== null && typeof value.error !== 'string') return false
+  if (value.image !== null && typeof value.image !== 'string') return false
+  if (!tracking || typeof tracking !== 'object' || Array.isArray(tracking)) return false
+  const t = tracking as Record<string, unknown>
+  return states.includes(String(t.state)) && typeof t.reason === 'string' && Array.isArray(t.candidates) && typeof t.confirmed === 'boolean'
+}
+
 export async function cameraRequest(token: string, command?: Record<string, unknown>, signal?: AbortSignal): Promise<CameraSnapshot> {
   if (!isValidBearerToken(token)) throw new CameraRequestError('Enter a valid operator token.', 401)
   const { signal: combined, cleanup } = withTimeoutSignal(signal, 10000)
@@ -29,6 +43,6 @@ export async function cameraRequest(token: string, command?: Record<string, unkn
   }
   catch { /* Non-JSON proxy or server error body handled below. */ }
   if (!response.ok) throw new CameraRequestError(typeof payload?.error === 'string' ? payload.error : `Camera request failed (${response.status})`, response.status)
-  if (!payload) throw new Error('Invalid camera response')
+  if (!payload || !isCameraSnapshot(payload)) throw new Error('Invalid camera response')
   return payload as unknown as CameraSnapshot
 }
