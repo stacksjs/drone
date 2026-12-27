@@ -22,10 +22,12 @@ DeltaResult ImuDeltaAccumulator::add(uint64_t at_us, const float (&angle)[3], co
     if (at_us <= last_us_) return DeltaResult::time_reversal;
     if (at_us - last_us_ > delta_max_increment_us) return DeltaResult::increment_gap;
     if (count_ >= delta_max_increments || at_us - from_us_ > delta_max_interval_us) return DeltaResult::interval_full;
+    const uint32_t dt_us = uint32_t(at_us - last_us_);
+    const float slope = previous_dt_us_ ? (float(dt_us) / float(previous_dt_us_)) / 6.0f : 0.0f;
     float a[3], n[3], middle[3], turned[3]{};
     for (unsigned i = 0; i < 3; ++i) {
-        a[i] = alpha_[i] + previous_angle_[i] / 6;
-        n[i] = nu_[i] + previous_velocity_[i] / 6;
+        a[i] = alpha_[i] + previous_angle_[i] * slope;
+        n[i] = nu_[i] + previous_velocity_[i] * slope;
         middle[i] = alpha_[i] + angle[i] / 2;
     }
     add_cross(beta_, a, angle, 0.5f);
@@ -40,6 +42,7 @@ DeltaResult ImuDeltaAccumulator::add(uint64_t at_us, const float (&angle)[3], co
         previous_angle_[i] = angle[i];
         previous_velocity_[i] = velocity[i];
     }
+    previous_dt_us_ = dt_us;
     last_us_ = at_us;
     ++count_;
     return DeltaResult::accepted;
@@ -64,6 +67,7 @@ bool ImuDeltaAccumulator::take(ImuDelta& delta) {
 bool ImuDeltaAccumulator::restart(uint64_t at_us) {
     if (at_us < last_us_) return false;
     from_us_ = last_us_ = at_us;
+    previous_dt_us_ = 0;
     clear();
     for (unsigned i = 0; i < 3; ++i) previous_angle_[i] = previous_velocity_[i] = 0;
     return true;

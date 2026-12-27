@@ -204,6 +204,13 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning, options?: {
           // Signed envelopes must not yield nested unsigned messages when signing is inactive,
           // even for unsupported message IDs during noise or corruption recovery.
           if (v2 && (pending[2]! & 1) !== 0 && !signing) { discard(length); continue }
+          // On a signed stream, reject MAVLink v1 or unsigned v2 headers before skipping unknown IDs.
+          if (signing && (!v2 || (pending[2]! & 1) === 0)) {
+            if (!unsynced) options?.onResync?.(frames.length)
+            unsynced = true
+            discard(1)
+            continue
+          }
           // No CRC extra is known for an unsupported message. Its payload
           // and checksum can contain start bytes or entire nested frames; only
           // skip the full envelope when not recovering from noise/corruption.

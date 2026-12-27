@@ -139,7 +139,7 @@ int main() {
         bool healthy = runtime.tick(start, start);
 #if DRONE_DELTA_BENCH
         // The recorded maximum execution time and trace pulse now include this work.
-        if (!deltas.poll(start)) {
+        if (healthy && !runtime.faulted() && !deltas.poll(start)) {
             healthy = false;
             runtime.fault(drone::deadline_fault);
         }
@@ -156,9 +156,11 @@ int main() {
             wire.response = true;
             fault_reported = true;
         }
-        wire.report(runtime, pre_report, ++iterations % 100 == 0);
 #if DRONE_SENSOR_BENCH
+        wire.report(runtime, pre_report, ++iterations % 100 == 0, !runtime.faulted() && sensors.has_pending());
         if (!runtime.faulted()) sensors.report(wire);
+#else
+        wire.report(runtime, pre_report, ++iterations % 100 == 0);
 #endif
         wire.flush_tx(io);
         // Include CRC32 framing and UART TX inside the hard 500 us deadline check and max_execution_us.

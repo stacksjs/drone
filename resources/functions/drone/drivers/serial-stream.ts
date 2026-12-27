@@ -179,8 +179,12 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
     accountUntil(receivedMs)
     skippedAt.clear()
     resyncedAt.clear()
-    const frames = decoder.push(chunk, readAt)
-    if (signing?.fault) return close('protocol-fault')
+    const frames: ReturnType<typeof decoder.push> = []
+    for (let offset = 0; offset < chunk.byteLength; offset += 65_536) {
+      const part = decoder.push(chunk.subarray(offset, offset + 65_536), readAt)
+      if (signing?.fault) return close('protocol-fault')
+      for (const frame of part) frames.push(frame)
+    }
     readNumber++
     input.bytes += chunk.byteLength
     input.decodedFrames += frames.length

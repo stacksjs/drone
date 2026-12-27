@@ -9,7 +9,7 @@ struct Wire {
     uint8_t rx[drone::frame_size]{}, tx[drone::sensor_frame_size]{};
     uint64_t rx_start_us = 0;
     unsigned received = 0, sent = 0, tx_size = 0;
-    bool response = false, periodic_pending = false;
+    bool response = false, periodic_pending = false, yield_sensor = false;
     void resync_rx(uint64_t now) {
         if (now < rx_start_us || now - rx_start_us > 20000) {
             received = 0;
@@ -22,7 +22,7 @@ struct Wire {
                 if (remain >= 4 && (rx[pos + 3] < 1 || rx[pos + 3] > 4)) continue;
                 std::memmove(rx, rx + pos, remain);
                 received = remain;
-                if (remain == 1) rx_start_us = now;
+                rx_start_us = now;
                 return;
             }
         }
@@ -80,16 +80,18 @@ struct Wire {
         for (unsigned i = 0; i < 32 && sent < tx_size && io.writable(); ++i)
             io.write(tx[sent++]);
     }
-    void report(drone::Runtime& runtime, uint64_t now, bool periodic) {
+    void report(drone::Runtime& runtime, uint64_t now, bool periodic, bool sensors_pending = false) {
         if (periodic) periodic_pending = true;
         if (sent != tx_size || (!response && !periodic_pending)) return;
+        if (sensors_pending && yield_sensor && !runtime.faulted()) return;
         drone::encode_into(runtime.status(now), tx);
         tx_size = drone::frame_size; sent = 0;
         response = false; periodic_pending = false;
+        if (sensors_pending) yield_sensor = true;
     }
     bool queue_sensor(const SensorFrame& frame) {
-        if (sent != tx_size || response) return false;
-        encode_sensor(frame, tx); tx_size = sensor_frame_size; sent = 0; return true;
+        if (sent != tx_size || (response && !yield_sensor)) return false;
+        encode_sensor(frame, tx); tx_size = sensor_frame_size; sent = 0; yield_sensor = false; return true;
     }
 };
 static_assert(sizeof(Wire) <= 224, "UART memory budget exceeded");

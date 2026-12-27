@@ -66,7 +66,17 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
     },
   })
   function stopPolling() { if (timer) { clearInterval(timer); timer = undefined } }
-  function fail(message = 'TCP connection closed') { if (!failed && !closed) { failed = true; connected = false; stopPolling(); decoder.reset(); session.transportLost(message); signing?.close?.(); socket?.destroy() } }
+  function halt(transportFault?: { message?: string }) {
+    if (failed || closed) return
+    failed = true
+    connected = false
+    stopPolling()
+    decoder.reset()
+    if (transportFault) session.transportLost(transportFault.message ?? 'TCP connection closed')
+    signing?.close?.()
+    socket?.destroy()
+  }
+  function fail(message = 'TCP connection closed') { halt({ message }) }
   function expireIo() {
     if (closed || failed) return true
     if (!matchedHeartbeat && connected && now() >= heartbeatDeadline) { fail('TCP matching heartbeat deadline expired'); return true }
@@ -96,7 +106,7 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
         for (const frame of frames) {
           if (!matchedHeartbeat && frame.id !== 0) continue
           const admitted = session.receive(frame, readAt)
-          if (session.protocol.faulted) { fail(); return }
+          if (session.protocol.faulted) { halt(); return }
           if (!admitted) continue
           if (frame.id === 0) matchedHeartbeat = true
         }
@@ -107,6 +117,7 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
   try {
     await new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(expired, Math.max(0, connectionDeadline - now()))
+      timeout.unref()
       function expired() { finish(new Error('TCP connection deadline expired')); fail('TCP connection deadline expired') }
       function finish(error?: Error) {
         clearTimeout(timeout); transport.off('connect', ready); transport.off('error', rejected); transport.off('close', disconnected)
@@ -128,7 +139,7 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
   timer = setInterval(() => {
     if (expireIo()) return
     session.protocol.tick()
-    if (session.protocol.faulted) fail()
+    if (session.protocol.faulted) halt()
   }, 25)
   timer.unref()
   return {

@@ -146,7 +146,8 @@ int main() {
         auto h2 = command(drone::Kind::hello, 1, 0); h2.boot = 0;
         uint8_t valid[drone::frame_size]; drone::encode(h2, valid);
         u2.input[0] = 'D'; u2.input[1] = 'R';
-        std::memset(u2.input + 2, 0, 58); // Corrupt prefix bytes
+        u2.input[2] = drone::protocol_version; u2.input[3] = uint8_t(drone::Kind::hello);
+        std::memset(u2.input + 4, 0, 56); // Corrupt payload/CRC with valid 4-byte header so CRC fails -> resync_rx
         std::memcpy(u2.input + 60, valid, 4); // Start of valid frame inside corrupt 64-byte window
         u2.size = 32; u2.read_at = 0;
         w2.poll(r2, 1000, u2); // Receives bytes 0..31 at t=1000

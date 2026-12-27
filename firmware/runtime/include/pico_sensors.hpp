@@ -166,7 +166,7 @@ struct PicoSensors {
             imu_fault_deferred = false;
             SensorFrame fault{};
             fault.length = 16;
-            const uint64_t fault_at = imu_fault_us ? imu_fault_us : now;
+            const uint64_t fault_at = (imu_fault_us && now >= imu_fault_us && now - imu_fault_us <= 45000) ? imu_fault_us : now;
             imu_fault_us = 0;
             publish(0, fault, fault_at, true);
         }
@@ -196,7 +196,10 @@ struct PicoSensors {
             }
             frame = SensorFrame{};
             if (gnss.feed(uint8_t(dr & 0xffu), now, frame)) {
-                publish(2, frame, now, false, gnss_uart_overrun || gnss_deferred_overrun);
+                const bool had_error = gnss_uart_error || gnss_deferred_fault;
+                const bool had_overrun = gnss_uart_overrun || gnss_deferred_overrun;
+                if (had_error && !had_overrun) frame.flags |= sensor_timing_unvalidated;
+                publish(2, frame, now, false, had_overrun);
                 gnss_deferred_overrun = false;
                 gnss_deferred_fault = false;
                 gnss_uart_error = false;
@@ -215,6 +218,7 @@ struct PicoSensors {
             gnss_deferred_overrun = false;
         }
     }
+    bool has_pending() const { return available[0] || available[1] || available[2]; }
     void report(Wire& wire) {
         for (unsigned i = 0; i < 3; ++i) {
             unsigned index = (next + i) % 3;

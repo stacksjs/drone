@@ -57,7 +57,7 @@ struct Bmp280 {
         uint8_t id = 0, status = 0;
         if (!bus.read(0xd0, &id, 1) || id != 0x58 || !bus.write(0xe0, 0xb6)) return false;
         bus.wait_us(4000);
-        if (!bus.read(0xf3, &status, 1) || (status & 1) || !bus.read(0x88, trim, 24)) return false;
+        if (!bus.read(0xf3, &status, 1) || (status & 0xf7u) != 0 || !bus.read(0x88, trim, 24)) return false;
         const bool valid_t1 = (trim[0] || trim[1]) && !(trim[0] == 255 && trim[1] == 255);
         const bool valid_p1 = (trim[6] || trim[7]) && !(trim[6] == 255 && trim[7] == 255);
         initialized = valid_t1 && valid_p1;
@@ -70,7 +70,9 @@ struct Bmp280 {
     }
     template<class Bus> int sample(Bus& bus, uint64_t now, SensorFrame& f) {
         if (!initialized) return -1;
-        if (!pending || now < triggered_us || now - triggered_us < 10000) return 0;
+        if (!pending) return 0;
+        if (now < triggered_us) { pending = false; ready = false; return -1; }
+        if (now - triggered_us < 10000) return 0;
         if (now - triggered_us > 45000) { pending = false; ready = false; return -1; }
         // Split status poll (0xf3) and 6-byte readout (0xf7) across two ticks so worst-case
         // I2C timeout stays well below the 500 us hard tick deadline.

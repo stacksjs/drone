@@ -121,14 +121,15 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
 
   function drainStaleInput(fd: number) {
     // Discard any pre-stty bytes queued in the kernel tty input buffer at the old baud/line settings.
+    let eintrRetries = 0
     for (let i = 0; i < 32; i++) {
       try {
         const drained = readSync(fd, buffer, 0, buffer.length, null)
-        if (drained === 0) break
+        if (drained === 0) throw new Error('Serial device disconnected while opening')
       }
       catch (error) {
         const code = (error as NodeJS.ErrnoException).code
-        if (code === 'EINTR') continue
+        if (code === 'EINTR' && ++eintrRetries <= 16) { i--; continue }
         if (code === 'EAGAIN' || code === 'EWOULDBLOCK') break
         throw error
       }

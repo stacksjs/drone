@@ -26,7 +26,7 @@ public:
     uint32_t pending() const { return count_; }
 private:
     uint64_t from_us_, last_us_;
-    uint32_t count_ = 0;
+    uint32_t count_ = 0, previous_dt_us_ = 0;
     float alpha_[3]{}, beta_[3]{}, nu_[3]{}, scul_[3]{}, previous_angle_[3]{}, previous_velocity_[3]{};
     void clear();
 };
