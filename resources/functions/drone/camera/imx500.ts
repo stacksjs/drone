@@ -36,7 +36,7 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
     catch (error) { clock.close(); throw error }
   }
   const child = launch()
-  let stopped = false, exited = false, clockClosed = false
+  let stopped = false, failing = false, exited = false, clockClosed = false
   let termination: ReturnType<typeof setTimeout> | undefined
   let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null
   let stderrReader: ReadableStreamDefaultReader<Uint8Array> | null = null
@@ -51,8 +51,10 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
     if (stderrReader) { void stderrReader.cancel().catch(() => {}) }
     if (exited) return
     try { child.kill() } catch { /* already exited */ }
-    termination = setTimeout(() => { if (!exited) { try { child.kill('SIGKILL') } catch { /* already exited */ } } }, 1000)
-    termination.unref()
+    if (!termination) {
+      termination = setTimeout(() => { if (!exited) { try { child.kill('SIGKILL') } catch { /* already exited */ } } }, 1000)
+      termination.unref()
+    }
   }
   function fail(message: string) {
     if (stopped) return
@@ -122,6 +124,7 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
       }
     }
     catch (error) {
+      failing = true
       terminate()
       await Promise.race([stderrDone, Bun.sleep(100)])
       const messageDetail = error instanceof Error ? sanitizeWorkerStderr(error.message) : null
@@ -135,7 +138,7 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
   const exitedDone = child.exited.then(async (code) => {
     exited = true
     if (termination) clearTimeout(termination)
-    if (!stopped) {
+    if (!stopped && !failing) {
       await Promise.race([stderrDone, Bun.sleep(100)])
       const detail = sanitizeWorkerStderr(stderrTail)
       fail(detail

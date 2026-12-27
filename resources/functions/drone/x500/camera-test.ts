@@ -1,7 +1,7 @@
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { runBoundedHostProcess } from '../../host/process'
 import { captureSingleStill } from '../payloads/artifact'
 import { resolveCameraPython } from '../camera/python'
 import { runPayloadBench } from '../payloads/bench'
@@ -148,8 +148,21 @@ export async function runX500CameraTest(options: { live?: boolean, output?: stri
 
     const sdkScript = resolve(rootDir, 'tests/hardware/check_imx500_sdk.py')
     if (python && pyOk && existsSync(sdkScript)) {
-      const sdk = spawnSync(python, [sdkScript], { cwd: rootDir, encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL', maxBuffer: 65_536, env: { ...process.env, LC_ALL: 'C' } })
-      const sdkOk = !sdk.error && sdk.status === 0
+      let sdkOk = false
+      try {
+        const sdk = await runBoundedHostProcess([python, sdkScript], {
+          cwd: rootDir,
+          timeoutMs: 15000,
+          stdoutBytes: 65_536,
+          stderrBytes: 65_536,
+          env: { ...process.env, LC_ALL: 'C' },
+          label: 'IMX500 SDK contract check',
+        })
+        sdkOk = sdk.exitCode === 0
+      }
+      catch {
+        sdkOk = false
+      }
       steps.push({
         id: 'imx500-sdk-contract',
         title: 'Picamera2 IMX500 SDK tensor/crop contract check',

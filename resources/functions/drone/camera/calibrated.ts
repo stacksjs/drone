@@ -112,10 +112,15 @@ export function createCalibratedCamera(calibration: VisionCalibration, heldOut: 
     pixel[0] = (pixel[0] * i.fx + i.cx - crop[0]) * width / crop[2]
     pixel[1] = (pixel[1] * i.fy + i.cy - crop[1]) * height / crop[3]
   }
-  function project(x: number, y: number): [number, number] | null {
+  function projectEdge(x: number, y: number): [number, number] | null {
     const pixel: [number, number] = [0, 0]
     projectInto(x, y, pixel)
     return pixel[0] >= 0 && pixel[0] <= c.output.width && pixel[1] >= 0 && pixel[1] <= c.output.height ? pixel : null
+  }
+  function projectRaster(x: number, y: number): [number, number] | null {
+    const pixel: [number, number] = [0, 0]
+    projectInto(x, y, pixel)
+    return pixel[0] >= 0 && pixel[0] < c.output.width && pixel[1] >= 0 && pixel[1] < c.output.height ? pixel : null
   }
   return {
     /** Map an ideal output pixel centre to the distorted source in outer-edge coordinates. */
@@ -124,7 +129,7 @@ export function createCalibratedCamera(calibration: VisionCalibration, heldOut: 
       number(v, 0, height, 'row')
       const x = (crop[0] + u * crop[2] / width - i.cx) / i.fx
       const y = (crop[1] + v * crop[3] / height - i.cy) / i.fy
-      return Math.hypot(x, y) <= 2 ? project(x, y) : null
+      return Math.hypot(x, y) <= 2 ? projectEdge(x, y) : null
     },
     /** Nearest source RGBA byte offsets. Pixel centres outside the lens or raster are gaps. */
     sourceOffsets() {
@@ -166,7 +171,7 @@ export function createCalibratedCamera(calibration: VisionCalibration, heldOut: 
       const [w, x, y, z] = c.extrinsics.quaternionWxyz
       const optical = rotate([w, -x, -y, -z], translated)
       if (optical[2] < report.minDepthM || optical[2] > report.maxDepthM || Math.hypot(optical[0], optical[1]) / optical[2] > 2) return null
-      return project(optical[0] / optical[2], optical[1] / optical[2])
+      return projectRaster(optical[0] / optical[2], optical[1] / optical[2])
     },
     projectBodyPointVisible(dx: number, dy: number, dz: number): boolean {
       if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)

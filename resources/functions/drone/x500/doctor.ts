@@ -11,7 +11,7 @@ import { defaultRpicamHelloBin, maxImx500ModelBytes, piCameraPythonProbeCode, re
 import type { DroneEnvInspection } from './env'
 import { inspectDroneEnv } from './env'
 import type { SerialDiscoveryReport } from './usb'
-import { createLinuxUsbAdapters, discoverSerialControllers } from './usb'
+import { createLinuxUsbAdapters, discoverSerialControllers, parseModemManagerStatus } from './usb'
 
 export type DoctorCheckStatus = 'pass' | 'warn' | 'fail' | 'skip'
 export type DoctorCategory = 'runtime' | 'config' | 'pi5' | 'camera' | 'x500-usb'
@@ -110,7 +110,7 @@ async function cachedFileSha256Async(path: string, maxBytes: number): Promise<st
     if (cachedModelDigest && cachedModelDigest.path === path && cachedModelDigest.realPath === realPath && cachedModelDigest.dev === stat.dev && cachedModelDigest.ino === stat.ino && cachedModelDigest.size === stat.size && cachedModelDigest.mtimeMs === stat.mtimeMs && cachedModelDigest.ctimeMs === stat.ctimeMs) {
       return cachedModelDigest.sha256
     }
-    const handle = await openAsync(realPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    const handle = await openAsync(realPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
     try {
       const fstat = await handle.stat()
       if (!fstat.isFile() || fstat.size > maxBytes) return null
@@ -124,6 +124,9 @@ async function cachedFileSha256Async(path: string, maxBytes: number): Promise<st
         if (total > maxBytes) return null
         hash.update(chunk.subarray(0, bytesRead))
       }
+      if (total !== fstat.size) return null
+      const postStat = await handle.stat()
+      if (postStat.dev !== fstat.dev || postStat.ino !== fstat.ino || postStat.size !== fstat.size || postStat.mtimeMs !== fstat.mtimeMs || postStat.ctimeMs !== fstat.ctimeMs) return null
       const sha256 = hash.digest('hex')
       cachedModelDigest = { path, realPath, dev: fstat.dev, ino: fstat.ino, size: fstat.size, mtimeMs: fstat.mtimeMs, ctimeMs: fstat.ctimeMs, sha256 }
       return sha256
@@ -274,9 +277,7 @@ export async function runX500DoctorAsync(options: { rootDir?: string, probes?: D
         asyncGroups = res.ok ? res.stdout.trim().split(/\s+/).filter(Boolean) : null
       }),
       runHostProbeAsync('systemctl', ['is-active', 'ModemManager'], 1500).then((res) => {
-        const status = res.stdout.trim()
-        if (status === 'active') asyncModemManager = true
-        else if (status === 'inactive' || status === 'failed' || status === 'unknown' || status === 'dead') asyncModemManager = false
+        asyncModemManager = parseModemManagerStatus(res.stdout, base.fileExists('/run/ModemManager'))
       }),
     ]
     const commands: Array<[string, string[]]> = []
@@ -657,9 +658,24 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
 
     const bootConfig = probes.readText('/boot/firmware/config.txt') ?? probes.readText('/boot/config.txt')
     if (bootConfig !== null) {
-      const disabledAutoDetect = /^\s*camera_auto_detect\s*=\s*0\b/m.test(bootConfig)
-      const explicitImx500 = /^\s*dtoverlay\s*=\s*imx500\b/m.test(bootConfig)
-      if (disabledAutoDetect && !explicitImx500) {
+      let activeSection = true
+      let autoDetectValue: string | null = null
+      let explicitImx500 = false
+      for (const rawLine of bootConfig.split(/\r?\n/)) {
+        const line = rawLine.replace(/#.*$/, '').trim()
+        if (!line) continue
+        const sectionMatch = /^\[([^\]]+)\]$/.exec(line)
+        if (sectionMatch) {
+          const section = sectionMatch[1]!.trim().toLowerCase()
+          activeSection = section === 'all' || section === 'pi5'
+          continue
+        }
+        if (!activeSection) continue
+        const autoMatch = /^camera_auto_detect\s*=\s*(\S+)/i.exec(line)
+        if (autoMatch) autoDetectValue = autoMatch[1]!
+        if (/^dtoverlay\s*=\s*imx500(?:[,\s]|$)/i.test(line)) explicitImx500 = true
+      }
+      if (autoDetectValue === '0' && !explicitImx500) {
         checks.push({
           id: 'camera-boot-config',
           category: 'camera',
@@ -716,7 +732,14 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
           pid: controller.productId?.toLowerCase() ?? null,
         }))
         .filter((pair): pair is { vid: string, pid: string | null } => typeof pair.vid === 'string' && /^[0-9a-f]{4}$/.test(pair.vid))
-      const targetPairs = detectedPairs.length > 0 ? detectedPairs : [{ vid: '3185', pid: null }]
+      const targetPairs = detectedPairs.length > 0
+        ? detectedPairs
+        : [
+            { vid: '3185', pid: null },
+            { vid: '2dae', pid: null },
+            { vid: '26ac', pid: null },
+            { vid: '1209', pid: '5740' },
+          ]
       const activeUdevLines = udevRule
         ? udevRule
             .split(/\r?\n/)
@@ -726,12 +749,13 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
       const udevIgnoresPixhawk = targetPairs.every(({ vid, pid }) =>
         activeUdevLines.some((line) => {
           if (!/ENV\{ID_MM_DEVICE_IGNORE\}\s*=\s*(?:"1"|'1')/.test(line)) return false
+          if (!/SUBSYSTEM\s*==\s*(?:"(?:tty|usb)"|'(?:tty|usb)')/i.test(line)) return false
           const lower = line.toLowerCase()
-          const matchesVendor = lower.includes(`idvendor}=="${vid}"`) || lower.includes(`idvendor}=='${vid}'`)
+          const matchesVendor = new RegExp(`attrs?\\{idvendor\\}\\s*==\\s*["']${vid}["']`).test(lower)
           if (!matchesVendor) return false
-          const hasProductRule = /idproduct\}\s*==\s*["'][0-9a-f]{4}["']/.test(lower)
+          const hasProductRule = /attrs?\{idproduct\}\s*==\s*["'][0-9a-f]{4}["']/.test(lower)
           if (!hasProductRule) return true
-          return pid !== null && (lower.includes(`idproduct}=="${pid}"`) || lower.includes(`idproduct}=='${pid}'`))
+          return pid !== null && new RegExp(`attrs?\\{idproduct\\}\\s*==\\s*["']${pid}["']`).test(lower)
         }),
       )
       checks.push({

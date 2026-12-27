@@ -211,6 +211,7 @@ def payload_main(session, full_still=False):
             if not isinstance(value, dict) or value.get("sequence") != sync_sequence:
                 raise ValueError("Capture requires fresh clock synchronization")
             sequence, start_ms, deadline_ms = payload_command(value, session, boot_id, sequence, time.monotonic_ns() / 1000000)
+            in_flight = True
             job = None
             while _payload_running:
                 remaining_s = (deadline_ms - time.monotonic_ns() / 1000000) / 1000
@@ -242,9 +243,12 @@ def payload_main(session, full_still=False):
                         raise TimeoutError("Capture encoding/ACK exceeded deadline")
                     packet = {"version": 1, "kind": "capture", "sessionId": session, "bootId": boot_id, "sequence": sequence, "capturedMonotonicMs": timing[0], "clockUncertaintyMs": timing[1], "exposureTimeUs": timing[2], "acknowledgedMonotonicMs": acknowledged_ms, "width": size[0], "height": size[1], "jpeg": base64.b64encode(jpeg).decode("ascii")}
                     print(json.dumps(packet, allow_nan=False, separators=(",", ":")), flush=True)
+                    in_flight = False
                     break
                 finally:
                     request.release()
+            if in_flight:
+                raise SystemExit(1)
     finally:
         exc_active = sys.exc_info()[0] is not None
         with contextlib.redirect_stdout(sys.stderr):

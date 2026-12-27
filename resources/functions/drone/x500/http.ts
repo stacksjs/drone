@@ -51,7 +51,7 @@ export function x500ReadinessResponse(options: { fresh?: boolean } = {}): Respon
   try {
     const state = readinessState()
     const now = performance.now()
-    if (options.fresh || !state.cachedPayload || now - state.cachedAtMs > cacheTtlMs) {
+    if (options.fresh || !state.cachedPayload || now < state.cachedAtMs || now - state.cachedAtMs > cacheTtlMs) {
       state.generation++
       state.inFlight = null
       state.cachedPayload = publicX500Readiness(runX500Doctor())
@@ -88,7 +88,7 @@ export async function x500ReadinessAsyncResponse(
     const clock = options.now ?? (() => performance.now())
     const runProbe = options.probe ?? runX500DoctorAsync
     const now = clock()
-    if (!options.fresh && state.cachedPayload && now - state.cachedAtMs <= cacheTtlMs) {
+    if (!options.fresh && state.cachedPayload && now >= state.cachedAtMs && now - state.cachedAtMs <= cacheTtlMs) {
       return Response.json(state.cachedPayload, { headers })
     }
     if (options.fresh) {

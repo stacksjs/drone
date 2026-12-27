@@ -176,14 +176,32 @@ export function identifyFlightControllerUsb(vendorId: string | null, productId: 
   const pid = productId.trim().toLowerCase()
   const exact = knownUsbCatalog[`${vid}:${pid}`]
   if (exact) {
-    if (vid === '0483' && pid === '5740' && (!product || !/pixhawk|px4|ardupilot|betaflight|inav|chibios|fmu|cube|holybro|matek|kakute|omnibus|speedybee|flight/i.test(product))) {
-      return {
-        label: 'STM32 Virtual COM Port (Unconfirmed Device)',
-        kind: 'usb-uart',
-        suggestedDriver: null,
-        defaultBaud: 115200,
-        notes: 'Generic STM32 VCP without autopilot product string. Pass --serial and --driver explicitly if this is a flight controller.',
+    if (vid === '0483' && pid === '5740') {
+      if (!product || !/pixhawk|px4|ardupilot|betaflight|inav|chibios|fmu|cube|holybro|matek|kakute|omnibus|speedybee|flight/i.test(product)) {
+        return {
+          label: 'STM32 Virtual COM Port (Unconfirmed Device)',
+          kind: 'usb-uart',
+          suggestedDriver: null,
+          defaultBaud: 115200,
+          notes: 'Generic STM32 VCP without autopilot product string. Pass --serial and --driver explicitly if this is a flight controller.',
+        }
       }
+      if (/bootloader/i.test(product)) {
+        return {
+          label: `${exact.label} (Bootloader)`,
+          kind: 'bootloader',
+          suggestedDriver: null,
+          defaultBaud: exact.defaultBaud,
+          notes: 'Bootloader interface detected. Wait for application startup before opening telemetry.',
+        }
+      }
+      if (/ardupilot|chibios|cube/i.test(product)) {
+        return { ...exact, suggestedDriver: 'ardupilot' }
+      }
+      if (/px4|pixhawk|fmu|holybro/i.test(product)) {
+        return exact
+      }
+      return { ...exact, suggestedDriver: null }
     }
     if (product && /bootloader/i.test(product) && exact.kind === 'flight-controller') {
       return {
@@ -250,15 +268,20 @@ function listSymlinkTargets(dir: string): { linkPath: string, targetPath: string
   return result
 }
 
+export function parseModemManagerStatus(stdout: string, hasRunDir: boolean): boolean | null {
+  const state = stdout.trim()
+  if (state === 'active' || state === 'activating' || state === 'reloading') return true
+  if (state === 'inactive' || state === 'failed' || state === 'unknown' || state === 'dead' || state === 'deactivating') return false
+  return hasRunDir ? true : null
+}
+
 function checkModemManager(): boolean | null {
   if (process.platform !== 'linux') return null
   try {
     const res = spawnSync('systemctl', ['is-active', 'ModemManager'], { encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL' })
-    if (res.error) return existsSync('/run/ModemManager') ? true : null
-    const state = res.stdout.trim()
-    if (state === 'active' || state === 'activating' || state === 'reloading') return true
-    if (state === 'inactive' || state === 'failed' || state === 'unknown' || state === 'dead' || state === 'deactivating') return false
-    return existsSync('/run/ModemManager') ? true : null
+    const hasRunDir = existsSync('/run/ModemManager')
+    if (res.error) return hasRunDir ? true : null
+    return parseModemManagerStatus(res.stdout ?? '', hasRunDir)
   }
   catch {
     return null

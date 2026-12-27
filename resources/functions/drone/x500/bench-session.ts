@@ -1,6 +1,7 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { writePrivateFile } from '@stacksjs/storage/private-file'
 import type { AutopilotDriverId } from '../drivers/profiles'
 import { openSerialTelemetry, telemetrySerialRates } from '../serial'
 import { createSimulator } from '../simulator'
@@ -138,6 +139,9 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
 
   try {
     const fullDoctor = await runX500DoctorAsync({ rootDir: options.rootDir })
+    if (options.signal?.aborted) {
+      throw new Error('Bench snapshot cancelled after host readiness check')
+    }
     const pubDoctor = publicX500Readiness(fullDoctor)
     const simulationSmoke = runSimulationSmoke()
 
@@ -148,19 +152,25 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
 
     const files: string[] = []
 
-    const writePrivate = (name: string, content: string) => {
-      writeFileSync(join(outDir, name), content, { encoding: 'utf8', mode: 0o600 })
+    const writePrivate = async (name: string, content: string) => {
+      await writePrivateFile(join(outDir, name), content, { exclusive: true, syncDir: true })
       files.push(name)
     }
 
-    writePrivate('doctor.json', JSON.stringify(pubDoctor, null, 2) + '\n')
-    writePrivate('simulation-smoke.json', JSON.stringify(simulationSmoke, null, 2) + '\n')
+    await writePrivate('doctor.json', JSON.stringify(pubDoctor, null, 2) + '\n')
+    await writePrivate('simulation-smoke.json', JSON.stringify(simulationSmoke, null, 2) + '\n')
 
     if (telemetrySeconds > 0) {
       const controller = fullDoctor.usb.uniqueController
+      const matchedController = options.serialDevice
+        ? fullDoctor.usb.controllers.find(c =>
+            options.serialDevice === c.preferredPath
+            || options.serialDevice === c.devPath
+            || c.byIdPaths.includes(options.serialDevice!)
+            || c.byPathPaths.includes(options.serialDevice!)) ?? null
+        : controller
       const device = options.serialDevice ?? (controller?.readable ? controller.preferredPath : undefined)
-      const matchesUniqueController = !options.serialDevice || (controller !== null && (options.serialDevice === controller.preferredPath || options.serialDevice === controller.devPath || controller.byIdPaths.includes(options.serialDevice) || controller.byPathPaths.includes(options.serialDevice)))
-      const driver: AutopilotDriverId = options.driver ?? (matchesUniqueController ? controller?.recognized?.suggestedDriver : null) ?? 'px4'
+      const driver: AutopilotDriverId = options.driver ?? matchedController?.recognized?.suggestedDriver ?? 'px4'
       if (process.platform !== 'linux') {
         note = 'Skipped serial capture (direct serial telemetry requires Linux on Raspberry Pi 5).'
       }
@@ -192,7 +202,7 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
           }
         }
         const receipt = reader.report()
-        writePrivate('serial-receipt.json', JSON.stringify(receipt, null, 2) + '\n')
+        await writePrivate('serial-receipt.json', JSON.stringify(receipt, null, 2) + '\n')
         receiptFile = 'serial-receipt.json'
         review = reviewSerialReceipt(receipt)
         captured = true
@@ -220,8 +230,8 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
       physicalFlightEnabled: false,
     }
 
-    writePrivate('BENCH-REPORT.md', buildBenchMarkdown(result))
-    writePrivate('summary.json', JSON.stringify(result, null, 2) + '\n')
+    await writePrivate('BENCH-REPORT.md', buildBenchMarkdown(result))
+    await writePrivate('summary.json', JSON.stringify(result, null, 2) + '\n')
     return result
   }
   catch (error) {

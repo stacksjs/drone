@@ -356,13 +356,14 @@ export function formatX500UdevRules(): string {
 }
 
 function escapeSystemdWorkingDirectory(raw: string, isDefault: boolean): string {
-  if (/[\x00-\x1f\x7f]/.test(raw) || raw.length === 0 || raw.endsWith('\\')) {
-    throw new RangeError('Invalid systemd workdir: must be a single non-empty line without control characters or trailing backslash')
+  if (/[\x00-\x1f\x7f]/.test(raw) || raw.length === 0 || raw.trim() !== raw || raw.endsWith('\\')) {
+    throw new RangeError('Invalid systemd workdir: must be a single non-empty line without control characters, surrounding whitespace or trailing backslash')
   }
-  if (!isDefault && (!raw.startsWith('/') && !raw.startsWith('~'))) {
-    throw new RangeError('Invalid systemd workdir: must be an absolute path starting with / or ~')
-  }
-  return isDefault ? raw : raw.replace(/%/g, '%%')
+  if (isDefault) return raw
+  if (raw === '~') return '~'
+  if (raw.startsWith('~/')) return `%h/${raw.slice(2).replace(/%/g, '%%')}`
+  if (raw.startsWith('/')) return raw.replace(/%/g, '%%')
+  throw new RangeError('Invalid systemd workdir: must be an absolute path starting with /, ~ or ~/')
 }
 
 function escapeSystemdExecPath(raw: string, label: string, isDefault: boolean): string {

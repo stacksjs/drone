@@ -62,13 +62,13 @@ export function createSensorReplay(input: unknown, options: { onUpdate?: (snapsh
         if (Math.min(recordAt, anchorAt) > nowMs) break
         if (refresh && anchorAt <= recordAt) {
           const next = restoreAnchor(refresh.anchor, dataset.anchor.source)
-          pipeline.reanchor({ ...next, localMs: next.localMs - offsetMs }, anchorAt); anchorCursor++
+          pipeline.reanchor({ ...next, localMs: next.localMs - offsetMs }, anchorAt); anchorCursor++; now = anchorAt
           options.onUpdate?.(pipeline.snapshot(anchorAt))
         }
         else if (item) {
           if (pipeline.ingest(Uint8Array.fromHex(item.hex), recordAt).accepted) accepted++
+          cursor++; now = recordAt
           options.onUpdate?.(pipeline.snapshot(recordAt))
-          cursor++
         }
       }
       now = nowMs

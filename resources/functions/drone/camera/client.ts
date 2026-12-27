@@ -13,13 +13,15 @@ function isCameraSnapshot(value: Record<string, unknown>): boolean {
   const statuses = ['stopped', 'starting', 'running', 'error']
   const states = ['idle', 'tracking', 'lost']
   const tracking = value.tracking
-  if (!sources.includes(String(value.source)) || !statuses.includes(String(value.status)) || value.physicalFlightEnabled !== false) return false
+  if (typeof value.source !== 'string' || !sources.includes(value.source)
+    || typeof value.status !== 'string' || !statuses.includes(value.status)
+    || value.physicalFlightEnabled !== false) return false
   if (value.sessionId !== null && typeof value.sessionId !== 'string') return false
   if (value.error !== null && typeof value.error !== 'string') return false
-  if (value.image !== null && typeof value.image !== 'string') return false
+  if (value.image !== null && (typeof value.image !== 'string' || !value.image.startsWith('data:image/jpeg;base64,/9j/'))) return false
   if (!tracking || typeof tracking !== 'object' || Array.isArray(tracking)) return false
   const t = tracking as Record<string, unknown>
-  return states.includes(String(t.state)) && typeof t.reason === 'string' && Array.isArray(t.candidates) && typeof t.confirmed === 'boolean'
+  return typeof t.state === 'string' && states.includes(t.state) && typeof t.reason === 'string' && Array.isArray(t.candidates) && typeof t.confirmed === 'boolean'
 }
 
 export async function cameraRequest(token: string, command?: Record<string, unknown>, signal?: AbortSignal): Promise<CameraSnapshot> {

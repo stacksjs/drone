@@ -67,14 +67,27 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
     reanchor(input: SensorClockAnchor, nowMs: number) {
       if (invalidAnchor === 'clock-discontinuity') throw new RangeError('Sensor pipeline clock discontinuity is terminal; create a new pipeline')
       const next = validateSensorAnchor(input)
-      clock(nowMs)
+      if (!Number.isFinite(nowMs) || nowMs < lastNow) {
+        clock(nowMs)
+        return
+      }
       if (next.source !== anchor.source || next.localMs <= anchor.localMs || next.localMs > nowMs || nowMs - next.localMs > 20) throw new RangeError('Clock refresh must be fresh, ordered and retain its evidence source')
+      const remapped: Array<{ observation: SensorObservation, estimatedCaptureMs: number }> = []
       if (next.bootId === anchor.bootId) {
         const deltaUs = Number(next.boardUs - anchor.boardUs)
         const skewUs = Math.abs((next.localMs - anchor.localMs) * 1000 - deltaUs)
         const boundUs = anchor.uncertaintyUs + next.uncertaintyUs + (next.localMs - anchor.localMs) * anchor.driftPpm / 1000
         if (deltaUs <= 0 || !Number.isSafeInteger(deltaUs) || skewUs > boundUs) throw new RangeError('Clock refresh disagrees with the existing board clock')
-        for (const state of Object.values(states)) if (state.observation) state.observation.estimatedCaptureMs = Math.min(nowMs, next.localMs + Number(state.observation.capturedUs - next.boardUs) / 1000)
+        for (const state of Object.values(states)) {
+          if (!state.observation) continue
+          const obsDeltaUs = Number(state.observation.capturedUs - next.boardUs)
+          if (!Number.isSafeInteger(obsDeltaUs)) throw new RangeError('Clock refresh exceeds safe observation timestamp range')
+          remapped.push({ observation: state.observation, estimatedCaptureMs: Math.min(state.observation.receivedAtMs, next.localMs + obsDeltaUs / 1000) })
+        }
+      }
+      clock(nowMs)
+      if (next.bootId === anchor.bootId) {
+        for (const item of remapped) item.observation.estimatedCaptureMs = item.estimatedCaptureMs
       }
       else for (const kind of sensorKinds) states[kind] = { fault: 'board-boot-changed' }
       anchor = next; invalidAnchor = null
