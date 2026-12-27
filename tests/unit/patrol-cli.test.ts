@@ -3,7 +3,7 @@ import { command } from '@stacksjs/testing'
 import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runClosedStdoutProcess } from '../helpers/spawn-isolated'
+import { runClosedStdoutProcess, runTestSpawnSync } from '../helpers/spawn-isolated'
 
 test('native patrol command defaults to one bounded neutral JSON summary with no decisions or authority', async () => {
   const run = await command(['patrol:simulate']).withTimeout(60000)
@@ -248,7 +248,7 @@ test('native decision reader accepts exactly 8192 bytes but refuses oversized in
     const link = join(directory, 'link.json')
     await symlink(path, link)
     const fifo = join(directory, 'decisions.fifo')
-    expect(Bun.spawnSync(['mkfifo', fifo]).exitCode).toBe(0)
+    expect(runTestSpawnSync('mkfifo', [fifo], { timeout: 10_000 }).status).toBe(0)
     for (const invalid of [link, directory, fifo]) {
       const result = await command(['patrol:simulate', '--decisions', invalid, '--unsigned-local-review']).withTimeout(60000)
       expect(result.exitCode).toBe(1)

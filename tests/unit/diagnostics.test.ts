@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { reapPidGroup, waitForClose } from '../helpers/spawn-isolated'
+import { reapPidGroup, runTestSpawnSync, waitForClose } from '../helpers/spawn-isolated'
 import { openDiagnosticsRecorder } from '../../resources/functions/drone/diagnostics/recorder'
 import { parseDiagnosticsJournal } from '../../resources/functions/drone/diagnostics/journal'
 
@@ -148,7 +148,16 @@ test('a killed recorder leaves a recoverable, durable prefix without pretending 
     timer = setTimeout(() => reapPidGroup(child?.pid, 'SIGKILL'), 30000)
     const first = await new Promise<string>((resolveReady, rejectReady) => {
       let buf = ''
+      let totalBytes = 0
+      const maxReadyBytes = 65_536
       const onData = (chunk: Buffer) => {
+        totalBytes += chunk.byteLength
+        if (totalBytes > maxReadyBytes) {
+          cleanup()
+          reapPidGroup(child?.pid, 'SIGKILL')
+          rejectReady(new Error('Crash fixture stdout exceeded 64 KiB before ready'))
+          return
+        }
         buf += chunk.toString('utf8')
         if (buf.includes('ready')) { cleanup(); resolveReady(buf) }
       }
@@ -307,7 +316,7 @@ test('regular-file input rejects devices and named pipes without waiting for a w
   const root = await mkdtemp(join(tmpdir(), 'drone-diagnostics-fifo-'))
   try {
     const path = join(root, 'pipe')
-    expect(Bun.spawnSync(['mkfifo', path]).exitCode).toBe(0)
+    expect(runTestSpawnSync('mkfifo', [path], { timeout: 10_000 }).status).toBe(0)
     await expect(readDiagnosticsFile(path)).rejects.toThrow('regular')
   }
   finally { await rm(root, { recursive: true, force: true }) }

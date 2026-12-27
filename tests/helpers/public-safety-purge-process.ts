@@ -14,7 +14,9 @@ export async function qualifyPurgeProcessRecovery(stage: 'unlink-before-result-c
     const env = { ...process.env, APP_ENV: 'test', NODE_ENV: 'test', APP_DEBUG: 'false', DEBUG: 'false', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(root, 'access.sqlite') }
     const running = spawn(process.execPath, [...args, 'create', stage], { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     child = running
-    const output = collectStream(running.stdout), errors = collectStream(running.stderr), exited = waitForClose(running)
+    const onOverflow = () => reapPidGroup(running.pid, 'SIGKILL')
+    const output = collectStream(running.stdout, undefined, onOverflow), errors = collectStream(running.stderr, undefined, onOverflow), exited = waitForClose(running)
+    output.catch(() => {}); errors.catch(() => {})
     const deadline = performance.now() + 90000
     while (!await Bun.file(join(root, 'purge-process-paused.json')).exists() && running.exitCode === null && running.signalCode === null && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
     if (!await Bun.file(join(root, 'purge-process-paused.json')).exists()) { reapPidGroup(running.pid, 'SIGKILL'); await exited; throw new Error(`Actual unlink/result COMMIT barrier was not observed\n${await output}\n${await errors}`) }

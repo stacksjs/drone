@@ -17,8 +17,8 @@ try {
       if (value.phase === 'completed') { terminalCalls++; throw new Error('Actual consumer refused terminal delivery') }
     })
     await observer.activate()
-    const until = Date.parse(started.availableUntil) + 5000
-    while (!terminalCalls && Date.now() < until) await Bun.sleep(20)
+    const until = performance.now() + Math.max(5000, Date.parse(started.availableUntil) - Date.now() + 5000)
+    while (!terminalCalls && performance.now() < until) await Bun.sleep(20)
     assert.equal(terminalCalls, 1)
     // The failed delivery promise has settled; an unrelated later observer must be possible.
     await Bun.sleep(0)

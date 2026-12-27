@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, symlink } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { Database } from 'bun:sqlite'
 import { setupIncidentDatabase } from './setup'
 import { retainedPreview } from '../../helpers/public-safety-retained'
-import { runBoundedBinary } from '../../helpers/spawn-isolated'
+import { runBoundedBinary, writeAtomicSync } from '../../helpers/spawn-isolated'
 import { isPermissionRead } from './permission-read'
 
 const root = realpathSync(process.cwd())
@@ -56,7 +56,7 @@ else if (mode === 'seed' || mode === 'reconcile') {
         await records.appendPublicSafetyReview(config.id, observation.observation.id, { expectedVersion: 3, sourceDigest: registered.source.digest, previousReviewId: null, disposition: 'unresolved', note: 'Old B private migration review' })
         const preview = retainedPreview(await retention.previewPublicSafetyRetention(config.id))
         await retention.enrollPublicSafetyRetention(config.id, { expectedVersion: 4, policyVersion: 'local-managed-v1', inventoryDigest: preview.inventoryDigest, requestId: randomUUID() })
-        writeFileSync(join(root, 'credentials.json'), JSON.stringify({ token: coordinator.token.plainTextToken, key: config.id }))
+        writeAtomicSync(join(root, 'credentials.json'), JSON.stringify({ token: coordinator.token.plainTextToken, key: config.id }))
         const { registerPersistentQueryHooks } = await import('@stacksjs/query-builder')
         let action = ''
         const unhook = registerPersistentQueryHooks({ onQueryEnd(event) {
@@ -67,7 +67,7 @@ else if (mode === 'seed' || mode === 'reconcile') {
           }
           if (isPermissionRead(sql) && (state === 'intent' && action === 'intent-recorded' || (state === 'prepared' || state === 'interrupted') && action === 'ownership-recorded')) pause()
         } })
-        function pause() { writeFileSync(join(root, 'kill-ready'), state); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120000); throw new Error('Parent must terminate the child at the actual native barrier') }
+        function pause() { writeAtomicSync(join(root, 'kill-ready'), state); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120000); throw new Error('Parent must terminate the child at the actual native barrier') }
         try { assert.equal((await managed.createPublicSafetyManagedDataset(config.id, { expectedVersion: 5, expectedRetentionVersion: 1, sourceDigest: registered.source.digest, datasetProfile: 'owned-public-safety-dataset-v1', requestId: randomUUID() })).artifact.state, 'complete'); assert.equal(state, 'complete') }
         finally { unhook() }
       })
@@ -99,7 +99,7 @@ else if (mode === 'capture') {
     assert(!oldScopeColumns.some(column => column.name === 'freeze_state'))
     assert.deepEqual(db.query('PRAGMA foreign_key_check').all(), [])
     assert.deepEqual(db.query('PRAGMA integrity_check').all(), [{ integrity_check: 'ok' }])
-    writeFileSync(beforePath, JSON.stringify({ rows, tree: tree(), ledger: db.query('SELECT * FROM migrations ORDER BY id').all() }))
+    writeAtomicSync(beforePath, JSON.stringify({ rows, tree: tree(), ledger: db.query('SELECT * FROM migrations ORDER BY id').all() }))
     assert.equal(existsSync(join(root, snapshotPath)), true)
     assert.equal(readFileSync(join(root, snapshotPath), 'utf8'), readFileSync(join(archive, snapshotPath), 'utf8'))
   }

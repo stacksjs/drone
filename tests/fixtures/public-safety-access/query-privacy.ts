@@ -88,12 +88,12 @@ try {
   const barrier = 'Public diagnostic final barrier fixture words'
   await db.updateTable('diagnostic_public_probe').set({ caption: barrier }).where('id', '=', 1).execute()
   let rows: Record<string, unknown>[] = []
-  const deadline = Date.now() + 10000
+  const deadline = performance.now() + 10000
   do {
     rows = await db.primary.selectFrom('query_logs').selectAll().execute() as Record<string, unknown>[]
     if (rows.some(row => String(row.bindings).includes(barrier))) break
     await Bun.sleep(10)
-  } while (Date.now() < deadline)
+  } while (performance.now() < deadline)
   assert(rows.some(row => String(row.bindings).includes(barrier)), 'native public diagnostic barrier was not persisted')
   assert(rows.some(row => row.status === 'completed' && String(row.bindings).includes(publicSuccess)), 'public success diagnostics must retain enabled bound values')
   assert(rows.some(row => row.status === 'failed' && String(row.bindings).includes(publicFailure)), 'public failed diagnostics must still work')

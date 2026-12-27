@@ -93,7 +93,7 @@ describe('Wave 8 Chunk 14b: security-sensitive helper unit coverage', () => {
     expect(() => read({ ...validPacket, sequence: 2, sensorBootNs: '999500000', inferenceCounter: 1 }, 101, bootNs)).toThrow('Repeated or reordered')
   })
 
-  it('W8-14.13: x500/doctor runX500DoctorAsync and x500/usb createLinuxUsbAdapters return bounded results on host', async () => {
+  it('W8-14.13 & W9-14.11: x500/doctor runX500DoctorAsync and x500/usb createLinuxUsbAdapters behave accurately on real temp files', async () => {
     const adapters = createLinuxUsbAdapters()
     expect(typeof adapters.listTtys).toBe('function')
     expect(typeof adapters.readSysfsText).toBe('function')
@@ -101,6 +101,19 @@ describe('Wave 8 Chunk 14b: security-sensitive helper unit coverage', () => {
     expect(typeof adapters.isReadable).toBe('function')
     expect(typeof adapters.isModemManagerActive).toBe('function')
     expect(typeof adapters.isDialoutMember).toBe('function')
+
+    const dir = mkdtempSync(join(tmpdir(), 'wave9-usb-adapters-'))
+    try {
+      const sampleFile = join(dir, 'idVendor')
+      writeFileSync(sampleFile, '  26ac\n', 'utf8')
+      expect(adapters.readSysfsText(sampleFile)).toBe('26ac')
+      expect(adapters.readSysfsText(join(dir, 'missing'))).toBeNull()
+      expect(adapters.isReadable(sampleFile)).toBe(true)
+      expect(adapters.isReadable(join(dir, 'missing'))).toBe(false)
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
 
     const report = await runX500DoctorAsync({
       rootDir: process.cwd(),

@@ -12,7 +12,7 @@ test.skipIf(process.platform === 'win32')('failed native launch retains startup 
   let passed = false
   const original = process.env.BROWSE_BROWSER
   try {
-    await writeFile(executable, `#!${process.execPath}\nimport { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(pidPath)}, String(process.pid))\nconsole.error('controlled native browser startup refusal')\nprocess.exit(23)\n`, { mode: 0o700 })
+    await writeFile(executable, `#!${process.execPath}\nimport { renameSync, writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(`${pidPath}.tmp`)}, String(process.pid))\nrenameSync(${JSON.stringify(`${pidPath}.tmp`)}, ${JSON.stringify(pidPath)})\nconsole.error('controlled native browser startup refusal')\nprocess.exit(23)\n`, { mode: 0o700 })
     process.env.BROWSE_BROWSER = executable
     await expect(startWorkspaceBrowser(root)).rejects.toThrow('Fresh browser must start')
     const actualPid = Number(await readFile(pidPath, 'utf8'))
@@ -62,7 +62,7 @@ test.skipIf(process.platform === 'win32')('a live native launcher and child rema
   const original = process.env.BROWSE_BROWSER
   let passed = false
   try {
-    await writeFile(executable, `#!${process.execPath}\nimport { writeFileSync } from 'node:fs'\nconst child=Bun.spawn([process.execPath,'-e','setInterval(()=>{},1000)','PRIVATE_CHILD_ARG_SENTINEL'],{stdout:'ignore',stderr:'ignore',env:{...process.env,PRIVATE_FIXTURE_TOKEN:'PRIVATE_CHILD_ENV_SENTINEL'}})\nwriteFileSync(${JSON.stringify(pidPath)},JSON.stringify([process.pid,child.pid]))\nprocess.on('SIGTERM',async()=>{child.kill();await child.exited;process.exit(0)})\nconsole.error('controlled live browser startup fixture')\nsetInterval(()=>{},1000)\n`, { mode: 0o700 })
+    await writeFile(executable, `#!${process.execPath}\nimport { renameSync, writeFileSync } from 'node:fs'\nconst child=Bun.spawn([process.execPath,'-e','setInterval(()=>{},1000)','PRIVATE_CHILD_ARG_SENTINEL'],{stdout:'ignore',stderr:'ignore',env:{...process.env,PRIVATE_FIXTURE_TOKEN:'PRIVATE_CHILD_ENV_SENTINEL'}})\nwriteFileSync(${JSON.stringify(`${pidPath}.tmp`)},JSON.stringify([process.pid,child.pid]))\nrenameSync(${JSON.stringify(`${pidPath}.tmp`)},${JSON.stringify(pidPath)})\nprocess.on('SIGTERM',async()=>{child.kill();await child.exited;process.exit(0)})\nconsole.error('controlled live browser startup fixture')\nsetInterval(()=>{},1000)\n`, { mode: 0o700 })
     process.env.BROWSE_BROWSER = executable
     await expect(startWorkspaceBrowser(root)).rejects.toThrow('Fresh browser must start')
     const [pid, childPid] = JSON.parse(await readFile(pidPath, 'utf8')) as [number, number]
@@ -99,7 +99,12 @@ test.skipIf(process.platform === 'win32')('a live native launcher and child rema
   finally {
     if (original === undefined) delete process.env.BROWSE_BROWSER
     else process.env.BROWSE_BROWSER = original
-    const pids: number[] = JSON.parse(await readFile(pidPath, 'utf8').catch(() => '[]'))
+    let pids: number[] = []
+    try {
+      const parsed = JSON.parse(await readFile(pidPath, 'utf8').catch(() => '[]'))
+      if (Array.isArray(parsed)) pids = parsed.filter((value): value is number => Number.isInteger(value) && value > 1)
+    }
+    catch {}
     for (const pid of pids) {
       let gone = false
       try { process.kill(pid, 0) }

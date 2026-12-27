@@ -1,4 +1,8 @@
 import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { startFlightRecording } from '../../resources/functions/drone/openfarming/recorder'
 import { runBoundedProcess } from '../helpers/spawn-isolated'
 
 const runCli = (args: string[]) => runBoundedProcess(
@@ -44,6 +48,97 @@ describe('CLI command seams for previously uncovered app/Commands', () => {
     const badSend = await runCli(['openfarming:send', '/nonexistent/key', '/nonexistent/recordings'])
     expect(badSend.code).toBe(1)
     expect(badSend.stderr.length).toBeGreaterThan(0)
+  }, 45_000)
+
+  test('W9-14.11: openfarming:connect and openfarming:send exercise real loopback HTTP responses', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cli-openfarming-loopback-'))
+    let checkIns = 0
+    let tracksPosted = 0
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url)
+        if (req.method === 'POST' && url.pathname === '/api/drones/check-in') {
+          checkIns++
+          return Response.json({ status: checkIns === 1 ? 'pending' : 'connected' })
+        }
+        if (req.method === 'POST' && url.pathname === '/api/drones/flights/42/track') {
+          tracksPosted++
+          return Response.json({ ok: true })
+        }
+        return new Response('Not found', { status: 404 })
+      },
+    })
+    try {
+      const keyPath = join(dir, 'drone.key')
+      const recordingsDir = join(dir, 'recordings')
+      let nowMs = 1000
+      const recorder = startFlightRecording({
+        root: recordingsDir,
+        missionId: 42,
+        origin: { latitudeDeg: 37.5, longitudeDeg: -122.1, ellipsoidHeightM: 0 },
+        nowMs: () => nowMs,
+      })
+      recorder.telemetry({
+        position: { north: 10, east: 5, down: -25 },
+        velocity: { north: 0, east: 0, down: 0 },
+        batteryPercent: 85,
+        armed: true,
+        mode: 'auto',
+        receivedAtMs: nowMs,
+        positionHealthy: false,
+      })
+      nowMs = 2500
+      recorder.telemetry({
+        position: { north: 12, east: 6, down: -25 },
+        velocity: { north: 0, east: 0, down: 0 },
+        batteryPercent: 84,
+        armed: true,
+        mode: 'auto',
+        receivedAtMs: nowMs,
+        positionHealthy: false,
+      })
+      recorder.finish()
+      const baseUrl = `http://127.0.0.1:${server.port}`
+
+      // First connect returns pending -> exit code 2 with setup code guidance
+      const pending = await runCli([
+        'openfarming:connect', keyPath,
+        '--serial', 'x500-loopback',
+        '--model', 'X500',
+        '--battery', '85',
+        '--code', 'ABCDEFGH',
+        '--url', baseUrl,
+      ])
+      expect(pending.timedOut).toBe(false)
+      expect(pending.code, pending.stderr).toBe(2)
+      expect(pending.stdout).toContain('ABCDEFGH')
+
+      // Second connect returns connected -> exit code 0
+      const connected = await runCli([
+        'openfarming:connect', keyPath,
+        '--serial', 'x500-loopback',
+        '--model', 'X500',
+        '--battery', '85',
+        '--code', 'ABCDEFGH',
+        '--url', baseUrl,
+      ])
+      expect(connected.timedOut).toBe(false)
+      expect(connected.code, connected.stderr).toBe(0)
+      expect(connected.stdout.trim()).toBe('Connected')
+
+      // openfarming:send posts the finished flight track to the loopback server and deletes it on 200 OK
+      const sent = await runCli(['openfarming:send', keyPath, recordingsDir, '--url', baseUrl])
+      expect(sent.timedOut).toBe(false)
+      expect(sent.code, sent.stderr).toBe(0)
+      expect(tracksPosted).toBe(1)
+      expect(JSON.parse(sent.stdout)).toMatchObject({ sent: [42], waiting: [], dropped: [], stopped: null })
+    }
+    finally {
+      server.stop(true)
+      rmSync(dir, { recursive: true, force: true })
+    }
   }, 45_000)
 
   test('runtime:inspect and sensors:inspect reject missing capture files with exit code 1', async () => {

@@ -311,10 +311,10 @@ test('a fixed admissible request reaching the complete planning output ceiling i
 
 for (const absent of ['TextEncoder', 'structuredClone', 'crypto']) {
   test(`missing host ${absent} is unavailable in an isolated public-call child`, async () => {
-    const { spawnSync } = await import('node:child_process')
     const { mkdtempSync, rmSync } = await import('node:fs')
     const { tmpdir } = await import('node:os')
     const { join, dirname } = await import('node:path')
+    const { runBoundedProcess } = await import('../helpers/spawn-isolated')
     const directory = mkdtempSync(join(tmpdir(), 'farming-host-'))
     const api = new URL('../../resources/functions/drone/agriculture/farming-plan.ts', import.meta.url).href
     const input = new URL('../../examples/farming-plan.json', import.meta.url).href
@@ -325,8 +325,8 @@ for (const absent of ['TextEncoder', 'structuredClone', 'crypto']) {
       try { await planFarmingObservation(text); process.exitCode = 2; }
       catch (error) { process.stdout.write(JSON.stringify({ name: error instanceof Error ? error.name : null, message: error instanceof Error ? error.message : null }) + '\\n'); }`
     try {
-      const result = spawnSync(process.execPath, ['--no-install', '--eval', script], { cwd: directory, env: { HOME: directory, PATH: dirname(process.execPath), BUN_CONFIG_NO_INSTALL: '1' }, encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL', maxBuffer: 4096 })
-      expect(result.error).toBeUndefined(); expect(result.signal).toBeNull(); expect(result.status).toBe(0)
+      const result = await runBoundedProcess(process.execPath, ['--no-install', '--eval', script], { cwd: directory, env: { HOME: directory, PATH: dirname(process.execPath), BUN_CONFIG_NO_INSTALL: '1' }, timeoutMs: 60000 })
+      expect(result.timedOut).toBe(false); expect(result.error).toBeUndefined(); expect(result.signal).toBeNull(); expect(result.code).toBe(0)
       expect(result.stderr).toBe('')
       expect(result.stdout).toBe('{"name":"Error","message":"farming-plan-unavailable"}\n')
     }

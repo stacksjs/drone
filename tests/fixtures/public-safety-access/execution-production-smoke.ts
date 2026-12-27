@@ -109,8 +109,8 @@ try {
     pendingSubscriber.add(pending)
   }, limits.heartbeatMs)
   await attachment.activate()
-  const until = Date.parse(started.availableUntil) + limits.stopGraceMs + 5000
-  while (['waiting-for-consumer', 'running', 'stopping'].includes(slot.phase) && Date.now() < until) await Bun.sleep(20)
+  const until = performance.now() + Math.max(5000, Date.parse(started.availableUntil) - Date.now() + limits.stopGraceMs + 5000)
+  while (['waiting-for-consumer', 'running', 'stopping'].includes(slot.phase) && performance.now() < until) await Bun.sleep(20)
   completionMs = performance.now() - runBegan
   const current = await asRequest('GET', 'current', () => core.readIncidentExecution(core.captureExecutionContext(key), { scope }))
   assert.equal(current?.phase, 'completed', `Actual terminal reason: ${slot.reason}`)

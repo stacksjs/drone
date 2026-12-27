@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { readGeoTiffFile } from '../../resources/functions/drone/volumes/files'
 import { primaryGeoTiffBytes, primaryGeoTiffDeclaration, primaryGeoTiffMeasurement, primaryGeoTiffSha256 } from '../fixtures/volumes/geotiff'
+import { runTestSpawnSync } from '../helpers/spawn-isolated'
 
 // Public server file seam: actual local bytes, without UTF-8 decoding or survey claims.
 test('reads an exact independent binary snapshot of the literal GeoTIFF file', async () => {
@@ -78,8 +79,8 @@ test('binary reader rejects unsafe paths, links, special files and oversized fil
     try { await file.truncate(8 * 1024 * 1024 + 1) }
     finally { await file.close() }
     const fifo = join(root, 'fifo.tif')
-    const created = Bun.spawnSync(['mkfifo', fifo], { stdout: 'pipe', stderr: 'pipe' })
-    expect(created.exitCode).toBe(0)
+    const created = runTestSpawnSync('mkfifo', [fifo], { encoding: 'utf8', timeout: 10_000 })
+    expect(created.status).toBe(0)
     let touched = false
     const nonPrimitive = { toString() { touched = true; throw new Error('PRIVATE_VALUE') } }
     for (const path of [null, undefined, nonPrimitive, '', linked, directory, large, fifo, join(root, 'missing-PRIVATE_FILE_NAME')]) {

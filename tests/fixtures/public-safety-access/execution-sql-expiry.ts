@@ -50,8 +50,8 @@ const unchanged = () => {
   assert.equal((writer.query('SELECT COUNT(*) AS count FROM public_safety_sources WHERE incident_id = ?').get(h.slot.binding.incidentId) as { count: number }).count, 0)
 }
 const wait = async (predicate: () => boolean) => {
-  const until = Date.parse(h.started.availableUntil) + 5000
-  while (!predicate() && Date.now() < until) await Bun.sleep(20)
+  const until = performance.now() + Math.max(5000, Date.parse(h.started.availableUntil) - Date.now() + 5000)
+  while (!predicate() && performance.now() < until) await Bun.sleep(20)
   assert(predicate(), `Actual execution did not reach ${phase}: ${h.slot.phase}/${h.slot.producer}`)
 }
 let attachment: Awaited<ReturnType<typeof h.core.attachIncidentExecution>> | undefined

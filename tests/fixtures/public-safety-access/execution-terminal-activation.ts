@@ -25,8 +25,8 @@ try {
     let completedView = false
     const live = await core.attachIncidentExecution(context, locator, value => { if (value.phase === 'completed') completedView = true })
     await live.activate()
-    const until = Date.parse(started.availableUntil) + 5000
-    while (!completedView && Date.now() < until) await Bun.sleep(20)
+    const until = performance.now() + Math.max(5000, Date.parse(started.availableUntil) - Date.now() + 5000)
+    while (!completedView && performance.now() < until) await Bun.sleep(20)
     assert(completedView)
     live.release()
     await Bun.sleep(0)
@@ -94,8 +94,8 @@ try {
   console.log('PASS native terminal activation refuses failure and releases only its observer')
 }
 finally {
-  const until = Date.now() + 5000
-  while (executionOwner().pendingChecks && Date.now() < until) await Bun.sleep(10)
+  const until = performance.now() + 5000
+  while (executionOwner().pendingChecks && performance.now() < until) await Bun.sleep(10)
   assert.equal(executionOwner().pendingChecks, 0)
   await f.database.closeDatabaseConnection()
 }

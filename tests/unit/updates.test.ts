@@ -106,7 +106,7 @@ test('reject source symlinks, devices and over-budget regular files without mark
   await incomplete(oversized.output)
   const fifo = await setup()
   await rm(fifo.fixture.imagePath)
-  expect(spawnSync('mkfifo', [fifo.fixture.imagePath]).status).toBe(0)
+  expect(spawnSync('mkfifo', [fifo.fixture.imagePath], { timeout: 10_000 }).status).toBe(0)
   await expect(stageRuntimeFirmware(fifo.input)).rejects.toThrow()
   await incomplete(fifo.output)
 })

@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { registerPersistentQueryHooks } from '@stacksjs/query-builder'
 import { database, actor, as, seed, managed, root, access, retention, status } from './managed-context'
 import { isPermissionRead } from './permission-read'
+import { writeAtomicSync } from '../../helpers/spawn-isolated'
 const mode = process.argv[2]!, stage = process.argv[3]!
 const barrier = stage === 'partial-payload' || stage === 'generation-claim' || stage === 'watch-payload' ? 'ownership-committed' : stage === 'pending-manifest' || stage === 'two-aliases' ? 'complete-before-commit' : stage
 const rendezvous = join(root, 'managed-process.json'), pause = join(root, 'managed-pause.json')
@@ -20,10 +21,10 @@ try {
     const coordinator = await actor('process-coordinator')
     await as(coordinator.token.plainTextToken, async () => {
       const fixture = await seed('process-lifecycle', 86400000, stage === 'watch-payload' ? 256 : undefined)
-      writeFileSync(rendezvous, JSON.stringify({ token: coordinator.token.plainTextToken, key: fixture.config.id, body: fixture.body }))
+      writeAtomicSync(rendezvous, JSON.stringify({ token: coordinator.token.plainTextToken, key: fixture.config.id, body: fixture.body }))
       if (stage === 'held-prepare' || stage === 'held-publish' || stage === 'generation-claim') {
-        const deadline = Date.now() + 60000
-        while (!existsSync(join(root, 'contender-ready')) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+        const deadline = performance.now() + 60000
+        while (!existsSync(join(root, 'contender-ready')) && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
         assert(existsSync(join(root, 'contender-ready')), 'Contender must authenticate before the held write stage')
       }
       let lastAction = '', paused = false
@@ -39,7 +40,7 @@ try {
       function stop() {
         if (paused) return
         paused = true
-        writeFileSync(pause, JSON.stringify({ stage, pid: process.pid }))
+        writeAtomicSync(pause, JSON.stringify({ stage, pid: process.pid }))
         if (stage === 'held-prepare' || stage === 'held-publish' || stage === 'generation-claim' || stage === 'watch-payload') { process.kill(process.pid, 'SIGSTOP'); return }
         // The independent parent sends a real process signal while native SQL/FS state is held.
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120000)
@@ -65,9 +66,9 @@ try {
       // Native Auth legitimately updates last_used_at on first resolution. Resolve it before
       // the writer is stopped so the contender exercises the public reconciliation CAS.
       const { Auth } = await import('@stacksjs/auth/authentication'); assert(await Auth.user())
-      writeFileSync(join(root, 'contender-ready'), 'ready')
-      const deadline = Date.now() + 60000
-      while ((!existsSync(pause) || !existsSync(join(root, 'writer-stopped-confirmed'))) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+      writeAtomicSync(join(root, 'contender-ready'), 'ready')
+      const deadline = performance.now() + 60000
+      while ((!existsSync(pause) || !existsSync(join(root, 'writer-stopped-confirmed'))) && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
       assert(existsSync(pause) && existsSync(join(root, 'writer-stopped-confirmed')), 'Independent parent must observe actual OS stopped state')
       const current = (await managed.listPublicSafetyManagedArtifacts(saved.key, { requestId: saved.body.requestId })).entries[0]!
       const command = { expectedVersion: current.incidentVersion, expectedArtifactVersion: current.version, requestId: randomUUID() }

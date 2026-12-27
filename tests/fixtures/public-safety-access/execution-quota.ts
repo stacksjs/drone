@@ -23,9 +23,9 @@ try {
   const discard = (token: string, execution: string) => f.as(token, async () => {
     const context = core.captureExecutionContext(seeded.key)
     await core.closeIncidentExecution(context, { execution, scope })
-    const until = Date.now() + 8000
+    const until = performance.now() + 8000
     let current = await core.readIncidentExecution(context, { scope })
-    while (current!.producer === 'pending' && Date.now() < until) { await Bun.sleep(20); current = await core.readIncidentExecution(context, { scope }) }
+    while (current!.producer === 'pending' && performance.now() < until) { await Bun.sleep(20); current = await core.readIncidentExecution(context, { scope }) }
     assert.equal(current!.producer, 'finished')
     assert.equal((await core.closeIncidentExecution(context, { execution, scope })).phase, 'discarded')
     assert.equal(await core.readIncidentExecution(context, { scope }), null)

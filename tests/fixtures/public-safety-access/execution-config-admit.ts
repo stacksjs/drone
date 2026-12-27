@@ -13,8 +13,8 @@ try {
     return h.core.attachIncidentExecution(subscriber, h.locator, () => {})
   })
   await attachment.activate()
-  const until = Date.parse(h.started.availableUntil) + 5000
-  while (['waiting-for-consumer', 'running'].includes(h.slot.phase) && Date.now() < until) await Bun.sleep(20)
+  const until = performance.now() + Math.max(5000, Date.parse(h.started.availableUntil) - Date.now() + 5000)
+  while (['waiting-for-consumer', 'running'].includes(h.slot.phase) && performance.now() < until) await Bun.sleep(20)
   assert.equal(h.slot.phase, 'completed')
   assert.equal(h.slot.producer, 'finished')
   attachment.release()

@@ -60,8 +60,8 @@ const stringField = (value: unknown, name: string) => {
 const bounded = (value: string | null) => value === null ? null : { length: value.length, head: value.slice(0, 256), tail: value.length > 256 ? value.slice(-256) : '' }
 const state = () => slot ? { phase: slot.phase, reason: slot.reason, producer: slot.producer, pending: executionOwner().pendingChecks, ownerBusy: slot.ownerCheckBusy, processing: slot.processing, wallRemainingMs: slot.wallDeadline - Date.now() } : null
 const wait = async (predicate: () => boolean, message: string, timeout = 5000) => {
-  const until = Date.now() + timeout
-  while (!predicate() && Date.now() < until) await Bun.sleep(10)
+  const until = performance.now() + timeout
+  while (!predicate() && performance.now() < until) await Bun.sleep(10)
   assert(predicate(), `${message}: ${JSON.stringify(state())}`)
 }
 const flushGenuine = () => {
@@ -141,7 +141,8 @@ try {
   })
   await attachment.activate()
   const until = Date.parse(started.availableUntil)
-  while (!heldResult && ['waiting-for-consumer', 'running'].includes(slot.phase) && Date.now() < until) await Bun.sleep(20)
+  const waitUntil = performance.now() + Math.max(0, until - Date.now())
+  while (!heldResult && ['waiting-for-consumer', 'running'].includes(slot.phase) && performance.now() < waitUntil) await Bun.sleep(20)
   assert(heldResult, `No eligible genuine result: ${JSON.stringify(state())}`)
   assert.equal(slot.processing, false)
   assert.equal(slot.pendingEvent, null)
@@ -281,8 +282,8 @@ finally {
   flushGenuine()
   await wait(() => executionOwner().pendingChecks === 0 && !slot?.ownerCheckBusy, 'Actual native work settled before database close')
   if (slot) {
-    const until = Date.now() + limits.stopGraceMs + 1000
-    while (slot.producer === 'pending' && Date.now() < until) await Bun.sleep(20)
+    const until = performance.now() + limits.stopGraceMs + 1000
+    while (slot.producer === 'pending' && performance.now() < until) await Bun.sleep(20)
     if (slot.producer === 'pending') slot.worker?.terminate()
   }
   console.log(`SUBSCRIBER_HEARTBEAT ${JSON.stringify({ controlledTiming: true, requestedSeconds: 100, checkBudgetMs: limits.checkTimeoutMs, resultReceipt, entryPending, entryOwnerBusy, gateCaptured, gateBodyDone, replayMs, requestedSupplementalBlockMs, supplementalParentBlockMs, conservativeGateWindowMs, settledBeforeSentinel, sentinelFired, checkElapsedMs, settledElapsedMs, checkReturned, checkStatus: checkError instanceof f.access.PublicSafetyAccessError ? checkError.status : null, releasedForCheckFailure, forwardedAcks, completedBeforeAck, sourceInsertObserved, sourceCommits, sourceAudits, workerErrors, closeCodes, final: state(), closeMarkerIsOsJoin: false })}`)

@@ -4,6 +4,7 @@ import { link, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createPatrolRecording, replayPatrolDataset, replayPatrolRecording, writePatrolDataset } from '../../resources/functions/drone/navigation/recording'
+import { runTestSpawnSync } from '../helpers/spawn-isolated'
 
 // Public creation verifies owned compact evidence; it does not verify omitted raw trajectories.
 test('a default recording captures the actual engine and one neutral input-summary bundle without authority', () => {
@@ -170,7 +171,7 @@ test('visible consistent completion survives pending cleanup but pending alone c
     await symlink(join(target, 'recording.json'), summaryPath)
     await expect(replayPatrolDataset(target)).rejects.toThrow()
     await rm(summaryPath)
-    expect(Bun.spawnSync(['mkfifo', summaryPath]).exitCode).toBe(0)
+    expect(runTestSpawnSync('mkfifo', [summaryPath], { timeout: 10_000 }).status).toBe(0)
     await expect(replayPatrolDataset(target)).rejects.toThrow('regular')
     await rm(summaryPath)
     await mkdir(summaryPath)

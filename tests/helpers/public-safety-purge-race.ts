@@ -18,8 +18,10 @@ export async function qualifyPurgeExecutorRace(stage: 'held-claim' | 'stale-read
         stdio: ['ignore', 'pipe', 'pipe'],
       })
       children.push(child)
-      const timer = setTimeout(() => { reapPidGroup(child.pid, 'SIGKILL') }, 75000)
-      const result = Promise.all([waitForClose(child), collectStream(child.stdout), collectStream(child.stderr)]).finally(() => clearTimeout(timer))
+      const onOverflow = () => reapPidGroup(child.pid, 'SIGKILL')
+      const timer = setTimeout(onOverflow, 75000)
+      const result = Promise.all([waitForClose(child), collectStream(child.stdout, undefined, onOverflow), collectStream(child.stderr, undefined, onOverflow)]).finally(() => clearTimeout(timer))
+      result.catch(() => {})
       return { child, result }
     }
     const setup = run('create', false)

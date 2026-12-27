@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess, type SpawnSyncOptions, type SpawnSyncOptionsWithBufferEncoding, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { renameSync, writeFileSync } from 'node:fs'
+import { renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,15 +11,27 @@ export { reapPidGroup }
 /** Atomically writes a cross-process coordination/marker file so readers never observe partial JSON or truncated bytes. */
 export function writeAtomicSync(filePath: string, data: string | Uint8Array): void {
   const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`
-  writeFileSync(tempPath, data)
-  renameSync(tempPath, filePath)
+  try {
+    writeFileSync(tempPath, data)
+    renameSync(tempPath, filePath)
+  }
+  catch (error) {
+    try { unlinkSync(tempPath) } catch {}
+    throw error
+  }
 }
 
 /** Async atomic write for cross-process coordination/marker files. */
 export async function writeAtomic(filePath: string, data: string | Uint8Array): Promise<void> {
   const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`
-  await writeFile(tempPath, data)
-  await rename(tempPath, filePath)
+  try {
+    await writeFile(tempPath, data)
+    await rename(tempPath, filePath)
+  }
+  catch (error) {
+    try { await rm(tempPath, { force: true }) } catch {}
+    throw error
+  }
 }
 
 export const ISOLATED_BUNFIG = 'preload=[]\n[install]\nauto="disable"\n'
@@ -55,6 +67,37 @@ export interface IsolatedBunResult {
 }
 
 const DEFAULT_MAX_STREAM_BYTES = 16 * 1024 * 1024
+
+export async function collectWebStream(
+  stream: ReadableStream<Uint8Array> | null | undefined,
+  maxBytes = DEFAULT_MAX_STREAM_BYTES,
+  onOverflow?: () => void,
+): Promise<string> {
+  if (!stream) return ''
+  const reader = stream.getReader()
+  const chunks: Uint8Array[] = []
+  let totalBytes = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      totalBytes += value.byteLength
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {})
+        onOverflow?.()
+        throw new RangeError(`Process web stream exceeded ${maxBytes} bytes`)
+      }
+      chunks.push(value)
+    }
+  }
+  finally {
+    reader.releaseLock()
+  }
+  const merged = new Uint8Array(totalBytes)
+  let offset = 0
+  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength }
+  return new TextDecoder('utf-8').decode(merged)
+}
 
 export function collectStream(stream: NodeJS.ReadableStream | null, maxBytes = DEFAULT_MAX_STREAM_BYTES, onOverflow?: () => void): Promise<string> {
   if (!stream) return Promise.resolve('')

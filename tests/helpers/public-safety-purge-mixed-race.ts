@@ -18,8 +18,10 @@ export async function qualifyPurgeMixedFreezeRace(): Promise<void> {
         stdio: ['ignore', 'pipe', 'pipe'],
       })
       children.push(child)
-      const timer = setTimeout(() => { reapPidGroup(child.pid, 'SIGKILL') }, 75000)
-      const result = Promise.all([waitForClose(child), collectStream(child.stdout), collectStream(child.stderr)]).finally(() => clearTimeout(timer))
+      const onOverflow = () => reapPidGroup(child.pid, 'SIGKILL')
+      const timer = setTimeout(onOverflow, 75000)
+      const result = Promise.all([waitForClose(child), collectStream(child.stdout, undefined, onOverflow), collectStream(child.stderr, undefined, onOverflow)]).finally(() => clearTimeout(timer))
+      result.catch(() => {})
       return { child, result }
     }
     async function marker(name: string, running: ReturnType<typeof run>) {
@@ -52,7 +54,11 @@ export async function qualifyPurgeMixedFreezeRace(): Promise<void> {
     expect(acceptCode, `${acceptOut}\n${acceptErrors}`).toBe(0)
     expect(acceptOut).toContain('PASS actual genuinely due C acceptance COMMIT')
     await writeAtomic(join(root, 'mixed-acceptance-commit-confirmed'), 'actual-commit-resolved')
-    const results = await Promise.all(writers.map(async writer => ({ kind: writer.kind, result: await writer.result })))
+    const settled = await Promise.allSettled(writers.map(async writer => ({ kind: writer.kind, result: await writer.result })))
+    const results = settled.map((item, idx) => {
+      if (item.status === 'rejected') throw new Error(`Writer ${writers[idx]!.kind} failed: ${item.reason instanceof Error ? item.reason.message : String(item.reason)}`)
+      return item.value
+    })
     for (const { kind, result: [code, stdout, stderr] } of results) {
       expect(code, `${kind}\n${stdout}\n${stderr}`).toBe(0)
       expect(stdout).toContain(`PASS actual concurrent ${kind} public writer reaches held C CAS and fresh committed freeze refuses`)

@@ -70,8 +70,8 @@ const flushGenuine = () => {
 }
 const settleNativeCheck = async () => {
   if (gateCaptured) await settledGateBody
-  const until = Date.now() + 5000
-  while ((executionOwner().pendingChecks || slot?.ownerCheckBusy) && Date.now() < until) await Bun.sleep(0)
+  const until = performance.now() + 5000
+  while ((executionOwner().pendingChecks || slot?.ownerCheckBusy) && performance.now() < until) await Bun.sleep(0)
   assert.equal(executionOwner().pendingChecks, 0, 'The actual native transaction/promise has settled, not merely its timeout')
   if (slot) assert.equal(slot.ownerCheckBusy, false, 'The actual heartbeat continuation settled before forwarding genuine ACK')
 }
@@ -174,7 +174,8 @@ try {
   })
   await attachment.activate()
   const until = Date.parse(started.availableUntil)
-  while (!heldResult && ['waiting-for-consumer', 'running'].includes(slot.phase) && Date.now() < until) await Bun.sleep(20)
+  const waitUntil = performance.now() + Math.max(0, until - Date.now())
+  while (!heldResult && ['waiting-for-consumer', 'running'].includes(slot.phase) && performance.now() < waitUntil) await Bun.sleep(20)
   const resultEvent = heldResult as MessageEvent | undefined
   assert(resultEvent, `No eligible result for controlled overlap: ${JSON.stringify(resultReceipt ?? state())}`)
   const message = resultEvent.data as ExecutionWorkerMessage
@@ -242,8 +243,8 @@ try {
   assert.equal(slot.recording, null)
   assert.equal(slot.completion, null)
   // Actual native work is settled before the exact genuine producer ACK is delegated.
-  const ackUntil = Date.now() + limits.stopGraceMs
-  while (!fifo.length && Date.now() < ackUntil) await Bun.sleep(0)
+  const ackUntil = performance.now() + limits.stopGraceMs
+  while (!fifo.length && performance.now() < ackUntil) await Bun.sleep(0)
   assert.equal(fifo.length, 1)
   assert.equal(fifo[0]!.data.outcome, 'completed')
   assert.equal(fifo[0]!.data.transferred, true)
@@ -273,8 +274,8 @@ finally {
   if (heldResult && !resultDelegated && worker && observe) observe.call(worker, heldResult)
   flushGenuine()
   if (slot) {
-    const until = Date.now() + limits.stopGraceMs + 1000
-    while (slot.producer === 'pending' && Date.now() < until) await Bun.sleep(20)
+    const until = performance.now() + limits.stopGraceMs + 1000
+    while (slot.producer === 'pending' && performance.now() < until) await Bun.sleep(20)
     if (slot.producer === 'pending') slot.worker?.terminate()
   }
   console.log(`OWNER_HEARTBEAT ${JSON.stringify({ controlledTiming: true, requestedSeconds: 100, checkBudgetMs: limits.checkTimeoutMs, wallBudgetMs: limits.runWallMs, entryPending, entryOwnerBusy, resultReceipt, firstInactive, inactiveResultDelegated, workerErrors, wrapperExceptions, genuineAcks, delegatedGateCalls, postResultGateCalls, sameOwnerRequestCalls, postResultOwnerBusyCalls, actualGateBodySettled: gateBodySettled, replayMs, requestedSupplementalBlockMs, supplementalParentBlockMs, conservativeGateWindowMs, microtaskTurns, settledBeforeSentinel, sentinelFired, gateElapsedAtReplayEnd, gateElapsedAtCheckSettlement, forwardedRealAcks, completedViews, events, finalPhase: slot?.phase, finalReason: slot?.reason, finalProducer: slot?.producer })}`)

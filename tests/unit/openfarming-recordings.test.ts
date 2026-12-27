@@ -231,13 +231,24 @@ test('the command records a flight from a loopback link without sending the vehi
   const exited = waitForClose(child)
   const stderrPromise = collectStream(child.stderr)
   let childExited = false
+  let timedOut = false
+  let stdoutOverflow = false
   void exited.then(() => { childExited = true })
-  const guard = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 40_000)
+  const guard = setTimeout(() => { timedOut = true; reapPidGroup(child.pid, 'SIGKILL') }, 40_000)
   let stdout = ''
+  let stdoutBytes = 0
+  const maxStdoutBytes = 1024 * 1024
   let port = 0
   let resolveBound!: (boundPort: number) => void
   const boundPort = new Promise<number>(resolve => { resolveBound = resolve })
   child.stdout.on('data', (chunk: Buffer) => {
+    if (stdoutOverflow) return
+    stdoutBytes += chunk.byteLength
+    if (stdoutBytes > maxStdoutBytes) {
+      stdoutOverflow = true
+      reapPidGroup(child.pid, 'SIGKILL')
+      return
+    }
     stdout += chunk.toString('utf8')
     if (port === 0) {
       const match = /Receive-only px4 telemetry on 127\.0\.0\.1:(\d+)/.exec(stdout)
@@ -264,14 +275,24 @@ test('the command records a flight from a loopback link without sending the vehi
       boundPort,
       exited.then(async () => { throw new Error(`openfarming:record exited before binding: ${await stderrPromise}`) }),
     ])
+    const startDeadline = performance.now() + 20_000
     while (!existsSync(join(root, 'flight-12', 'track.jsonl'))) {
-      if (childExited) throw new Error(`openfarming:record exited early: ${await stderrPromise}`)
+      if (childExited || timedOut || stdoutOverflow) throw new Error(`openfarming:record exited early: ${await stderrPromise}`)
+      if (performance.now() >= startDeadline) throw new Error(`Timed out waiting for track.jsonl: ${await stderrPromise}`)
       send(true)
       await Bun.sleep(250)
     }
     for (let i = 0; i < 10; i++) { send(true); await Bun.sleep(250) }
-    while (!childExited) { send(false); await Bun.sleep(250) }
-    await Promise.all([stderrPromise, exited])
+    const stopDeadline = performance.now() + 20_000
+    while (!childExited) {
+      if (timedOut || stdoutOverflow || performance.now() >= stopDeadline) throw new Error(`Timed out waiting for openfarming:record exit: ${await stderrPromise}`)
+      send(false)
+      await Bun.sleep(250)
+    }
+    const [stderrText, exitCode] = await Promise.all([stderrPromise, exited])
+    expect(timedOut).toBe(false)
+    expect(stdoutOverflow).toBe(false)
+    expect(exitCode, stderrText).toBe(0)
     expect(JSON.parse(stdout.trim().split('\n').at(-1)!)).toMatchObject({ camera: 'none', pictures: 0 })
     const flight = readRecording(join(root, 'flight-12'))
     expect(flight.ended).toBe(true)
