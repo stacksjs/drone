@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { registerPersistentQueryHooks } from '@stacksjs/query-builder'
+import { writeAtomicSync } from '../../helpers/spawn-isolated'
 import { actor, as, seed, database, managed, root } from './managed-context'
 const purge = await import('../../../resources/functions/drone/public-safety/purge/service')
 const { runPublicSafetyPurgeBatch } = await import('../../../resources/functions/drone/public-safety/purge/executor')
@@ -25,7 +26,7 @@ try {
       let current = accepted.purge
       for (let n = 0; n < 30 && current.dbState !== 'complete'; n++) { await runPublicSafetyPurgeBatch({ purgeKey: current.purgeKey, maxItems: 1 }); current = await purge.readPublicSafetyPurge(key, current.purgeKey) }
       assert.equal(current.dbState, 'complete'); assert.equal(current.completed.namesUnlinked, 0)
-      writeFileSync(savedPath, JSON.stringify({ key, purgeKey: current.purgeKey, token: coordinator.token.plainTextToken, directory: join(process.env.PUBLIC_SAFETY_MANAGED_ROOT!, created.artifact.key) }))
+      writeAtomicSync(savedPath, JSON.stringify({ key, purgeKey: current.purgeKey, token: coordinator.token.plainTextToken, directory: join(process.env.PUBLIC_SAFETY_MANAGED_ROOT!, created.artifact.key) }))
     })
   }
   else {
@@ -36,7 +37,7 @@ try {
         const sql = event.sql.replace(/["`]/g, '').toLowerCase()
         if (sql.startsWith('insert into public_safety_purge_events') && event.params?.includes('arm')) armSeen = true
         if (paused || !(stage === 'held-claim' ? armSeen && sql.startsWith('update public_safety_purge_items') : sql.startsWith('select') && sql.includes('from public_safety_purge_items') && event.params?.includes('file'))) return
-        paused = true; writeFileSync(pausedPath, JSON.stringify({ pid: process.pid, stage })); process.kill(process.pid, 'SIGSTOP')
+        paused = true; writeAtomicSync(pausedPath, JSON.stringify({ pid: process.pid, stage })); process.kill(process.pid, 'SIGSTOP')
       } })
       try { try { await runPublicSafetyPurgeBatch({ purgeKey: saved.purgeKey, maxItems: 1 }) } catch (error) { assert(error instanceof Error && /locked|busy|conflict|changed/i.test(error.message), String(error)) } }
       finally { unhook() }

@@ -55,8 +55,8 @@ let pendingAtSubscriberOutcome = -1, nativeCommitBeforeOutcome = false
 const order: string[] = []
 const state = () => slot ? { phase: slot.phase, reason: slot.reason, producer: slot.producer, admission: slot.admission, pending: executionOwner().pendingChecks, ownerBusy: slot.ownerCheckBusy, recordingRetained: !!slot.recording } : null
 const wait = async (predicate: () => boolean, message: string, timeout = 5000) => {
-  const until = Date.now() + timeout
-  while (!predicate() && Date.now() < until) await Bun.sleep(10)
+  const until = performance.now() + timeout
+  while (!predicate() && performance.now() < until) await Bun.sleep(10)
   assert(predicate(), `${message}: ${JSON.stringify(state())}`)
 }
 const errorStatus = (error: unknown) => error instanceof f.access.PublicSafetyAccessError ? error.status : null
@@ -312,8 +312,8 @@ finally {
     await core.closeIncidentExecution(context, locator).catch(() => {})
   }
   if (slot?.producer === 'pending') {
-    const until = Date.now() + limits.stopGraceMs + 1000
-    while (slot.producer === 'pending' && Date.now() < until) await Bun.sleep(20)
+    const until = performance.now() + limits.stopGraceMs + 1000
+    while (slot.producer === 'pending' && performance.now() < until) await Bun.sleep(20)
     if (slot.producer === 'pending') slot.worker?.terminate()
   }
   console.log(`ADMISSION_HEARTBEAT ${JSON.stringify({ controlledTiming: true, requestedSeconds: 100, checkBudgetMs: limits.checkTimeoutMs, entryPending, entryOwnerBusy, initialAuthorityCommits, initialAuthorityCommitAt, preflightCaptured, preflightBodyDone, subscriberCaptured, subscriberBodyDone, subscriberCheckElapsedMs: subscriberSettledAt && subscriberCheckAt ? subscriberSettledAt - subscriberCheckAt : 0, subscriberGateElapsedMs: subscriberSettledAt && subscriberGateAt ? subscriberSettledAt - subscriberGateAt : 0, sourceWorkTaskSpanMs: zeroTaskAt && preflightReleaseAt ? zeroTaskAt - preflightReleaseAt : 0, requestedSupplementalBlockMs, supplementalParentBlockMs, conservativeGateWindowMs, releaseBeforeSentinel, settledBeforeSentinel, sentinelFired, pendingAtSubscriberCommit, pendingAtSubscriberOutcome, nativeCommitBeforeOutcome, spanIsExactCanonicalCpu: false, zeroTaskPending, zeroTaskBodyHeld, zeroTaskOwnsReservation, zeroTaskRecordingRetained, zeroTaskAdmission, subscriberReturned, subscriberStatus: errorStatus(subscriberError), releasedForSubscriberFailure, subscriberNativeCommits, subscriberNativeCommitAt, firstWriterDmlAt, sourceAdvance, sourceInsert, sourceAudit, checkedGuardReads, sourceCommits, sourceCommitAt, nativeRollbacks, admitStatus: errorStatus(admitError), order, errors, closeCodes, beforeCleanup, final: state(), closeMarkerIsOsJoin: false })}`)

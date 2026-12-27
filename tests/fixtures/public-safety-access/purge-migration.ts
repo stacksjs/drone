@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { Database } from 'bun:sqlite'
 import { setupIncidentDatabase } from './setup'
 import { retainedPreview } from '../../helpers/public-safety-retained'
+import { runBoundedBinary } from '../../helpers/spawn-isolated'
 import { isPermissionRead } from './permission-read'
 
 const root = realpathSync(process.cwd())
@@ -26,13 +27,13 @@ function tree() {
   })
 }
 if (mode === 'stage') {
-  const checked = Bun.spawnSync(['git', 'cat-file', '-e', `${oldCommit}^{commit}`], { cwd: source, stdout: 'pipe', stderr: 'pipe' })
-  assert.equal(checked.exitCode, 0, 'Pinned old B Git object is required; CI must fetch full history')
+  const checked = await runBoundedBinary('git', ['cat-file', '-e', `${oldCommit}^{commit}`], { cwd: source, timeoutMs: 30_000 })
+  assert.equal(checked.code, 0, 'Pinned old B Git object is required; CI must fetch full history')
   await mkdir(archive)
-  const exported = Bun.spawnSync(['git', 'archive', oldCommit, 'app/Models', 'database/migrations', snapshotPath, 'resources/functions', 'tests/fixtures/public-safety-access'], { cwd: source, stdout: 'pipe', stderr: 'pipe' })
-  assert.equal(exported.exitCode, 0, exported.stderr.toString())
-  const unpacked = Bun.spawnSync(['tar', '-xf', '-', '-C', archive], { stdin: exported.stdout, stdout: 'pipe', stderr: 'pipe' })
-  assert.equal(unpacked.exitCode, 0, unpacked.stderr.toString())
+  const exported = await runBoundedBinary('git', ['archive', oldCommit, 'app/Models', 'database/migrations', snapshotPath, 'resources/functions', 'tests/fixtures/public-safety-access'], { cwd: source, timeoutMs: 60_000 })
+  assert.equal(exported.code, 0, exported.stderr)
+  const unpacked = await runBoundedBinary('tar', ['-xf', '-', '-C', archive], { stdin: exported.stdout, timeoutMs: 60_000 })
+  assert.equal(unpacked.code, 0, unpacked.stderr)
   await mkdir(join(archive, 'storage/framework'), { recursive: true })
   await symlink(join(source, 'storage/framework/defaults'), join(archive, 'storage/framework/defaults'))
   await symlink(join(source, 'node_modules'), join(archive, 'node_modules'))

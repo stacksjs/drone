@@ -69,6 +69,7 @@ test('a pause during the landing stops the descent, and resume finishes it', () 
   expect(held.length).toBeGreaterThan(400)
   expect(held.every(row => row.mission.taskId === 'land' && row.measurement!.values.onSurface === false)).toBe(true)
   const start = held[0]!.truthPositionM[2], settled = held.filter(row => row.atMs >= 72000).map(row => row.truthPositionM[2])
+  expect(settled.length).toBeGreaterThan(0)
   // Pausing part way down, not above the site before the descent began.
   expect(start).toBeGreaterThan(-14)
   expect(Math.max(...settled) - Math.min(...settled)).toBeLessThan(.3)

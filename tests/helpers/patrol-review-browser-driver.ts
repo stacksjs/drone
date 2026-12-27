@@ -12,7 +12,7 @@ const control = async (action: string) => assert.equal((await fetch(`${data.url}
 const evidence = process.env.WORKSPACE_BROWSER_EVIDENCE ?? join(root, 'evidence')
 await mkdir(evidence, { recursive: true })
 const browser = await startWorkspaceBrowser(root, { field: '#patrol-key', status: '[data-patrol-status]', text: 'Not connected' })
-const watchdog = setTimeout(() => { void browser.close().finally(() => process.exit(1)) }, 70000)
+const watchdog = setTimeout(() => { console.error('Patrol review browser watchdog expired'); void browser.close().finally(() => process.exit(1)) }, 70000)
 const status = (value: string) => `document.querySelector('[data-patrol-status]')?.textContent.trim() === '${value}'`
 const state = (flight: number, value: string) => `document.querySelectorAll('[data-patrol-state]')[${flight}]?.textContent.trim() === '${value}'`
 const entries = (count: number) => `document.querySelectorAll('[data-patrol-audit]').length === ${count}`

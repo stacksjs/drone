@@ -67,7 +67,7 @@ export async function qualifyPortableHostSlots(directory: string, source: string
     const input = join(directory, 'interruption.json')
     await writeFile(input, JSON.stringify({ reference: { directory: store, enrollmentDirectory: enrollment, enrollmentSha256: enrolled.enrollmentSha256, storeSha256: created.storeSha256 }, source: repo, project, candidateId: next.candidate.id, cut: 'slot-selected', systemClock: true }), { mode: 0o600 })
     // Source-side worker owns the process cut. Every maintenance decision below goes through the copied CLI.
-    const worker = Bun.spawn([process.execPath, join(import.meta.dir, 'host-slot-interruptions.ts'), 'hold', input], { cwd: directory, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', detached: true })
+    const worker = Bun.spawn([process.execPath, join(import.meta.dir, 'host-slot-interruptions.ts'), 'hold', input], { cwd: directory, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', detached: true })
     const reader = worker.stdout.getReader(), timer = setTimeout(() => reapPidGroup(worker.pid, 'SIGKILL'), 15000)
     // Drain stderr concurrently into a bounded buffer to prevent 64 KiB pipe deadlock.
     const stderrTask = (async () => {
@@ -90,20 +90,22 @@ export async function qualifyPortableHostSlots(directory: string, source: string
       return errText
     })()
     let output = '', ready = false
+    const outDecoder = new TextDecoder()
     try {
       while (!output.includes('\n')) {
         const chunk = await reader.read()
         assert.equal(chunk.done, false)
-        output += new TextDecoder().decode(chunk.value)
+        output += outDecoder.decode(chunk.value, { stream: true })
         assert.ok(output.length <= 4096)
       }
+      output += outDecoder.decode()
       const event = JSON.parse(output.trim()); assert.equal(event.ready, true); assert.equal(event.phase, 'slot-selected'); ready = true
       reapPidGroup(worker.pid, 'SIGKILL'); assert.notEqual(await worker.exited, 0); assert.equal(worker.signalCode, 'SIGKILL')
     }
     finally {
       clearTimeout(timer)
       reapPidGroup(worker.pid, 'SIGKILL')
-      await worker.exited; await reader.cancel(); reader.releaseLock()
+      await worker.exited; await reader.cancel().catch(() => {}); reader.releaseLock()
       await writeFile(join(directory, 'worker.stdout'), output)
       await writeFile(join(directory, 'worker.stderr'), await stderrTask)
       await writeFile(join(directory, 'worker.json'), JSON.stringify({ ready, exitCode: worker.exitCode, signal: worker.signalCode }))

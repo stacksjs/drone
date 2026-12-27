@@ -81,7 +81,8 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
     for (let attempt = 0; attempt < 400; attempt++) {
       startup.tick()
       portProbe.attempts++
-      port = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').then(value => { portProbe.successfulReads++; portProbe.lastReadError = null; return value.split('\n')[0]! }).catch(error => { portProbe.failedReads++; portProbe.lastReadError = browserFileErrorCode(error); return '' })
+      const rawPort = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').then(value => { portProbe.successfulReads++; portProbe.lastReadError = null; return value.split('\n')[0]?.trim() ?? '' }).catch(error => { portProbe.failedReads++; portProbe.lastReadError = browserFileErrorCode(error); return '' })
+      port = /^\d+$/.test(rawPort) && Number(rawPort) >= 1 && Number(rawPort) <= 65535 ? rawPort : ''
       if (port) { portProbe.discovered = true; break }
       if (launch.exitObserved) break
       await Bun.sleep(50)
@@ -118,7 +119,13 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
         for (const pending of waiting.values()) pending.reject(new Error(reason))
         waiting.clear()
       }
-      const send = <T = any>(method: string, params: object = {}) => new Promise<T>((resolve, reject) => { const id = ++sequence; const timeout = setTimeout(() => { waiting.delete(id); reject(new Error(`Browser command timed out: ${method}, ${phase}`)) }, 10000); waiting.set(id, { resolve: value => { clearTimeout(timeout); resolve(value) }, reject: error => { clearTimeout(timeout); reject(error) } }); socket.send(JSON.stringify({ id, method, params })) })
+      const send = <T = any>(method: string, params: object = {}) => new Promise<T>((resolve, reject) => {
+        const id = ++sequence
+        const timeout = setTimeout(() => { waiting.delete(id); reject(new Error(`Browser command timed out: ${method}, ${phase}`)) }, 10000)
+        waiting.set(id, { resolve: value => { clearTimeout(timeout); resolve(value) }, reject: error => { clearTimeout(timeout); reject(error) } })
+        try { socket.send(JSON.stringify({ id, method, params })) }
+        catch (error) { clearTimeout(timeout); waiting.delete(id); reject(error instanceof Error ? error : new Error(String(error))) }
+      })
       socket.onclose = () => rejectPending('Browser closed during command')
       socket.onerror = () => rejectPending('Browser socket error during command')
       socket.onmessage = event => {

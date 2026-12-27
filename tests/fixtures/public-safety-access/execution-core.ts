@@ -36,9 +36,9 @@ try {
     assert.equal(waiting!.latestEvent, null, 'No producer credit or publication before an activated observer')
     const closed = await core.closeIncidentExecution(context, { execution: started.execution, scope })
     assert(['stopping', 'canceled'].includes(closed.phase))
-    const until = Date.now() + 5000
+    const until = performance.now() + 5000
     let terminal = await core.readIncidentExecution(context, { scope })
-    while (terminal!.producer === 'pending' && Date.now() < until) { await Bun.sleep(20); terminal = await core.readIncidentExecution(context, { scope }) }
+    while (terminal!.producer === 'pending' && performance.now() < until) { await Bun.sleep(20); terminal = await core.readIncidentExecution(context, { scope }) }
     assert.equal(terminal!.producer, 'finished')
     assert.equal(terminal!.phase, 'canceled')
     assert.equal(terminal!.completion, null)
@@ -56,9 +56,9 @@ try {
     assert.equal(received.length, 0, 'Reservation alone cannot credit or emit before native observer readiness')
     assert.equal((await f.records.listPublicSafetySources(seeded.key)).entries.length, 1)
     await observer.activate()
-    const until = Date.parse(started.availableUntil) + 5000
+    const until = performance.now() + Math.max(5000, Date.parse(started.availableUntil) - Date.now() + 5000)
     let current = await core.readIncidentExecution(context, { scope })
-    while (current!.phase !== 'completed' && !['failed', 'canceled'].includes(current!.phase) && Date.now() < until) { await Bun.sleep(20); current = await core.readIncidentExecution(context, { scope }) }
+    while (current!.phase !== 'completed' && !['failed', 'canceled'].includes(current!.phase) && performance.now() < until) { await Bun.sleep(20); current = await core.readIncidentExecution(context, { scope }) }
     assert.equal(current!.phase, 'completed')
     assert.equal(current!.producer, 'finished')
     assert.equal(current!.admission, 'unsubmitted')

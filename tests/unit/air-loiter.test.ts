@@ -7,15 +7,18 @@ test('a minute-long paused loiter holds altitude instead of spiralling into the 
   // mission blocked on estimator loss while still paused.
   const report = runVehicleSimulation(createAirProfile('nominal'), { scenario: 'nominal', seconds: 75, missionActions: [{ atMs: 10000, action: 'pause' }, { atMs: 70000, action: 'resume' }] })
   const paused = report.path.filter(row => row.atMs >= 10000 && row.atMs < 70000)
+  expect(paused.length).toBeGreaterThan(0)
   expect(paused.every(row => row.mission.state === 'paused')).toBe(true)
   const pauseHeight = -paused[0]!.truthPositionM[2]
   const heights = paused.filter(row => row.atMs >= 18000).map(row => -row.truthPositionM[2])
+  expect(heights.length).toBeGreaterThan(0)
   expect(Math.min(...heights)).toBeGreaterThan(pauseHeight - 4)
   expect(Math.max(...heights)).toBeLessThan(pauseHeight + 4)
   // Once settled it flies a coordinated 45 m circle around its centre, 45 m left of the pause point.
   // Before roll-damping compensation and turn coordination this was a loop drifting up to 150 m out.
   const start = paused[0]!.truthPositionM, centre = [start[0], start[1] + 45]
   const radii = paused.filter(row => row.atMs >= 20000).map(row => Math.hypot(row.truthPositionM[0] - centre[0]!, row.truthPositionM[1] - centre[1]!))
+  expect(radii.length).toBeGreaterThan(0)
   expect(Math.min(...radii)).toBeGreaterThan(42)
   expect(Math.max(...radii)).toBeLessThan(48)
 }, 240000)

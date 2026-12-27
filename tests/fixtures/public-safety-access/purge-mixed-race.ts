@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { registerPersistentQueryHooks } from '@stacksjs/query-builder'
+import { writeAtomicSync } from '../../helpers/spawn-isolated'
 import { actor, as, seed, database, managed, records, retention, access, status, root } from './managed-context'
 import { simulatePublicSafety } from '../../../resources/functions/drone/public-safety/runtime'
 import { publicSafetyRecordingData } from '../../../resources/functions/drone/public-safety/evidence'
@@ -23,8 +24,8 @@ function namespace() {
   })
 }
 async function waitFor(name: string) {
-  const deadline = Date.now() + 60000
-  while (!existsSync(join(root, name)) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+  const deadline = performance.now() + 60000
+  while (!existsSync(join(root, name)) && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
   assert(existsSync(join(root, name)), `Missing actual process rendezvous ${name}`)
 }
 try {
@@ -44,7 +45,7 @@ try {
       assert(![fixture.source.digest, second.source.digest].includes(digest))
       const sources = await database.db.primary.selectFrom('public_safety_sources').select('digest').execute()
       assert.equal(sources.length, 2); assert(sources.every(row => row.digest !== digest))
-      writeFileSync(savedPath, JSON.stringify({ key, token: coordinator.token.plainTextToken, observerId: observer.user.id, rollbackNow, expiresAt: fixture.config.retention.expiresAt, sourceDigest: fixture.source.digest, recording: JSON.parse(publicSafetyRecordingData(recording)), recordingDigest: digest, observationBody, observationId: observation.observation.id, reviewId: review.review.id, managedBody: fixture.body, expectedVersion: 10, expectedRetentionVersion: 1, rows: await payloadRows(), namespace: namespace() }))
+      writeAtomicSync(savedPath, JSON.stringify({ key, token: coordinator.token.plainTextToken, observerId: observer.user.id, rollbackNow, expiresAt: fixture.config.retention.expiresAt, sourceDigest: fixture.source.digest, recording: JSON.parse(publicSafetyRecordingData(recording)), recordingDigest: digest, observationBody, observationId: observation.observation.id, reviewId: review.review.id, managedBody: fixture.body, expectedVersion: 10, expectedRetentionVersion: 1, rows: await payloadRows(), namespace: namespace() }))
     })
   }
   else {
@@ -54,7 +55,7 @@ try {
         assert(kinds.includes(kind as typeof kinds[number]))
         // Resolve native Auth and entitlement before C holds its SQLite writer. This avoids token last_used_at contention masquerading as a public command CAS.
         const { Auth } = await import('@stacksjs/auth/authentication'); assert(await Auth.user()); await access.readPublicSafetyIncident(saved.key)
-        writeFileSync(join(root, `mixed-ready-${kind}`), 'native-auth-ready')
+        writeAtomicSync(join(root, `mixed-ready-${kind}`), 'native-auth-ready')
         await waitFor('mixed-acceptor-stopped-confirmed')
         const originalNow = Date.now
         let publicWriteAttempted = false
@@ -84,7 +85,7 @@ try {
           assert(publicWriteAttempted || writerLockRefused, `${kind} must reach a real native public write attempt while C owns SQLite CAS`)
           assert.deepEqual(await payloadRows(), saved.rows); assert.deepEqual(namespace(), saved.namespace)
           assert.equal((await database.db.primary.selectFrom('public_safety_purges').select('id').execute()).length, 0, 'Acceptance remains uncommitted while the real acceptor is OS stopped')
-          writeFileSync(join(root, `mixed-held-result-${kind}`), JSON.stringify({ publicWriteAttempted, writerLockRefused, held: true }))
+          writeAtomicSync(join(root, `mixed-held-result-${kind}`), JSON.stringify({ publicWriteAttempted, writerLockRefused, held: true }))
           // Restore the real clock for bounded process coordination, then reapply only around the fresh public call.
           Date.now = originalNow
           await waitFor('mixed-acceptance-commit-confirmed')
@@ -109,7 +110,7 @@ try {
         const unhook = registerPersistentQueryHooks({ onQueryEnd(event) {
           const sql = event.sql.replace(/["`]/g, '').toLowerCase()
           if (stopped || !sql.startsWith('update public_safety_retention_scopes') || !event.params?.includes('frozen')) return
-          stopped = true; writeFileSync(join(root, 'mixed-acceptor-paused'), 'actual-common-and-scope-write-CAS'); process.kill(process.pid, 'SIGSTOP')
+          stopped = true; writeAtomicSync(join(root, 'mixed-acceptor-paused'), 'actual-common-and-scope-write-CAS'); process.kill(process.pid, 'SIGSTOP')
         } })
         try {
           const accepted = await purge.acceptPublicSafetyPurge(saved.key, { expectedVersion: preview.incidentVersion, expectedRetentionVersion: preview.retentionVersion, policyVersion: purgePolicy, coverage: purgeCoverage, inventoryDigest: preview.inventoryDigest, exclusions: purgeExclusions, receiptRetentionDays: 1, requestId: randomUUID() })

@@ -65,8 +65,8 @@ export async function setupMemberExecution(suffix: string) {
     return { snapshot: await f.snapshot(key), hints: hints.length }
   }
   const waitProducer = async () => {
-    const until = Date.now() + 8000
-    while (slot.producer === 'pending' && Date.now() < until) await Bun.sleep(20)
+    const until = performance.now() + 8000
+    while (slot.producer === 'pending' && performance.now() < until) await Bun.sleep(20)
     assert.equal(slot.producer, 'finished', 'Actual producer acknowledged all owned work finished')
   }
   const bindingConflict = (error: unknown) => error instanceof f.access.PublicSafetyAccessError && error.status === 409 && error.message === 'Original execution authority has changed'
@@ -77,12 +77,12 @@ export async function setupMemberExecution(suffix: string) {
     // controller must already stop itself; cleanup never rewinds membership or credentials.
     if (slot.producer === 'pending') {
       await core.closeIncidentExecution(context, locator).catch(() => {})
-      const until = Date.now() + 3000
-      while (slot.producer === 'pending' && Date.now() < until) await Bun.sleep(20)
+      const until = performance.now() + 3000
+      while (slot.producer === 'pending' && performance.now() < until) await Bun.sleep(20)
       if (slot.producer === 'pending') slot.worker?.terminate()
     }
-    const until = Date.now() + 5000
-    while (executionOwner().pendingChecks && Date.now() < until) await Bun.sleep(10)
+    const until = performance.now() + 5000
+    while (executionOwner().pendingChecks && performance.now() < until) await Bun.sleep(10)
     assert.equal(executionOwner().pendingChecks, 0, 'Actual native checks settled before database close')
     await f.database.closeDatabaseConnection()
   }

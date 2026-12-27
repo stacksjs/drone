@@ -216,6 +216,7 @@ try {
   await control('revoke')
   await first.wait("document.querySelector('[data-workspace-status]')?.textContent.trim() === 'refused'", 'Revocation must clear private execution content', 16000)
   assert.equal(await first.evaluate("!!document.querySelector('[data-execution-id]') || document.body.textContent.includes(" + JSON.stringify(digest) + ")"), false)
+  for (const page of [first, readOnly]) assert.deepEqual(page.errors, [])
   const callbackTimings = await control('worker-callback-timings')
   assert.equal(callbackTimings.overflow, false)
   assert.equal(callbackTimings.unavailable, false)

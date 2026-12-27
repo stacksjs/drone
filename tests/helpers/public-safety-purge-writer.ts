@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { collectStream, ISOLATED_BUNFIG, reapPidGroup, runTestSpawnSync, waitForClose } from './spawn-isolated'
+import { collectStream, ISOLATED_BUNFIG, reapPidGroup, runTestSpawnSync, waitForClose, writeAtomic } from './spawn-isolated'
 
 export async function qualifyPurgeStoppedWriter(stage: 'between-stages' | 'held-prepare' | 'held-publish' = 'between-stages'): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), 'drone-incident-access-purge-writer-')), children: ChildProcess[] = []
@@ -38,7 +38,7 @@ export async function qualifyPurgeStoppedWriter(stage: 'between-stages' | 'held-
       await new Promise(resolve => setTimeout(resolve, 10))
     }
     expect(stopped, 'Marker must be followed by actual OS stopped state before the competing operation').toBe(true)
-    await writeFile(join(root, 'writer-stopped-confirmed'), 'stopped')
+    await writeAtomic(join(root, 'writer-stopped-confirmed'), 'stopped')
     accepter ??= run('accept', true)
     const [acceptCode, acceptOut, acceptErrors] = await accepter.result
     expect(acceptCode, `${acceptOut}\n${acceptErrors}`).toBe(0)

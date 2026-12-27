@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { collectStream, ISOLATED_BUNFIG, reapPidGroup, runTestSpawnSync, waitForClose } from './spawn-isolated'
+import { collectStream, ISOLATED_BUNFIG, reapPidGroup, runTestSpawnSync, waitForClose, writeAtomic } from './spawn-isolated'
 
 export async function qualifyPurgeMixedFreezeRace(): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), 'drone-incident-access-purge-mixed-race-')), children: ChildProcess[] = []
@@ -45,13 +45,13 @@ export async function qualifyPurgeMixedFreezeRace(): Promise<void> {
       await new Promise(resolve => setTimeout(resolve, 10))
     }
     expect(stopped, 'Acceptance must hold actual common/scope SQLite write CAS in OS stopped state').toBe(true)
-    await writeFile(join(root, 'mixed-acceptor-stopped-confirmed'), 'actual-stopped')
+    await writeAtomic(join(root, 'mixed-acceptor-stopped-confirmed'), 'actual-stopped')
     await Promise.all(writers.map(writer => marker(`mixed-held-result-${writer.kind}`, writer)))
     if (accepter.child.pid) process.kill(accepter.child.pid, 'SIGCONT')
     const [acceptCode, acceptOut, acceptErrors] = await accepter.result
     expect(acceptCode, `${acceptOut}\n${acceptErrors}`).toBe(0)
     expect(acceptOut).toContain('PASS actual genuinely due C acceptance COMMIT')
-    await writeFile(join(root, 'mixed-acceptance-commit-confirmed'), 'actual-commit-resolved')
+    await writeAtomic(join(root, 'mixed-acceptance-commit-confirmed'), 'actual-commit-resolved')
     const results = await Promise.all(writers.map(async writer => ({ kind: writer.kind, result: await writer.result })))
     for (const { kind, result: [code, stdout, stderr] } of results) {
       expect(code, `${kind}\n${stdout}\n${stderr}`).toBe(0)

@@ -49,12 +49,14 @@ test('TECS holds airspeed through the survey climb where the recorded feedback o
     expect(report.finalTruthPositionM[2]).toBe(0)
     expect(Math.abs(report.finalTruthPositionM[0] - 650)).toBeLessThan(10)
     const rows = survey(report), speeds = rows.map(row => row.measurement!.values.airspeedMps as number), downs = rows.map(row => row.truthPositionM[2])
+    expect(rows.length).toBeGreaterThan(0)
     // The survey leg climbs more than 5 m while airspeed stays within 0.6 m/s of its 13 m/s target.
     expect(Math.max(...downs) - Math.min(...downs)).toBeGreaterThan(5)
     expect(Math.min(...speeds)).toBeGreaterThan(12.4)
     expect(Math.max(...speeds)).toBeLessThan(13.6)
   }
   const recorded = survey(runVehicleSimulation(createAirProfile('nominal'), { scenario: 'nominal', seconds: 120 }))
+  expect(recorded.length).toBeGreaterThan(0)
   expect(Math.min(...recorded.map(row => row.measurement!.values.airspeedMps as number))).toBeGreaterThan(14)
 }, 240000)
 
@@ -65,5 +67,6 @@ test('TECS trades height for airspeed through a ramped tailwind shear and still 
   const report = runVehicleSimulation(profile, { scenario: 'nominal', seconds: 120 })
   expect(report.status).toBe('completed')
   const speeds = report.path.filter(row => row.atMs >= 28000 && row.atMs < 45000 && row.measurement).map(row => row.measurement!.values.airspeedMps as number)
+  expect(speeds.length).toBeGreaterThan(0)
   expect(Math.min(...speeds)).toBeGreaterThan(10)
 }, 240000)

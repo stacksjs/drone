@@ -167,8 +167,8 @@ finally {
   console.log(`EXECUTION_SMOKE ${JSON.stringify({ scenario, seconds, elapsedMs: performance.now() - began, completionMs, admissionMs, events, canonicalBytes, digest, faultDemonstrated, surveyStatus, queries, ownerGateChecks, subscriberGateChecks, otherGateChecks, gateMaxMs, subscriberChecks, subscriberFailures, maxPending, maxTimerGapMs, peakSampledRss, replayBracket, finalPhase: slot?.phase, finalReason: slot?.reason, finalProducer: slot?.producer, finalAdmission: slot?.admission })}`)
   if (captured && locator && executionOwner().slot) {
     await core.closeIncidentExecution(captured, locator).catch(() => {})
-    const stopUntil = Date.now() + limits.stopGraceMs + 1000
-    while (slot?.producer === 'pending' && Date.now() < stopUntil) await Bun.sleep(20)
+    const stopUntil = performance.now() + limits.stopGraceMs + 1000
+    while (slot?.producer === 'pending' && performance.now() < stopUntil) await Bun.sleep(20)
     if (slot?.producer === 'pending') slot.worker?.terminate()
   }
   unhook()

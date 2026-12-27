@@ -15,7 +15,8 @@ import { buildVirt, run } from './homeos-virt'
 import { waitForClose } from './lib/bounded-spawn'
 import { reapProcessGroup } from './reap-process'
 
-const work = mkdtempSync(join(tmpdir(), 'homeos-heartbeat-'))
+assert(process.argv.length >= 3 && process.argv.length <= 4, 'Usage: bun scripts/qualify-homeos-heartbeat.ts <homeos-dir> [capture.jsonl]')
+let work = ''
 
 // Keep the one-tick differences exact even beyond Number.MAX_SAFE_INTEGER.
 const highBit = 1n << 63n
@@ -102,7 +103,8 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = waitForClose(child)
-  const probeTimeout = setTimeout(() => reapProcessGroup(child, 'SIGKILL'), 120_000)
+  let timedOut = false
+  const probeTimeout = setTimeout(() => { timedOut = true; reapProcessGroup(child, 'SIGKILL') }, 120_000)
   const memory = Buffer.alloc(424)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
   // Read only after termination. Every tick since first full coverage
@@ -739,8 +741,10 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
     await closed
     rmSync(file, { force: true })
   }
+  if (timedOut) throw new Error(`HomeOS QEMU probe timed out after 120000ms (${mode} @ ${hz} Hz)`)
 }
 try {
+  work = mkdtempSync(join(tmpdir(), 'homeos-heartbeat-'))
   const app = '../../apps/telemetry_monitor.home'
   await probe(buildVirt(work, 'virt_monitor.home', app), 'abi', 62500000)
   const elf = buildVirt(work, 'virt_heartbeat.home', app, 'drivers/serial/pl011_rx.home')
@@ -755,7 +759,6 @@ try {
   await probe(elf, 'gaps', 62500000)
   // Nonintegral ticks per millisecond expose per-fix rounding.
   await probe(elf, 'timing', 1000000001)
-  assert(process.argv.length >= 3 && process.argv.length <= 4, 'Usage: bun scripts/qualify-homeos-heartbeat.ts <homeos-dir> [capture.jsonl]')
   if (process.argv[3]) {
     const capture = await readReplay(process.argv[3])
     console.log(JSON.stringify({ mode: 'model-8n1', rates: modelSerialBudget(capture.replay) }))

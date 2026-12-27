@@ -1,10 +1,26 @@
 import { spawn, spawnSync, type ChildProcess, type SpawnSyncOptions, type SpawnSyncOptionsWithBufferEncoding, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { renameSync, writeFileSync } from 'node:fs'
+import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { reapPidGroup } from '../../scripts/reap-process'
 
 export { reapPidGroup }
+
+/** Atomically writes a cross-process coordination/marker file so readers never observe partial JSON or truncated bytes. */
+export function writeAtomicSync(filePath: string, data: string | Uint8Array): void {
+  const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`
+  writeFileSync(tempPath, data)
+  renameSync(tempPath, filePath)
+}
+
+/** Async atomic write for cross-process coordination/marker files. */
+export async function writeAtomic(filePath: string, data: string | Uint8Array): Promise<void> {
+  const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`
+  await writeFile(tempPath, data)
+  await rename(tempPath, filePath)
+}
 
 export const ISOLATED_BUNFIG = 'preload=[]\n[install]\nauto="disable"\n'
 
@@ -29,6 +45,7 @@ export interface IsolatedBunOptions {
 }
 
 export interface IsolatedBunResult {
+  pid?: number
   code: number | null
   signal: NodeJS.Signals | null
   stdout: string
@@ -37,17 +54,31 @@ export interface IsolatedBunResult {
   error?: NodeJS.ErrnoException
 }
 
-export function collectStream(stream: NodeJS.ReadableStream | null): Promise<string> {
+const DEFAULT_MAX_STREAM_BYTES = 16 * 1024 * 1024
+
+export function collectStream(stream: NodeJS.ReadableStream | null, maxBytes = DEFAULT_MAX_STREAM_BYTES, onOverflow?: () => void): Promise<string> {
   if (!stream) return Promise.resolve('')
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
+    let totalBytes = 0
     let settled = false
     const finish = () => {
       if (settled) return
       settled = true
-      resolve(Buffer.concat(chunks).toString('utf8'))
+      resolve(Buffer.concat(chunks, totalBytes).toString('utf8'))
     }
-    stream.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
+    stream.on('data', (chunk: Buffer | string) => {
+      if (settled) return
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+      totalBytes += buf.byteLength
+      if (totalBytes > maxBytes) {
+        settled = true
+        onOverflow?.()
+        reject(new RangeError(`Process stream exceeded ${maxBytes} bytes`))
+        return
+      }
+      chunks.push(buf)
+    })
     stream.once('end', finish)
     stream.once('close', finish)
     stream.once('error', (err) => {
@@ -121,17 +152,29 @@ interface BoundedProcessOptions {
   timeoutMs?: number
 }
 
-function collectBytes(stream: NodeJS.ReadableStream | null): Promise<Uint8Array> {
+function collectBytes(stream: NodeJS.ReadableStream | null, maxBytes = DEFAULT_MAX_STREAM_BYTES, onOverflow?: () => void): Promise<Uint8Array> {
   if (!stream) return Promise.resolve(new Uint8Array(0))
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
+    let totalBytes = 0
     let settled = false
     const finish = () => {
       if (settled) return
       settled = true
-      resolve(new Uint8Array(Buffer.concat(chunks)))
+      resolve(new Uint8Array(Buffer.concat(chunks, totalBytes)))
     }
-    stream.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
+    stream.on('data', (chunk: Buffer | string) => {
+      if (settled) return
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+      totalBytes += buf.byteLength
+      if (totalBytes > maxBytes) {
+        settled = true
+        onOverflow?.()
+        reject(new RangeError(`Process binary stream exceeded ${maxBytes} bytes`))
+        return
+      }
+      chunks.push(buf)
+    })
     stream.once('end', finish)
     stream.once('close', finish)
     stream.once('error', (err) => {
@@ -181,10 +224,11 @@ export async function runBoundedBinary(
       child.stdin.on('error', () => {})
       child.stdin.end(options.stdin)
     }
+    const onOverflow = () => reapPidGroup(pid, 'SIGKILL')
     const [closed, stdout, stderr] = await Promise.all([
       tracker.wait(),
-      collectBytes(child.stdout),
-      collectStream(child.stderr),
+      collectBytes(child.stdout, DEFAULT_MAX_STREAM_BYTES, onOverflow),
+      collectStream(child.stderr, DEFAULT_MAX_STREAM_BYTES, onOverflow),
     ])
     return {
       code: closed.code,
@@ -227,12 +271,14 @@ export async function runBoundedProcess(
       child.stdin.on('error', () => {})
       child.stdin.end(options.stdin)
     }
+    const onOverflow = () => reapPidGroup(pid, 'SIGKILL')
     const [closed, stdout, stderr] = await Promise.all([
       tracker.wait(),
-      collectStream(child.stdout),
-      collectStream(child.stderr),
+      collectStream(child.stdout, DEFAULT_MAX_STREAM_BYTES, onOverflow),
+      collectStream(child.stderr, DEFAULT_MAX_STREAM_BYTES, onOverflow),
     ])
     return {
+      pid,
       code: closed.code,
       signal: closed.signal,
       stdout,
@@ -356,10 +402,11 @@ export async function runIsolatedBun(options: IsolatedBunOptions): Promise<Isola
       timedOut = true
       reapPidGroup(pid, 'SIGKILL')
     }, timeoutMs)
+    const onOverflow = () => reapPidGroup(pid, 'SIGKILL')
     const [closed, stdout, stderrRaw] = await Promise.all([
       tracker.wait(),
-      collectStream(child.stdout),
-      collectStream(child.stderr),
+      collectStream(child.stdout, DEFAULT_MAX_STREAM_BYTES, onOverflow),
+      collectStream(child.stderr, DEFAULT_MAX_STREAM_BYTES, onOverflow),
     ])
     const stderr = stderrRaw || closed.error?.message || ''
     if (options.logPrefixes?.length) {
@@ -375,6 +422,7 @@ export async function runIsolatedBun(options: IsolatedBunOptions): Promise<Isola
       }
     }
     const result: IsolatedBunResult = {
+      pid,
       code: closed.code,
       signal: closed.signal,
       stdout,

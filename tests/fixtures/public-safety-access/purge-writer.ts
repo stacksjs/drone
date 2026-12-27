@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { registerPersistentQueryHooks } from '@stacksjs/query-builder'
+import { writeAtomicSync } from '../../helpers/spawn-isolated'
 import { actor, as, seed, database, managed, root, status } from './managed-context'
 import { isPermissionRead } from './permission-read'
 const purge = await import('../../../resources/functions/drone/public-safety/purge/service')
@@ -19,10 +20,10 @@ try {
     const coordinator = await actor('purge-writer-coordinator')
     await as(coordinator.token.plainTextToken, async () => {
       const key = 'purge-writer', fixture = await seed(key, 10000), originalNow = Date.now, admittedAt = Date.now()
-      writeFileSync(savedPath, JSON.stringify({ key, token: coordinator.token.plainTextToken, expiresAt: fixture.config.retention.expiresAt }))
+      writeAtomicSync(savedPath, JSON.stringify({ key, token: coordinator.token.plainTextToken, expiresAt: fixture.config.retention.expiresAt }))
       if (stage !== 'between-stages') {
-        const deadline = Date.now() + 45000
-        while (!existsSync(join(root, 'purge-writer-contender-ready')) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+        const deadline = performance.now() + 45000
+        while (!existsSync(join(root, 'purge-writer-contender-ready')) && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
         assert(existsSync(join(root, 'purge-writer-contender-ready')))
       }
       let ownershipSeen = false, paused = false
@@ -30,7 +31,7 @@ try {
         const sql = event.sql.replace(/["`]/g, '').toLowerCase()
         if (sql.startsWith('insert into public_safety_managed_artifact_events') && event.params?.includes('ownership-recorded')) ownershipSeen = true
         if (paused || !(stage === 'held-prepare' || stage === 'held-publish' ? sql.startsWith('update public_safety_managed_artifacts') && event.params?.includes(stage === 'held-prepare' ? 'prepared' : 'complete') : ownershipSeen && isPermissionRead(sql))) return
-        paused = true; writeFileSync(pausedPath, JSON.stringify({ pid: process.pid })); process.kill(process.pid, 'SIGSTOP')
+        paused = true; writeAtomicSync(pausedPath, JSON.stringify({ pid: process.pid })); process.kill(process.pid, 'SIGSTOP')
         // Explicit controlled wall-clock rollback in this old writer process only. Freeze/CAS must still refuse publication.
         Date.now = () => admittedAt
       } })
@@ -45,9 +46,9 @@ try {
       if (mode === 'accept' && stage !== 'between-stages') {
         // Native token resolution legitimately updates last-used. Authenticate before the held write CAS.
         const { Auth } = await import('@stacksjs/auth/authentication'); assert(await Auth.user())
-        writeFileSync(join(root, 'purge-writer-contender-ready'), 'ready')
-        const deadline = Date.now() + 45000
-        while ((!existsSync(pausedPath) || !existsSync(join(root, 'writer-stopped-confirmed'))) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+        writeAtomicSync(join(root, 'purge-writer-contender-ready'), 'ready')
+        const deadline = performance.now() + 45000
+        while ((!existsSync(pausedPath) || !existsSync(join(root, 'writer-stopped-confirmed'))) && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
         assert(existsSync(pausedPath) && existsSync(join(root, 'writer-stopped-confirmed')))
       }
       if (mode === 'accept') {
@@ -64,14 +65,14 @@ try {
         }
         const before = tree(artifact.target_path as string); assert(before.length > 0); assert(before.filter(entry => entry[0] && !String(entry[0]).endsWith('images')).every(entry => entry[2] === '0'))
         const preview = await purge.previewPublicSafetyPurge(saved.key), accepted = await purge.acceptPublicSafetyPurge(saved.key, { expectedVersion: preview.incidentVersion, expectedRetentionVersion: preview.retentionVersion, policyVersion: purgePolicy, coverage: purgeCoverage, inventoryDigest: preview.inventoryDigest, exclusions: purgeExclusions, receiptRetentionDays: 1, requestId: randomUUID() })
-        writeFileSync(join(root, 'purge-writer-accepted.json'), JSON.stringify({ purgeKey: accepted.purge.purgeKey, directory: artifact.target_path }))
+        writeAtomicSync(join(root, 'purge-writer-accepted.json'), JSON.stringify({ purgeKey: accepted.purge.purgeKey, directory: artifact.target_path }))
         // The actual stopped process remains alive here; native visibility is used without a bypass.
         let current = accepted.purge
         for (let n = 0; n < 60 && current.state !== 'complete' && current.state !== 'blocked'; n++) { await runPublicSafetyPurgeBatch({ purgeKey: current.purgeKey }); current = await purge.readPublicSafetyPurge(saved.key, current.purgeKey) }
         assert.equal(current.dbState, 'complete')
         if (current.state === 'blocked') { assert.equal(current.outcomeCode, 'inspection-unavailable'); assert.deepEqual(tree(artifact.target_path as string), before) }
         else assert.equal(current.state, 'complete')
-        writeFileSync(join(root, 'purge-writer-after-accept.json'), JSON.stringify(tree(artifact.target_path as string)))
+        writeAtomicSync(join(root, 'purge-writer-after-accept.json'), JSON.stringify(tree(artifact.target_path as string)))
         console.log('PASS actual purge acceptance freezes committed prepared B inventory while old writer is OS stopped')
       }
       else if (mode === 'finish') {

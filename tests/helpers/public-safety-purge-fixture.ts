@@ -15,7 +15,7 @@ export async function runPurgeQualificationFixture(name: string, timeoutMs: numb
   })
   const elapsedMs = performance.now() - started
   const code = result.code ?? 1
-  const lifecycle = Object.freeze({ pid: 0, timeoutMs, deadlineFired: result.timedOut, elapsedMs, signal: result.signal })
+  const lifecycle = Object.freeze({ pid: result.pid ?? 0, timeoutMs, deadlineFired: result.timedOut, elapsedMs, signal: result.signal })
   if (result.timedOut) console.error('PURGE_FIXTURE_DEADLINE', JSON.stringify({ fixture: name, timeoutMs, elapsedMs, requestedSignal: 'SIGKILL' }))
   if (code !== 0) console.error('PURGE_FIXTURE_EXIT', JSON.stringify({ fixture: name, code, ...lifecycle }))
   return { code, stdout: result.stdout, stderr: result.stderr, lifecycle }

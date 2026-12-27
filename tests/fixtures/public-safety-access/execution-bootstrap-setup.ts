@@ -58,8 +58,8 @@ export async function setupExecutionBootstrap(mode: string) {
       })
     })
     await attachment.activate()
-    const until = Date.now() + 20000
-    while (['waiting-for-consumer', 'running', 'stopping'].includes(slot.phase) && Date.now() < until) await Bun.sleep(20)
+    const until = performance.now() + 20000
+    while (['waiting-for-consumer', 'running', 'stopping'].includes(slot.phase) && performance.now() < until) await Bun.sleep(20)
     const value = await core.readIncidentExecution(context, { scope })
     assert.equal(value?.phase, 'completed', `Actual production result: ${slot.phase}/${slot.reason}`)
     assert.equal(value.producer, 'finished')
@@ -77,14 +77,14 @@ export async function setupExecutionBootstrap(mode: string) {
     attachment?.release()
     if (context && locator && executionOwner().slot) {
       await core.closeIncidentExecution(context, locator).catch(() => {})
-      const until = Date.now() + 4000
-      while (slot?.producer === 'pending' && Date.now() < until) await Bun.sleep(20)
+      const until = performance.now() + 4000
+      while (slot?.producer === 'pending' && performance.now() < until) await Bun.sleep(20)
       if (slot?.producer === 'pending') slot.worker?.terminate()
       assert.equal(slot?.producer, 'finished', 'Actual Worker must finish owned work before fixture cleanup')
       if (executionOwner().slot) await core.closeIncidentExecution(context, locator)
     }
-    const until = Date.now() + 5000
-    while (executionOwner().pendingChecks && Date.now() < until) await Bun.sleep(10)
+    const until = performance.now() + 5000
+    while (executionOwner().pendingChecks && performance.now() < until) await Bun.sleep(10)
     assert.equal(executionOwner().pendingChecks, 0)
     await f.database.closeDatabaseConnection()
   }

@@ -24,6 +24,7 @@ export interface DetachedProcess {
   readonly pid: number
   readonly exitCode: number | null
   readonly signalCode: NodeJS.Signals | null
+  readonly spawnError: Error | null
   readonly exited: Promise<number | null>
   readonly stdout: NodeJS.ReadableStream | null
   readonly stderr: NodeJS.ReadableStream | null
@@ -71,6 +72,9 @@ export function spawnDetached(
     get signalCode() {
       return child.signalCode
     },
+    get spawnError() {
+      return spawnError
+    },
     exited,
     stdout: child.stdout,
     stderr: child.stderr,
@@ -80,22 +84,37 @@ export function spawnDetached(
 
 interface DetachedCommandOptions extends Omit<SpawnOptions, 'detached' | 'stdio'> {
   timeoutMs?: number
+  maxBytes?: number
   captureStdout?: boolean
   captureStderr?: boolean
   stdoutFd?: number | 'ignore' | 'inherit'
 }
 
-function collectNodeStream(stream: NodeJS.ReadableStream | null): Promise<string> {
+const DEFAULT_MAX_STREAM_BYTES = 16 * 1024 * 1024
+
+function collectNodeStream(stream: NodeJS.ReadableStream | null, maxBytes = DEFAULT_MAX_STREAM_BYTES, onOverflow?: () => void): Promise<string> {
   if (!stream) return Promise.resolve('')
   return new Promise<string>((resolve, reject) => {
     const chunks: Buffer[] = []
+    let totalBytes = 0
     let settled = false
     const finish = () => {
       if (settled) return
       settled = true
-      resolve(Buffer.concat(chunks).toString('utf8'))
+      resolve(Buffer.concat(chunks, totalBytes).toString('utf8'))
     }
-    stream.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
+    stream.on('data', (chunk: Buffer | string) => {
+      if (settled) return
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+      totalBytes += buf.byteLength
+      if (totalBytes > maxBytes) {
+        settled = true
+        onOverflow?.()
+        reject(new RangeError(`Process output exceeded ${maxBytes} bytes`))
+        return
+      }
+      chunks.push(buf)
+    })
     stream.once('end', finish)
     stream.once('close', finish)
     stream.once('error', (err) => {
@@ -115,27 +134,28 @@ export async function runDetachedCommand(
   args: readonly string[],
   options: DetachedCommandOptions = {},
 ): Promise<{ exitCode: number | null, signal: NodeJS.Signals | null, stdout: string, stderr: string, timedOut: boolean }> {
-  const { timeoutMs = 30_000, captureStdout = false, captureStderr = false, stdoutFd = 'inherit', ...spawnOptions } = options
+  const { timeoutMs = 30_000, maxBytes = DEFAULT_MAX_STREAM_BYTES, captureStdout = false, captureStderr = false, stdoutFd = 'inherit', ...spawnOptions } = options
   const child = spawnDetached(command, args, {
     ...spawnOptions,
     stdio: ['ignore', captureStdout ? 'pipe' : stdoutFd, captureStderr ? 'pipe' : 'inherit'],
   })
   let timedOut = false
+  const reap = () => reapProcessGroup(child, 'SIGKILL')
   const timer = setTimeout(() => {
     timedOut = true
-    reapProcessGroup(child, 'SIGKILL')
+    reap()
   }, timeoutMs)
   try {
     const [exitCode, stdout, stderr] = await Promise.all([
       child.exited,
-      captureStdout ? collectNodeStream(child.stdout) : Promise.resolve(''),
-      captureStderr ? collectNodeStream(child.stderr) : Promise.resolve(''),
+      captureStdout ? collectNodeStream(child.stdout, maxBytes, reap) : Promise.resolve(''),
+      captureStderr ? collectNodeStream(child.stderr, maxBytes, reap) : Promise.resolve(''),
     ])
-    return { exitCode, signal: child.signalCode, stdout, stderr, timedOut }
+    return { exitCode, signal: child.signalCode, stdout, stderr: stderr || child.spawnError?.message || '', timedOut }
   }
   finally {
     clearTimeout(timer)
-    reapProcessGroup(child, 'SIGKILL')
+    reap()
     await child.exited
   }
 }

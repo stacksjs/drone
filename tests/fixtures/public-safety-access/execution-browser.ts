@@ -125,8 +125,8 @@ async function holdWorkspaceRenewal() {
   holdWorkspace = true
   assert(closeWorkspaceStream, 'The real workspace stream must exist before renewal')
   await closeWorkspaceStream()
-  const until = Date.now() + 5000
-  while (!workspaceHeld && Date.now() < until) await Bun.sleep(5)
+  const until = performance.now() + 5000
+  while (!workspaceHeld && performance.now() < until) await Bun.sleep(5)
   assert(workspaceHeld, 'Native workspace renewal must request a fresh authorized snapshot')
 }
 const control = async (request: Request) => {
@@ -282,12 +282,12 @@ finally {
     const core = await import('../../../resources/functions/drone/public-safety/execution/service')
     // Cleanup uses real original-token policy. Revocation is never rewound.
     await fixture.as(fixture.senderToken, () => core.closeIncidentExecution(core.captureExecutionContext(seeded.key), { execution: slot.execution, scope: slot.binding.scope })).catch(() => {})
-    const until = Date.now() + 5000
-    while (slot.producer === 'pending' && Date.now() < until) await Bun.sleep(10)
+    const until = performance.now() + 5000
+    while (slot.producer === 'pending' && performance.now() < until) await Bun.sleep(10)
     if (slot.producer === 'pending') slot.worker?.terminate()
   }
-  const until = Date.now() + 5000
-  while (executionOwner().pendingChecks && Date.now() < until) await Bun.sleep(10)
+  const until = performance.now() + 5000
+  while (executionOwner().pendingChecks && performance.now() < until) await Bun.sleep(10)
   assert.equal(executionOwner().pendingChecks, 0, 'Actual native checks settle before the disposable database closes')
   await fixture.database.closeDatabaseConnection()
   assert(slot?.producer !== 'pending', 'Producer cleanup must finish or remain explicitly failed; termination is not a finished ACK')

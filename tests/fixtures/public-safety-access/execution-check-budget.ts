@@ -24,8 +24,8 @@ try {
       return allowed
     })
     const attempts = Array.from({ length: 8 }, () => policy.runExecutionCheck(captured, () => f.access.authorizePublicSafetyIncident(seeded.key, 'source-register')).then(() => null, error => error))
-    const entryDeadline = Date.now() + 1500
-    while (entered < 8 && Date.now() < entryDeadline) await Bun.sleep(5)
+    const entryDeadline = performance.now() + 1500
+    while (entered < 8 && performance.now() < entryDeadline) await Bun.sleep(5)
     assert.equal(entered, 8)
     assert.equal(executionOwner().pendingChecks, 8)
     await assert.rejects(() => policy.runExecutionCheck(captured, async () => {}), f.status(409))
@@ -35,8 +35,8 @@ try {
     assert.equal(settled, 0)
     await assert.rejects(() => policy.runExecutionCheck(captured, async () => {}), f.status(409))
     release()
-    const settlementDeadline = Date.now() + 5000
-    while (executionOwner().pendingChecks && Date.now() < settlementDeadline) await Bun.sleep(5)
+    const settlementDeadline = performance.now() + 5000
+    while (executionOwner().pendingChecks && performance.now() < settlementDeadline) await Bun.sleep(5)
     assert.equal(settled, 8)
     assert.equal(executionOwner().pendingChecks, 0)
     await policy.runExecutionCheck(captured, () => f.access.authorizePublicSafetyIncident(seeded.key, 'source-register'))

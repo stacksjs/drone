@@ -56,6 +56,7 @@ try {
       await click(cdp, { selector: 'a:nth-of-type(' + (index + 1) + ') rect' })
       const expected = pathToFileURL(join(dir, 'images', photos[index]!)).href
       await waitFor(async () => await cdp.evaluate('location.href') === expected, 5000)
+      assert.deepEqual(cdp.errors, [])
       console.log('PASS', mobile ? 'mobile' : 'desktop', name, photos.length, photos[index])
     }
   }

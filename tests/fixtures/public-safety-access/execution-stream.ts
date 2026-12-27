@@ -43,8 +43,8 @@ try {
   // connected frame. With no body pull it cannot successfully enqueue more than
   // nativePending application frames. Exceeding that bound proves credits were
   // granted without native enqueue, regardless of a stricter pull/receipt rule.
-  const until = Date.now() + 5000
-  while (slot.subscriber !== null && Atomics.load(slot.control, executionWords.credit) <= limits.nativePending && Date.now() < until) await Bun.sleep(10)
+  const until = performance.now() + 5000
+  while (slot.subscriber !== null && Atomics.load(slot.control, executionWords.credit) <= limits.nativePending && performance.now() < until) await Bun.sleep(10)
   console.log(JSON.stringify({ oracle: 'undrained-native-capacity', nativeRoutes, capacity: limits.nativePending, emitted, credit: Atomics.load(slot.control, executionWords.credit), returned: Atomics.load(slot.control, executionWords.returned), subscriberReleased: slot.subscriber === null }))
   assert.equal(Atomics.load(slot.control, executionWords.returned), 0)
   assert(Atomics.load(slot.control, executionWords.credit) <= limits.nativePending, 'Without body demand producer credits cannot exceed the finite successful native enqueue capacity')
@@ -56,14 +56,14 @@ finally {
   removeObserver?.()
   if (started) {
     await send('/close', { execution: started.execution, scope })
-    const until = Date.now() + 4000
+    const until = performance.now() + 4000
     let state: ExecutionView | null = null
     do {
       const response = await fetch(`${base}/execution?scope=${scope}`, { headers })
       state = await response.json() as ExecutionView | null
       if (!state || state.producer === 'finished') break
       await Bun.sleep(20)
-    } while (Date.now() < until)
+    } while (performance.now() < until)
     if (state?.producer === 'finished') await send('/close', { execution: started.execution, scope })
     console.log(JSON.stringify({ oracle: 'owned-cleanup', nativeRoutes, producer: state?.producer ?? null, reservationReleased: executionOwner().slot === null }))
   }

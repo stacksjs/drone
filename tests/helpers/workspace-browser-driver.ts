@@ -144,6 +144,7 @@ try {
   await second.wait("document.querySelector('[data-workspace-status]')?.textContent.trim() === 'refused'", 'Revoked credential must clear private panes', 16000)
   assert.equal(await second.evaluate("document.querySelector('#incident-note')?.value ?? ''"), '')
   assert.equal(await second.evaluate("document.body.textContent.includes('Browser declaration <script>unsafe</script>')"), false)
+  for (const page of [first, second, readOnly]) assert.deepEqual(page.errors, [])
   console.log('PASS actual compiled workspace browser: native connect/source/observation/review/sectors/handover/30s renewal/revocation')
 }
 catch (error) { console.error('QA browser failure:', error instanceof Error ? error.message : 'unknown'); throw error }
