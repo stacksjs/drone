@@ -192,7 +192,8 @@ export function samePlan(sent: readonly StoredMissionItem[], stored: readonly St
       const place = (waypoint: typeof item) => JSON.stringify([waypoint.frame, waypoint.latitudeDeg, waypoint.longitudeDeg])
       if (place(item) !== place(other)) return false
       if (driver === 'ardupilot') return Math.floor(item.holdSeconds) === Math.floor(other.holdSeconds)
-      return item.holdSeconds === other.holdSeconds && item.acceptanceRadiusM === other.acceptanceRadiusM && item.passRadiusM === other.passRadiusM && sameYaw(item.yawDeg, other.yawDeg)
+      // PX4 has no pass radius: it stores the other three values and answers 0 for this one.
+      return item.holdSeconds === other.holdSeconds && item.acceptanceRadiusM === other.acceptanceRadiusM && sameYaw(item.yawDeg, other.yawDeg)
     }
     return JSON.stringify({ ...item, altitudeM: 0 }) === JSON.stringify({ ...other, altitudeM: 0 })
   })
