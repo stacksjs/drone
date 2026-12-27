@@ -27,13 +27,17 @@ function waterRange({ lowMm, highMm }: { lowMm: number, highMm: number }) {
   return (lowMm === highMm ? String(lowMm) : lowMm + ' to ' + highMm) + ' mm'
 }
 
-function timingText(window: RootTiming | undefined, reasons: string[]) {
+function timingText(window: RootTiming | undefined, reasons: string[], asOfMs: number) {
+  if (reasons.includes('registration')) return 'Timing window unavailable until all readings are registered at the planned location.'
   if (reasons.includes('time-skew')) return 'Readings too far apart. Repeat the profile within the allowed time span.'
   if (!window) return 'Timing window unavailable until all depths are recorded.'
   const { startMs, endMs, limitingDepths } = window
   if (startMs > endMs || startMs < 0 || endMs > maxSupportedUtcMs) return 'Timing window outside supported dates.'
-  return 'Timing only · ' + formatUtcIso(startMs) + ' through ' + formatUtcIso(endMs)
+  const base = formatUtcIso(startMs) + ' through ' + formatUtcIso(endMs)
     + ' inclusive. First to expire · ' + limitingDepths.join(', ') + ' mm.'
+  if (reasons.includes('future') || startMs > asOfMs) return 'Future readings · ' + base
+  if (reasons.includes('stale') || endMs < asOfMs) return 'Expired window · ' + base
+  return 'Timing only · ' + base
 }
 
 export async function irrigationReview(files: File[], utc: string) {
@@ -56,7 +60,7 @@ export async function irrigationReview(files: File[], utc: string) {
   const size = 288 / Math.max(grid.width, grid.height)
   const left = (320 - grid.width * size) / 2, top = (320 - grid.height * size) / 2
   const sites = comparison.sites.map(site => ({
-    timing: timingText(windows.get(site.index), site.reasons),
+    timing: timingText(windows.get(site.index), site.reasons, asOf),
     returnDeadline: site.returnVisit?.latestUpperBoundMs !== null && site.returnVisit?.latestUpperBoundMs !== undefined && site.returnVisit.latestUpperBoundMs >= 0 && site.returnVisit.latestUpperBoundMs <= maxSupportedUtcMs
       ? formatUtcIso(site.returnVisit.latestUpperBoundMs) : null,
     ...site, label: labels[site.decision]!, fill: fills[site.decision]!,

@@ -1,4 +1,4 @@
-function resolveEventImage(event: MouseEvent): HTMLImageElement | null {
+export function resolveEventImage(event: MouseEvent): HTMLImageElement | null {
   const target = event.target as { tagName?: string, complete?: unknown, querySelector?: (selector: string) => unknown } | null
   if (target && (target.tagName === 'IMG' || typeof target.complete === 'boolean')) {
     return target as unknown as HTMLImageElement
@@ -85,11 +85,14 @@ export function dispatchNormalizedImageClick(
 ): boolean {
   if (event.key !== 'Enter' && event.key !== ' ') return false
   event.preventDefault()
-  const target = event.currentTarget as HTMLImageElement
+  const host = event.currentTarget as Element | null
+  const target = (host && host.tagName === 'IMG' ? host : host?.querySelector?.('img') ?? host) as HTMLImageElement | null
+  if (!target || typeof target.getBoundingClientRect !== 'function') return false
   const rect = target.getBoundingClientRect()
   const clamp = (size: number, ratio: number) => Math.min(Math.max(0, size * ratio), Math.max(0, size - 0.5))
   handler({
     target,
+    currentTarget: target,
     clientX: rect.left + clamp(rect.width, cursor.x),
     clientY: rect.top + clamp(rect.height, cursor.y),
   } as unknown as MouseEvent)

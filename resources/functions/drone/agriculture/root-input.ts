@@ -142,7 +142,7 @@ export function assessRoots(plan: ReturnType<typeof bindPlan>, checks: Map<numbe
     }
     const reasons = new Set(depths.flatMap(depth => depth.reasons))
     if (last - first > plan.maxSpanMs) reasons.add('time-skew')
-    else if (!missingDepthsMm.length) {
+    else if (!missingDepthsMm.length && !reasons.has('registration')) {
       const limitingDepths = plan.layers.flatMap(({ sheet }, i) => {
         const sample = readings[i]!.get(index)!
         return sample.measuredAtMs - sample.clockBoundMs === first ? [sheet.depthMm] : []

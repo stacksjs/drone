@@ -46,7 +46,7 @@ export function intersectPieces(a: AreaPiece[], b: AreaPiece[]): AreaPiece[] {
     for (const o of other) {
       if (!volumeBoundsOverlap(bounds, o.bounds!)) continue
       const ring = volumeIntersectConvex(piece.ring, o.ring)
-      if (ring.length >= 3) result.push({ ring, weight: piece.weight * o.weight, bounds: volumeBounds(ring) })
+      if (ring.length >= 3 && Math.abs(volumeSignedArea(ring)) > 1e-12) result.push({ ring, weight: piece.weight * o.weight, bounds: volumeBounds(ring) })
     }
   }
   return result

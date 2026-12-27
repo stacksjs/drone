@@ -46,9 +46,9 @@ export function intersectSurveyRay(config: SurveyConfig, origin: SensorVector, r
 }
 
 /** Four image-corner intersections including the calibrated body-to-camera lever arm. */
-export function projectSurveyFootprint(plan: Pick<SurveyPlan, 'config'>, positionM: SensorVector, quaternionWxyz: Quaternion): SurveyPoint[] {
+export function projectSurveyFootprint(plan: Pick<SurveyPlan, 'config'>, positionM: SensorVector, quaternionWxyz: Quaternion, prebuiltCamera?: ReturnType<typeof createCalibratedCamera>): SurveyPoint[] {
   if (positionM.length !== 3 || quaternionWxyz.length !== 4 || ![...positionM, ...quaternionWxyz].every(Number.isFinite) || Math.abs(Math.hypot(...quaternionWxyz) - 1) > 1e-6) throw new RangeError('Invalid survey capture pose')
-  const camera = createCalibratedCamera(plan.config.calibration, plan.config.heldOut)
+  const camera = prebuiltCamera ?? createCalibratedCamera(plan.config.calibration, plan.config.heldOut)
   const lever = rotateBodyToNed(quaternionWxyz, camera.originBodyM)
   const origin = positionM.map((n, i) => n + lever[i]!) as SensorVector
   const { width, height } = plan.config.calibration.output

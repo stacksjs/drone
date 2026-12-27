@@ -173,7 +173,7 @@ export function createCalibratedCamera(calibration: VisionCalibration, heldOut: 
       if (optical[2] < report.minDepthM || optical[2] > report.maxDepthM || Math.hypot(optical[0], optical[1]) / optical[2] > 2) return null
       return projectRaster(optical[0] / optical[2], optical[1] / optical[2])
     },
-    projectBodyPointVisible(dx: number, dy: number, dz: number): boolean {
+    projectBodyPointInto(dx: number, dy: number, dz: number, out: [number, number]): boolean {
       if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)
         || Math.abs(dx) > 5000 || Math.abs(dy) > 5000 || Math.abs(dz) > 5000) fail('body point')
       const a = dx - c.extrinsics.translationM[0]
@@ -193,7 +193,16 @@ export function createCalibratedCamera(calibration: VisionCalibration, heldOut: 
       const distY = ny * radial + k[2] * (r2 + 2 * ny * ny) + 2 * k[3] * nx * ny
       const px = (distX * i.fx + i.cx - crop[0]) * width / crop[2]
       const py = (distY * i.fy + i.cy - crop[1]) * height / crop[3]
-      return px >= 0 && px < width && py >= 0 && py < height
+      if (px >= 0 && px < width && py >= 0 && py < height) {
+        out[0] = px
+        out[1] = py
+        return true
+      }
+      return false
+    },
+    projectBodyPointVisible(dx: number, dy: number, dz: number): boolean {
+      const out: [number, number] = [0, 0]
+      return this.projectBodyPointInto(dx, dy, dz, out)
     },
   }
 }

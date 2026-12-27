@@ -151,7 +151,7 @@ function parseSplit(csv: string, withOriginals: boolean) {
     || numberField(header[2], 8192, 3) !== lines.length - 1) invalid()
   const protocolSha256 = digest(header[3])
   const roles = ['train', 'tune', 'test'] as const
-  const photos = new Set<string>()
+  const photos = new Map<string, { width: number, height: number }>()
   const originals = []
   const farms = new Map<string, string>()
   const flights = new Map<string, string>()
@@ -171,9 +171,15 @@ function parseSplit(csv: string, withOriginals: boolean) {
       unresolvedPhotos++
       concerns.add('unresolved-origin')
     }
-    if (photos.has(photo)) concerns.add('repeated-photo')
-    photos.add(photo)
-    if (withOriginals) originals.push({ photo, width, height })
+    const priorPhoto = photos.get(photo)
+    if (priorPhoto) {
+      if (priorPhoto.width !== width || priorPhoto.height !== height) invalid()
+      concerns.add('repeated-photo')
+    }
+    else {
+      photos.set(photo, { width, height })
+      if (withOriginals) originals.push({ photo, width, height })
+    }
     if (farm !== 'unknown') {
       if (farms.has(farm) && farms.get(farm) !== role) {
         reusedFarms.add(farm)

@@ -93,10 +93,28 @@ export function herdHistory(block: string, current: Report, text: string) {
   let previous: Report | undefined, comparisons = 0
   let ids: (string | null)[] = []
   let initial
+  const priorAsOfMs = (raw: unknown): number => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return current.asOfMs
+    const caps = (raw as { captures?: unknown }).captures
+    if (!Array.isArray(caps) || !caps.length) return current.asOfMs
+    let latest = -Infinity
+    for (const item of caps) {
+      if (!item || typeof item !== 'object') return current.asOfMs
+      const c = item as { capturedAtMs?: unknown, clockBoundMs?: unknown }
+      if (typeof c.capturedAtMs !== 'number' || !Number.isSafeInteger(c.capturedAtMs)
+        || typeof c.clockBoundMs !== 'number' || !Number.isSafeInteger(c.clockBoundMs) || c.clockBoundMs < 0) return current.asOfMs
+      const upper = c.capturedAtMs + c.clockBoundMs
+      if (upper > current.asOfMs) return current.asOfMs
+      if (upper > latest) latest = upper
+    }
+    return Number.isFinite(latest) ? latest : current.asOfMs
+  }
   for (let i = 0; i <= input.previous.length; i++) {
     const rawPrevious = i === input.previous.length ? null : input.previous[i]
     if (i < input.previous.length) input.previous[i] = null
-    const report = i === input.previous.length ? current : analyzeHerdPatrol(parsedBlock, rawPrevious, current.asOfMs, { includeGrid: false }).report
+    const report = i === input.previous.length
+      ? current
+      : analyzeHerdPatrol(parsedBlock, rawPrevious, priorAsOfMs(rawPrevious), { includeGrid: false }).report
     if (visits.has(report.visitId)) invalid()
     visits.add(report.visitId)
     for (const frame of report.captures) {

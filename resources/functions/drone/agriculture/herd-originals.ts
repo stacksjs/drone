@@ -25,7 +25,18 @@ async function pixelDigest(directory: string, { photo, width, height }: Original
 
 export async function auditHerdOriginals(directory: string, protocolSha256: string, originals: Original[], requiresCriteria = false) {
   if (!directory || !(await lstat(directory)).isDirectory()) invalid()
-  const expected = new Set(originals.map(row => row.photo + '.jpg'))
+  const uniqueOriginals: Original[] = []
+  const byPhoto = new Map<string, Original>()
+  for (const row of originals) {
+    const existing = byPhoto.get(row.photo)
+    if (existing) {
+      if (existing.width !== row.width || existing.height !== row.height) invalid()
+      continue
+    }
+    byPhoto.set(row.photo, row)
+    uniqueOriginals.push(row)
+  }
+  const expected = new Set(uniqueOriginals.map(row => row.photo + '.jpg'))
   expected.add('protocol.txt')
   const names = await readdir(directory)
   if (names.length !== expected.size || names.some(name => !expected.has(name))) invalid()
@@ -36,7 +47,7 @@ export async function auditHerdOriginals(directory: string, protocolSha256: stri
   const rows = []
   let decodedBytesSinceGc = 0
   const gcBudgetBytes = 64 * 1024 * 1024
-  for (const original of originals) {
+  for (const original of uniqueOriginals) {
     const digest = await pixelDigest(directory, original)
     // Budget synchronous GC sweeps instead of triggering stop-the-world GC on every photo.
     decodedBytesSinceGc += original.width * original.height * 4

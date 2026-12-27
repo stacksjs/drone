@@ -1,6 +1,6 @@
 import { createObjectUrl, parseJsonSafe, readBoundedBytes, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
-import { photoPixel } from './photo-pixel'
+import { photoPixel, resolveEventImage } from './photo-pixel'
 import { checkHerdJpegSize, jpegFrame } from './herd-jpeg'
 import type { HerdMark, HerdPhoto, HerdSheet } from './herd-marks'
 import { herdMarks, herdSheet, photoMarks } from './herd-marks'
@@ -62,8 +62,12 @@ export async function openHerdView(files: File[]) {
 // Use the displayed pixel centres, including any pan and zoom. A nearby
 // mark is only a candidate. The observer must choose the correction.
 export function nearbyHerdMarks(sheet: HerdPhoto, marks: HerdMark[], event: MouseEvent) {
-  const target = event.target as Element | null
-  if (typeof target?.getBoundingClientRect !== 'function') return []
+  const fallbackTarget = event.target as Element | null
+  const fallbackCurrent = event.currentTarget as Element | null
+  const target = resolveEventImage(event)
+    ?? (typeof fallbackTarget?.getBoundingClientRect === 'function' ? fallbackTarget : null)
+    ?? (typeof fallbackCurrent?.getBoundingClientRect === 'function' ? fallbackCurrent : null)
+  if (!target || typeof target.getBoundingClientRect !== 'function') return []
   const rect = target.getBoundingClientRect()
   const x = event.clientX - rect.left, y = event.clientY - rect.top
   if (!(x >= 0 && x < rect.width && y >= 0 && y < rect.height)) return []

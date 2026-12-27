@@ -12,6 +12,7 @@ import { validatedSurveyMission } from './mission-budget'
 import { createSurveyPlan, createSurveySortie, routeDistance, routeModels } from './planner'
 import { missionLimits, replayMission } from '../missions/engine'
 import { volumeBounds, volumeInsideRing } from '../volumes/geometry'
+import { createCalibratedCamera } from '../camera/calibrated'
 import { projectSurveyFootprint } from './geometry'
 
 /** Export and browser work share the same bounded, simulation-only contract. */
@@ -102,6 +103,7 @@ export function validateSurveyDataset(input: unknown, candidates?: readonly Surv
   const ids = new Set<string>(), names = new Set<string>(), observations = new Map(run.trace.rows.map((row, index) => [row.observation.nowMs, { row, previous: run.trace.rows[index - 1] }]))
   let session: string | null = null, previousMs = -1
   const calibration = run.plan.config.calibration
+  const calibratedCamera = run.captures.length ? createCalibratedCamera(calibration, run.plan.config.heldOut) : undefined
   for (const capture of run.captures) {
     fields(capture, [...extra, 'id', 'filename', 'laneId', 'sessionId', 'sequence', 'issuedAtMs', 'capturedAtMs', 'acknowledgedAtMs', 'exposureTimeUs', 'timestampReference', 'clockDomain', 'clockUncertaintyMs', 'calibrationId', 'pose', 'width', 'height', 'rgba', 'footprintM', 'rtk', 'ppk', 'gcps'])
     if (!identifier(capture.id) || ids.has(capture.id) || typeof capture.filename !== 'string' || !/^[a-z][a-z0-9-]{0,63}\.png$/.test(capture.filename) || names.has(capture.filename) || capture.filename !== `${capture.id}.png` || !identifier(capture.sessionId) || (session !== null && capture.sessionId !== session) || capture.sequence !== ids.size + 1) fail('duplicate or invalid capture identity')
@@ -132,7 +134,7 @@ export function validateSurveyDataset(input: unknown, candidates?: readonly Surv
     if (!near(pose.cameraPositionM, expectedCamera) || !near(geodeticToNed(pose.geodetic, run.plan.config.origin), pose.cameraPositionM, 1e-5)) fail('optical center or ellipsoid position disagrees with pose')
     if (capture.width !== calibration.output.width || capture.height !== calibration.output.height || !Number.isSafeInteger(capture.width) || !Number.isSafeInteger(capture.height) || capture.width < 2 || capture.height < 2 || !(capture.rgba instanceof Uint8Array) || capture.rgba.length !== capture.width * capture.height * 4) fail('raster and calibration dimensions disagree')
     for (let i = 3; i < capture.rgba.length; i += 4) if (capture.rgba[i] !== 255) fail('survey raster must be opaque RGBA')
-    const projected = projectSurveyFootprint(run.plan, pose.positionM, pose.quaternionWxyz)
+    const projected = projectSurveyFootprint(run.plan, pose.positionM, pose.quaternionWxyz, calibratedCamera)
     if (!Array.isArray(capture.footprintM) || capture.footprintM.length !== projected.length || capture.footprintM.some((point, i) => !vector(point, 2) || !near(point, projected[i]!))) fail('footprint differs from calibrated pose and terrain')
     unavailable(capture.rtk); unavailable(capture.ppk); unavailable(capture.gcps)
   }

@@ -29,11 +29,23 @@ export function comparePhotoCounts(photo: HerdPhoto, left: unknown, right: unkno
   if (a.observerId === b.observerId) throw new TypeError('Two observer IDs required')
   int(tolerancePx, 0, Math.max(photo.width, photo.height))
   const first = links(a.marks), second = links(b.marks)
+  const tolSq = tolerancePx * tolerancePx
+  const sortedB = b.marks.map((mark, index) => ({ x: mark.x, y: mark.y, index })).sort((u, v) => u.x - v.x || u.index - v.index)
   for (let i = 0; i < a.marks.length; i++) {
     const p = a.marks[i]!
-    for (let j = 0; j < b.marks.length; j++) {
-      const q = b.marks[j]!
-      if ((p.x - q.x) ** 2 + (p.y - q.y) ** 2 > tolerancePx ** 2) continue
+    const minX = p.x - tolerancePx, maxX = p.x + tolerancePx
+    let lo = 0, hi = sortedB.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (sortedB[mid]!.x < minX) lo = mid + 1
+      else hi = mid
+    }
+    for (let k = lo; k < sortedB.length; k++) {
+      const q = sortedB[k]!
+      if (q.x > maxX) break
+      const dx = p.x - q.x, dy = p.y - q.y
+      if (dx * dx + dy * dy > tolSq) continue
+      const j = q.index
       first[i]!.count++
       first[i]!.index = j
       second[j]!.count++

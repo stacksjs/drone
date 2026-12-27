@@ -18,7 +18,7 @@ const visibleSites = derived(() => sliceFilteredItems(
 ))
 const renderedCells = derived(() => {
   const sites = report()?.sites ?? []
-  return sites.length <= 256 ? sites : visibleSites()
+  return sites.length <= 250 ? sites : visibleSites()
 })
 function decisionPattern(decision: string): string {
   if (decision === 'review-irrigation') return 'url(#irr-pat-review)'
@@ -117,11 +117,12 @@ async function openFiles(event: Event) {
             <g :for="site in renderedCells()" :key="site.index">
               <rect data-irrigation-cell :x="site.x" :y="site.y" :width="report()?.size" :height="report()?.size" :fill="site.fill" stroke="#171717" @click="selected.set(String(site.index))" class="cursor-pointer" />
               <rect :if="decisionPattern(site.decision)" :x="site.x" :y="site.y" :width="report()?.size" :height="report()?.size" :fill="decisionPattern(site.decision)" class="pointer-events-none" />
-              <text :if="(report()?.sites.length ?? 0) <= 256" :x="site.x + 6" :y="site.y + 16" fill="white" font-size="12" class="pointer-events-none" x-text="site.number"></text>
+              <text :if="(report()?.sites.length ?? 0) <= 250" :x="site.x + 6" :y="site.y + 16" fill="white" font-size="12" class="pointer-events-none" x-text="site.number"></text>
             </g>
             <rect :if="focus()" :x="focus()?.x" :y="focus()?.y" :width="report()?.size" :height="report()?.size" fill="none" stroke="white" stroke-width="2" class="pointer-events-none" />
           </svg>
-          <p class="mt-3 text-neutral-300 text-sm">Red (diagonal hatch) for review, blue (solid) below threshold, amber (dotted) for a recheck and grey (horizontal lines) for unavailable. Blank areas have no planned sites. Each result applies only to its sample location.</p>
+          <p :if="(report()?.sites.length ?? 0) > renderedCells().length" class="mt-2 text-amber-200 text-sm">Showing {{ renderedCells().length }} of {{ report()?.sites.length }} planned sites on this map. Use the site filter above to locate hidden cells.</p>
+          <p class="mt-3 text-neutral-300 text-sm">Red (diagonal hatch) for review, blue (solid) below threshold, amber (dotted) for a recheck and grey (horizontal lines) for unavailable. {{ (report()?.sites.length ?? 0) > renderedCells().length ? 'Unfiltered blank areas may contain hidden planned sites.' : 'Blank areas have no planned sites.' }} Each result applies only to its sample location.</p>
         </div>
         <div :if="focus()" data-irrigation-detail class="min-w-0 text-sm">
           <h3 aria-live="polite" class="font-semibold text-xl">Cell {{ focus()?.index }} · {{ focus()?.label }}</h3>

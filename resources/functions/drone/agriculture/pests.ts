@@ -117,7 +117,7 @@ function segment(plan: Plan, baseline: Frame, frame: Frame, alignment: ReturnTyp
     if (delta > 0 && BigInt(delta) ** 2n * 10000n >= BigInt(variance) * BigInt(plan.minZ100) ** 2n) return 1
     // As a loss spreads, the field average can catch up without any recovery.
     belowRelativeThreshold.push(cell)
-    return -1
+    return -2
   })
   return { grid, reason, comparable: count, losses, samplesPerCell: samples, unknown: grid.filter(n => n < 0).length,
     ...(belowRelativeThreshold.length ? { belowRelativeThreshold } : {}) }
@@ -174,7 +174,7 @@ function associate(plan: Plan, last: Layer | null, next: Layer, gap: boolean, ch
   const children = new Int32Array((last?.patches.length ?? 0) + 1)
   const events: Crossing[] = []
   // Field-wide z scores are comparable only over the same supported cells.
-  const supportChanged = last && last.grid.some((v, i) => (v === -1) !== (next.grid[i] === -1))
+  const supportChanged = last && last.losses.some((v, i) => (v === null) !== (next.losses[i] === null))
   if (last && !gap) {
     for (const patch of next.patches) {
       const counts = links[patch.label - 1]!

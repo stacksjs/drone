@@ -225,6 +225,7 @@ async function openFiles(event: Event) {
               <circle :for="site in map()?.original ?? []" :key="site.location + '-' + site.text + '-' + site.evidence" :cx="site.x" :cy="site.y" r="4" fill="white" stroke="#171717" class="pointer-events-none" />
               <rect :for="site in map()?.independent ?? []" :key="site.location + '-' + site.text + '-' + site.evidence" data-harvest-independent :x="site.x - 4" :y="site.y - 4" width="8" height="8" fill="#fde68a" stroke="#171717" class="pointer-events-none" />
             </svg>
+            <p :if="(map()?.visible.length ?? 0) > visibleMapPlots().length" class="mt-2 text-amber-200 text-sm">Showing {{ visibleMapPlots().length }} of {{ map()?.visible.length }} mapped zones. Use the zone filter above to locate hidden zones.</p>
             <p data-harvest-size class="mt-2 font-mono text-xs">{{ visit()?.crs }} · {{ map()?.widthM }} m × {{ map()?.heightM }} m</p>
             <p class="mt-3 text-neutral-300 text-sm">Red (diagonal hatch) marks disagreement. Grey (horizontal lines) means unknown. Amber (dotted) means unconfirmed. Green (solid) shows agreement on ready and blue (vertical stripes) shows agreement on hold.</p>
             <p :if="repeat()?.requiresHarvestCheck" class="mt-2 text-sm">Purple (reverse diagonal hatch) marks a recorded harvest requiring verification.</p>

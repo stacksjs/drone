@@ -2,7 +2,7 @@ import type { AgricultureConfig, AgriculturePlan } from './types'
 import type { SurveyModel } from '../mapping/planner'
 import { createSurveyPlan } from '../mapping/planner'
 import { validatePlainData } from '../shared/plain-data'
-import { gridExtentCount, volumeBounds } from '../volumes/geometry'
+import { gridExtentCount, volumeBounds, volumeBoundsOverlap } from '../volumes/geometry'
 import { areaPieces, intersectPieces, parcelRing, parcelRingProblem, piecesArea } from './parcels'
 import { validateAgricultureRadiometry } from './radiometry'
 
@@ -40,6 +40,7 @@ export function createAgriculturePlan(input: unknown, model: SurveyModel = 'scal
   if (rows * columns > 4096) fail('grid cell bound')
   if (!Array.isArray(config.parcels) || config.parcels.length < 1 || config.parcels.length > 32) fail('parcel count')
   const ids = new Set<string>(), field = areaPieces(survey.config.boundary, survey.config.holes)
+  const parcelShapes: { pieces: ReturnType<typeof areaPieces>, bounds: [number, number, number, number] }[] = []
   for (const parcel of config.parcels) {
     const polygon = !!parcel && typeof parcel === 'object' && 'polygonM' in parcel
     fields(parcel, ['id', 'name', polygon ? 'polygonM' : 'boundsM'])
@@ -48,17 +49,23 @@ export function createAgriculturePlan(input: unknown, model: SurveyModel = 'scal
     if ('polygonM' in parcel) {
       const problem = parcelRingProblem(parcel.polygonM)
       if (problem) fail(`parcel polygon ${problem}`)
-      if (piecesArea(intersectPieces(areaPieces(parcel.polygonM), field)) <= 1e-9) fail('parcel outside field')
+      const pieces = areaPieces(parcel.polygonM)
+      if (piecesArea(intersectPieces(pieces, field)) <= 1e-9) fail('parcel outside field')
+      parcelShapes.push({ pieces, bounds: volumeBounds(parcel.polygonM) })
       continue
     }
     if (!Array.isArray(parcel.boundsM) || parcel.boundsM.length !== 4 || parcel.boundsM.some(n => !Number.isFinite(n) || Math.abs(n) > 500) || parcel.boundsM[0] >= parcel.boundsM[2] || parcel.boundsM[1] >= parcel.boundsM[3]) fail('parcel bounds')
-    if (parcel.boundsM[2] <= nMin || parcel.boundsM[0] >= nMax || parcel.boundsM[3] <= eMin || parcel.boundsM[1] >= eMax
-      || piecesArea(intersectPieces(areaPieces(parcelRing(parcel)), field)) <= 1e-9) fail('parcel outside field bounds')
+    if (parcel.boundsM[2] <= nMin || parcel.boundsM[0] >= nMax || parcel.boundsM[3] <= eMin || parcel.boundsM[1] >= eMax) fail('parcel outside field bounds')
+    const pieces = areaPieces(parcelRing(parcel))
+    if (piecesArea(intersectPieces(pieces, field)) <= 1e-9) fail('parcel outside field bounds')
+    parcelShapes.push({ pieces, bounds: [parcel.boundsM[0], parcel.boundsM[1], parcel.boundsM[2], parcel.boundsM[3]] })
   }
   for (let i = 0; i < config.parcels.length; i++) for (let j = i + 1; j < config.parcels.length; j++) {
     const first = config.parcels[i]!, second = config.parcels[j]!
+    const shapeA = parcelShapes[i]!, shapeB = parcelShapes[j]!
+    if (!volumeBoundsOverlap(shapeA.bounds, shapeB.bounds)) continue
     if ('polygonM' in first || 'polygonM' in second) {
-      if (piecesArea(intersectPieces(areaPieces(parcelRing(first)), areaPieces(parcelRing(second)))) > 1e-9) fail('parcel interiors overlap')
+      if (piecesArea(intersectPieces(shapeA.pieces, shapeB.pieces)) > 1e-9) fail('parcel interiors overlap')
       continue
     }
     const a = first.boundsM, b = second.boundsM

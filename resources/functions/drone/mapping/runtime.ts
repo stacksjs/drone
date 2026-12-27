@@ -13,6 +13,7 @@ import { validatedSurveyMission } from './mission-budget'
 import { rotateBodyToNed } from '../controls/physics'
 import { nedToGeodetic } from '../estimation/frames'
 import { predictVehicleMeasurementPose } from '../vehicles/measurements'
+import { createCalibratedCamera } from '../camera/calibrated'
 import { projectSurveyFootprint } from './geometry'
 import { exampleSurveyConfig } from './fixtures'
 import { createSurveyCamera, surveyTriggerDue } from './camera'
@@ -85,6 +86,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
   }
   const fault = scenario === 'camera-loss' ? 'loss' : scenario === 'wrong-ack' ? 'wrong-ack' : 'none'
   const camera = options.cameraFactory ? options.cameraFactory(plan, fault) : createSurveyCamera(plan, fault, readoutUs)
+  const calibratedCamera = createCalibratedCamera(plan.config.calibration, plan.config.heldOut)
   const captureLimit = flightCaptureLimit(plan.config.calibration.output)
   const captures: SurveyCapture[] = []
   let pending: Omit<SurveyCapture, 'rgba' | 'acknowledgedAtMs'> | null = null
@@ -136,7 +138,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
         const positionSigmaM = Math.sqrt(Math.max(...p.covarianceBlocks.map(block => block.positionM2))) + plan.config.calibration.uncertainty.translationSigmaM + simulationLength(p.velocityMps, simulationMath) * clockSeconds + simulationLength(plan.config.calibration.extrinsics.translationM, simulationMath) * attitudeSigmaRad
         const surveyPose: SurveyPose = { capturedAtMs: nowMs, reference: pose.reference, positionM: pose.positionM, quaternionWxyz: pose.quaternionWxyz, cameraPositionM, geodetic: nedToGeodetic(cameraPositionM, plan.config.origin, simulationMath), positionSigmaM, attitudeSigmaRad, headingAlignment: 'initial-simulation-north', positionCapturedAtMs: pose.positionCapturedAtMs, attitudeCapturedAtMs: pose.attitudeCapturedAtMs, attitudePrediction: 'qualified-gyro-hold' }
         const id = `${sortie ? 'sortie-' + sortie + '-' : ''}photo-${String(++sequence).padStart(4, '0')}`
-        pending = { id, filename: `${id}.png`, laneId: lane.id, sessionId, sequence, issuedAtMs: nowMs, capturedAtMs: nowMs, exposureTimeUs: plan.config.exposureTimeUs, timestampReference: 'synthetic-exposure-midpoint', clockDomain: 'fixture-monotonic-ms', clockUncertaintyMs: plan.config.calibration.timing.clockUncertaintyMs, calibrationId: plan.config.calibration.id, pose: surveyPose, width, height, footprintM: projectSurveyFootprint(plan, pose.positionM, pose.quaternionWxyz), rtk: { status: 'unavailable', reason: 'Synthetic GNSS has no RTK correction solution' }, ppk: { status: 'unavailable', reason: 'No raw carrier-phase observations or base station' }, gcps: { status: 'unavailable', reason: 'No independently surveyed ground control observations' } }
+        pending = { id, filename: `${id}.png`, laneId: lane.id, sessionId, sequence, issuedAtMs: nowMs, capturedAtMs: nowMs, exposureTimeUs: plan.config.exposureTimeUs, timestampReference: 'synthetic-exposure-midpoint', clockDomain: 'fixture-monotonic-ms', clockUncertaintyMs: plan.config.calibration.timing.clockUncertaintyMs, calibrationId: plan.config.calibration.id, pose: surveyPose, width, height, footprintM: projectSurveyFootprint(plan, pose.positionM, pose.quaternionWxyz, calibratedCamera), rtk: { status: 'unavailable', reason: 'Synthetic GNSS has no RTK correction solution' }, ppk: { status: 'unavailable', reason: 'No raw carrier-phase observations or base station' }, gcps: { status: 'unavailable', reason: 'No independently surveyed ground control observations' } }
         if (readoutUs !== undefined) pending.readoutUs = readoutUs
         camera.request({ sessionId: pending.sessionId, sequence, issuedAtMs: nowMs, reference: pose.reference })
         lastAt = nowMs; lastLane = lane.id; lastPosition = [...pose.positionM]
