@@ -82,7 +82,10 @@ export function createCargoIntakeCoordinator(input: unknown, mechanism: ModeledC
       lastNow = c.nowMs
       try { c.measurement = qualifier.qualify(c.measurement, c.nowMs, vehicleReference(c.estimate)) } catch { c.measurement = null; c.measurementPose = null }
       observed = c
-      if (pending && (!c.enabled || c.mission.payloadFailure?.eventId === pending.eventId || c.mission.state !== 'running' || c.mission.taskId !== pending.taskId || c.mission.payload?.eventId !== pending.eventId)) { cancel(); custody.outcome = attempted ? 'uncertain' : 'rejected'; custody.reason ??= 'intake-authority-unavailable' }
+      if (pending && (!c.enabled || c.mission.payloadFailure?.eventId === pending.eventId || c.mission.state !== 'running' || c.mission.taskId !== pending.taskId || c.mission.payload?.eventId !== pending.eventId)) { cancel(); custody.outcome = attempted ? 'uncertain' : 'rejected'; custody.reason ??= 'intake-authority-unavailable'
+        // The mission has already closed this request, for example at its deadline. It refuses a later answer and stops.
+        if (c.mission.payload?.eventId !== pending.eventId) pending = null
+      }
       const m = c.measurement, event = m?.values.stationSourceEventId, sequence = m?.sequence ?? -1
       if (m && lastReference !== null && m.reference !== lastReference) { clearReadiness(); lastSequence = -1 }
       if (m) lastReference = m.reference

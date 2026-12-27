@@ -38,6 +38,22 @@ export const cargoFleetScenarios = ['nominal', 'receiver-host-loss-before-intake
  */
 export const cargoFleetSeparation = Object.freeze({ protectedM: 2.5, reportEveryMs: 100, reportDelayMs: 40, sourceHoldMs: 15000, sourceBlockMs: 55000, rerouteAfterMs: 3000, detourMarginM: 1 })
 export type CargoFleetScenario = typeof cargoFleetScenarios[number]
+export const cargoCarrierFailureKinds = ['kill', 'host-loss', 'position-loss'] as const
+/** One carrier fails for good at one moment of the nominal handover, whatever it is doing then. */
+export interface CargoCarrierFailure { carrier: 'source' | 'receiver', kind: typeof cargoCarrierFailureKinds[number], atMs: number }
+function captureFailure(input: unknown): CargoCarrierFailure {
+  try {
+    if (!input || typeof input !== 'object' || Object.getPrototypeOf(input) !== Object.prototype || Reflect.ownKeys(input).length !== 3) throw new TypeError()
+    const [carrier, kind, atMs] = ['carrier', 'kind', 'atMs'].map((key) => {
+      const d = Object.getOwnPropertyDescriptor(input, key)
+      if (!d?.enumerable || !Object.hasOwn(d, 'value')) throw new TypeError()
+      return d.value as unknown
+    })
+    if ((carrier !== 'source' && carrier !== 'receiver') || !cargoCarrierFailureKinds.some(name => name === kind) || !Number.isSafeInteger(atMs) || (atMs as number) < 0 || (atMs as number) > 180000 || (atMs as number) % 4 !== 0) throw new TypeError()
+    return Object.freeze({ carrier, kind: kind as CargoCarrierFailure['kind'], atMs: atMs as number })
+  }
+  catch { throw new TypeError('cargo-fleet-failure') }
+}
 function captureScenario(input: unknown): CargoFleetScenario {
   try {
     if (!input || typeof input !== 'object' || Object.getPrototypeOf(input) !== Object.prototype || Reflect.ownKeys(input).some(key => key !== 'scenario')) throw new TypeError()
@@ -111,7 +127,7 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
   return openCargoFleetWorld(captureScenario(input), crypto.randomUUID())
 }
 /** The same world under a known context, so that a saved one can be opened again. */
-export function openCargoFleetWorld(scenario: CargoFleetScenario, operatorContextId: string) {
+export function openCargoFleetWorld(scenario: CargoFleetScenario, operatorContextId: string, failure: CargoCarrierFailure | null = null) {
   const faultInjection: { scenario: Exclude<CargoFleetScenario, 'nominal'>, anchoredAtMs: number | null, triggeredAtMs: number | null, forceN?: SensorVector, forceRampMs?: number } | null = scenario === 'nominal' ? null : { scenario, anchoredAtMs: null, triggeredAtMs: null, ...(['receiver-pad-motion-during-rail', 'receiver-containment-breach-after-intake-receipt'].includes(scenario) ? { forceN: [scenario === 'receiver-pad-motion-during-rail' ? 4 : 8, 0, 0] as SensorVector, ...(scenario === 'receiver-containment-breach-after-intake-receipt' ? { forceRampMs: 2000 } : {}) } : {}) }
   const finalSite = blockingScenarios.includes(scenario) ? farSite : nearSite
   const bodyA = createRigidBody({ positionM: [0, 0, -.1], groundDownM: -.1, carriedPointLoad: point })
@@ -203,6 +219,11 @@ export function openCargoFleetWorld(scenario: CargoFleetScenario, operatorContex
     const killed = faultInjection?.scenario === 'receiver-kill-after-intake' && faultInjection.anchoredAtMs !== null && atMs > faultInjection.anchoredAtMs
     if (killed && phase === 'host') faultInjection!.triggeredAtMs ??= atMs
     return { ...baseFaultsB('nominal', atMs, phase), hostLost: active, dropPosition: navigationLost, kill: killed }
+  }
+  if (failure) {
+    const profile = failure.carrier === 'source' ? profileA : profileB, faults = profile.faults
+    const fault = failure.kind === 'kill' ? { kill: true } : failure.kind === 'host-loss' ? { hostLost: true } : { dropPosition: true }
+    profile.faults = (selected, atMs, phase) => ({ ...faults(selected, atMs, phase), ...(atMs >= failure.atMs ? fault : {}) })
   }
   const link = createCarrierReportLink({ carrierId: 'carrier-a', everyMs: cargoFleetSeparation.reportEveryMs, delayMs: cargoFleetSeparation.reportDelayMs })
   const traffic = createCarrierTraffic({ ownId: 'carrier-b', otherId: 'carrier-a', protectedM: cargoFleetSeparation.protectedM })
@@ -429,6 +450,7 @@ export function openCargoFleetWorld(scenario: CargoFleetScenario, operatorContex
   /** What a checkpoint needs: the inputs so far, and everything observable that they led to. */
   function record() {
     if (closed || terminal || stepping || currentAtMs === null) throw new Error('Cargo fleet session has no active state')
+    if (failure) throw new Error('A handover with a chosen carrier failure cannot be saved')
     return structuredClone({ scenario, atMs: currentAtMs, contextId: operatorContextId, decisions: operatorEvents.map(({ atMs, sequence, action }) => ({ atMs, sequence, action })),
       state: { world: snapshot(), bodies: [bodyA.snapshot(), bodyB.snapshot()], loads: [bodyA.loadSnapshot(), bodyB.loadSnapshot()], places: [recipient?.snapshot() ?? null, loose?.snapshot() ?? null], custody: [sourceCoordinator.snapshot(), deliveryCoordinator.snapshot()],
         links: [linksA.snapshot(), linksB.snapshot()], traffic: traffic.snapshot(), reports: link.counts(), nearestFlying, faultInjection, transitions, maximumMassErrorKg, massSamples } })
@@ -437,20 +459,27 @@ export function openCargoFleetWorld(scenario: CargoFleetScenario, operatorContex
     if (!terminal) throw new Error('Cargo fleet session is still active')
     const sourceRun = a.result(), receiverRun = b.result(), sourceDelivery = sourceCoordinator.snapshot().delivery, receiverDelivery = deliveryCoordinator.snapshot().delivery, receiverIntake = intakeCoordinator.snapshot()
     const completed = sourceRun.status === 'completed' && receiverRun.status === 'completed' && sourceDelivery.outcome === 'received' && receiverIntake.custody.outcome === 'received' && receiverDelivery.outcome === 'received' && physical.owner === 'final-parcel-actor' && recipient?.snapshot().phase === 'held' && maximumMassErrorKg < 1e-12 && (nearestFlying.distanceM ?? Infinity) >= cargoFleetSeparation.protectedM
-    return { version: 1 as const, evidence: 'owned-cargo-fleet-simulation' as const, scenario, faultInjection: structuredClone(faultInjection), physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, identityAuthenticated: false as const, status: completed ? 'completed' as const : 'unqualified' as const,
+    return { version: 1 as const, evidence: 'owned-cargo-fleet-simulation' as const, scenario, faultInjection: structuredClone(faultInjection), carrierFailure: failure, endedAtMs: currentAtMs!, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, identityAuthenticated: false as const, status: completed ? 'completed' as const : 'unqualified' as const,
       source: { links: linksA.snapshot(), linkEvents: linksA.events(), initialLoad: structuredClone(initialA), finalLoad: bodyA.loadSnapshot(), runtime: sourceRun, delivery: sourceDelivery }, receiver: { links: linksB.snapshot(), linkEvents: linksB.events(), initialLoad: structuredClone(initialB), finalLoad: bodyB.loadSnapshot(), runtime: receiverRun, intake: receiverIntake, delivery: receiverDelivery },
       separation: { protectedM: cargoFleetSeparation.protectedM, nearestFlying: { ...nearestFlying }, reports: link.counts(), traffic: traffic.snapshot() }, transfer: structuredClone({ sourceRelease, stationDeparture, intake, finalRelease }), station: station?.snapshot() ?? null, recipient: recipient?.snapshot() ?? null, loose: loose?.snapshot() ?? null, ownership: { owner: physical.owner, initialMassKg: 3.1, finalMassKg: totalMass(), maximumMassErrorKg, samples: massSamples, transitions: structuredClone(transitions) }, ...(operatorEvents.length ? { operator: { contextId: operatorContextId, identityAuthenticated: false as const, events: structuredClone(operatorEvents) } } : {}) }
   }
   return { step, snapshot, decide, record, result, close }
 }
 
-/** Finite one-shot facade over the same retained shared world. */
-export function simulateCargoFleet(input: unknown = {}, ...extra: unknown[]) {
-  const world = createCargoFleetSession(input, ...extra)
+function runToEnd(world: ReturnType<typeof openCargoFleetWorld>) {
   try {
     for (let nowMs = 0; ; nowMs += 4) if (world.step(nowMs).terminal) return world.result()
   }
   finally { world.close() }
+}
+/** Finite one-shot facade over the same retained shared world. */
+export function simulateCargoFleet(input: unknown = {}, ...extra: unknown[]) {
+  return runToEnd(createCargoFleetSession(input, ...extra))
+}
+/** The nominal handover with one carrier failing at a chosen moment. It runs to the end and cannot be saved halfway. */
+export function simulateCargoFleetFailure(input: unknown, ...extra: unknown[]) {
+  if (extra.length) throw new TypeError('cargo-fleet-failure')
+  return runToEnd(openCargoFleetWorld('nominal', crypto.randomUUID(), captureFailure(input)))
 }
 
 /** Compact actual observations for Buddy/standalone output; never serialize the full runtime journal. */
@@ -464,7 +493,7 @@ export function cargoFleetSummary(run: ReturnType<typeof simulateCargoFleet>) {
   const capturedIntake = run.transfer.intake, attachment = capturedIntake?.attachment
   const release = (event: typeof run.transfer.sourceRelease) => event ? { atMs: event.atMs, eventId: event.eventId, outcome: event.event.outcome } : null
   return { version: run.version, evidence: run.evidence, scenario: run.scenario, status: run.status, physicalFlightEnabled: run.physicalFlightEnabled, boardOutputsInhibited: run.boardOutputsInhibited, identityAuthenticated: run.identityAuthenticated,
-    faultInjection: run.faultInjection, source: { links: run.source.links, linkEvents: run.source.linkEvents, ...vehicle(run.source.runtime), initialLoad: run.source.initialLoad.properties, finalLoad: run.source.finalLoad.properties, delivery: run.source.delivery },
+    faultInjection: run.faultInjection, ...(run.carrierFailure ? { carrierFailure: run.carrierFailure } : {}), source: { links: run.source.links, linkEvents: run.source.linkEvents, ...vehicle(run.source.runtime), initialLoad: run.source.initialLoad.properties, finalLoad: run.source.finalLoad.properties, delivery: run.source.delivery },
     receiver: { links: run.receiver.links, linkEvents: run.receiver.linkEvents, ...vehicle(run.receiver.runtime), initialLoad: run.receiver.initialLoad.properties, finalLoad: run.receiver.finalLoad.properties, intake: run.receiver.intake.custody, delivery: run.receiver.delivery },
     transfer: { sourceRelease: release(run.transfer.sourceRelease), stationDeparture: run.transfer.stationDeparture, intake: capturedIntake ? { atMs: capturedIntake.atMs, outcome: attachment!.outcome, eventId: capturedIntake.grant.command.eventId, sourceEventId: capturedIntake.grant.sourceEventId,
       receiverScope: { bootId: String(capturedIntake.receiver.authority.bootId), sessionId: String(capturedIntake.receiver.authority.sessionId), epoch: capturedIntake.receiver.authority.epoch, reference: capturedIntake.receiver.reference, policyAtMs: capturedIntake.receiver.policyAtMs },

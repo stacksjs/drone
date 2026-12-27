@@ -29,6 +29,7 @@ The [single-carrier guide](cargo-delivery.md) retains the wider operations evide
 ./buddy cargo:fleet --scenario source-blocks-delivery-route
 ./buddy cargo:fleet --scenario source-blocks-route-in-flight
 ./buddy cargo:fleet --scenario intake-receipt-loss --inspect
+./buddy cargo:fleet --fail source:kill:12500 --inspect
 ```
 
 The command emits one JSON line, at most 16 KiB. Exit 0 means the modeled routes and
@@ -181,6 +182,36 @@ that is not with the recipient needs a new mission. In code, `inspectCargoFleet`
 readings and `reconcileCargoCustody` checks any set of readings, including contradictory ones. The scale,
 tag and inspector are modeled and nobody's identity is checked.
 
+## Fail either carrier at any moment
+
+`--fail <carrier:kind:ms>` runs the nominal handover and fails one carrier for good at the chosen time. The
+carrier is `source` or `receiver`, and the time is in milliseconds, in steps of 4. In code this is
+`simulateCargoFleetFailure({ carrier, kind, atMs })`. It cannot be combined with another scenario or saved halfway.
+
+| Kind | What stops |
+| --- | --- |
+| `kill` | The kill switch is active, so the motors stop |
+| `host-loss` | The flight computer goes silent and the board lets its outputs expire |
+| `position-loss` | No more position fixes, so the estimate runs out |
+
+| When it fails | Where the parcel ends | What the record says |
+| --- | --- | --- |
+| Source, before it lets go | On the source | `not-released` |
+| Source, after it lets go and before its receipt | At the station | `uncertain`, so the station does not move it |
+| Source, after its receipt | On the receiver | Received. The receiver cannot tell where the source is, so it does not deliver |
+| Receiver, before it takes the parcel | At the station | Intake `rejected` |
+| Receiver, after it takes the parcel and before its receipt | On the receiver | Intake `uncertain` |
+| Receiver, on the way out | On the receiver | Intake `received`, delivery `not-released` |
+| Receiver, after it lets go and before its receipt | At the recipient | Delivery `uncertain` |
+| Receiver, on the way home | At the recipient | Delivery `received` |
+
+`tests/unit/cargo-fleet-failures.test.ts` fails each carrier in each way at several of these stages. Mass is
+conserved, no record claims a parcel that did not arrive, and the inspection either finds the parcel or names
+the failed carrier as still moving. The other carrier always ends on the ground with its motors off.
+
+If the parcel never comes, the receiver gives up at its 60 s deadline and lands at its alternate. A failed
+carrier falls where it is: this model has no parachute, no gliding descent and no ground contact forces.
+
 ## Retained world and explicit transport decisions
 
 `createCargoFleetSession()` exposes `step`, `snapshot`, `decide`, `result` and
@@ -285,14 +316,14 @@ backup continuation, both-link braking, the host/grant gap and uncertain loaded 
 `tests/unit/cargo-fleet-cli.test.ts` executes the native Buddy command and its bounded wire.
 `tests/unit/cargo-fleet-operator.test.ts` exercises same-session recovery, braking,
 foreign/stale/replayed decisions, close reentry, retained output observations and the
-grant/execution gap. `tests/unit/cargo-fleet-control-cli.test.ts` exercises native command
+grant/execution gap. `tests/unit/cargo-fleet-failures.test.ts` fails either carrier at each stage. `tests/unit/cargo-fleet-control-cli.test.ts` exercises native command
 exits and bounded reports. `tests/unit/cargo-fleet-checkpoint.test.ts` stops and restores runs at five phases and
 with operator decisions. `scripts/qualify-cargo-fleet-cli.ts` exercises all sixteen scenarios (one nominal, eleven fault or
 degraded cases, and four cases with a slow or blocking source), four operator cases, four inspections and two stopped runs through a copied standalone binary outside the
 checkout and retains output hashes and factual outcomes.
 
-These cases do not cover a complete fleet fault envelope. Receiver/source kill or manual
+These cases do not cover a complete fleet fault envelope. Two failures at once, manual
 intervention at every phase, broader navigation degradation and containment campaigns,
-wider late/foreign/replayed receipt campaigns, a new route after takeoff in this handover, general rendezvous and richer fleet planning
+wider late/foreign/replayed receipt campaigns, general rendezvous and richer fleet planning
 remain open under [#25](https://github.com/stacksjs/drone/issues/25) and its dependencies.
 A holds nothing back for B, and there is no third aircraft. The wider measured hardware, endurance and operational evidence requirements remain open.

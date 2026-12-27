@@ -8,7 +8,8 @@ export interface CargoPlaceReading { place: CargoPlace, weightKg: number | null,
 export interface CargoInspection {
   version: 1
   evidence: 'modeled-cargo-inspection-v1'
-  sourceEventId: string
+  /** `null` when the source never let go of the parcel. */
+  sourceEventId: string | null
   inspectedAtMs: number
   scaleErrorKg: number
   readings: CargoPlaceReading[]
@@ -30,16 +31,10 @@ const parcelMassOf = (run: FleetRun) => run.source.initialLoad.properties.pointM
 const emptyKg = (run: FleetRun, place: CargoPlace) => place === 'source'
   ? run.source.initialLoad.properties.totalMassKg - parcelMassOf(run)
   : place === 'receiver' ? run.receiver.initialLoad.properties.totalMassKg : 0
-const finishedAtMs = (run: FleetRun) => {
-  const sourceEnd = run.source.runtime.path.at(-1)?.atMs
-  const receiverEnd = run.receiver.runtime.path.at(-1)?.atMs
-  if (sourceEnd === undefined || receiverEnd === undefined) throw new RangeError('cargo-reconciliation-empty-path')
-  return Math.max(sourceEnd, receiverEnd)
-}
+const releaseEventId = (run: FleetRun) => run.transfer.sourceRelease?.eventId ?? null
 
 /** A modeled walk around the finished world with a 5 g scale and a tag reader. A moving carrier is not weighed. */
 export function inspectCargoFleet(run: FleetRun): CargoInspection {
-  if (!run.transfer.sourceRelease) throw new TypeError('cargo-inspection-source')
   const carrier = (place: 'source' | 'receiver') => {
     const load = run[place].finalLoad
     if (Math.hypot(...load.centerVelocityMps) > landedSpeedMps) return { place, weightKg: null, tag: null }
@@ -47,7 +42,7 @@ export function inspectCargoFleet(run: FleetRun): CargoInspection {
   }
   const surface = (place: CargoPlace, actor: FleetRun['station']) => ({ place, weightKg: actor?.ownedMassKg ?? 0, tag: actor?.parcel && actor.ownedMassKg > 0 ? actor.parcel.id : null })
   const readings = [carrier('source'), surface('station', run.station), carrier('receiver'), surface('recipient', run.recipient), surface('ground', run.loose)]
-  return { version: 1, evidence: 'modeled-cargo-inspection-v1', sourceEventId: run.transfer.sourceRelease.eventId, inspectedAtMs: finishedAtMs(run), scaleErrorKg: scaleStepKg,
+  return { version: 1, evidence: 'modeled-cargo-inspection-v1', sourceEventId: releaseEventId(run), inspectedAtMs: run.endedAtMs, scaleErrorKg: scaleStepKg,
     readings: readings.map(r => ({ ...r, weightKg: r.weightKg === null ? null : Math.round(r.weightKg / scaleStepKg) * scaleStepKg })) }
 }
 function own(input: unknown, fields: readonly string[]) {
@@ -61,7 +56,7 @@ function own(input: unknown, fields: readonly string[]) {
 function capture(input: unknown, parcelMassKg: number): CargoInspection {
   try {
     const v = own(input, ['version', 'evidence', 'sourceEventId', 'inspectedAtMs', 'scaleErrorKg', 'readings'])
-    if (v.version !== 1 || v.evidence !== 'modeled-cargo-inspection-v1' || typeof v.sourceEventId !== 'string' || !Number.isSafeInteger(v.inspectedAtMs)
+    if (v.version !== 1 || v.evidence !== 'modeled-cargo-inspection-v1' || (v.sourceEventId !== null && typeof v.sourceEventId !== 'string') || !Number.isSafeInteger(v.inspectedAtMs)
       || typeof v.scaleErrorKg !== 'number' || !(v.scaleErrorKg >= 0 && v.scaleErrorKg < parcelMassKg / 2) || !Array.isArray(v.readings) || v.readings.length !== cargoPlaces.length) throw new TypeError()
     const readings = Array.from(v.readings as unknown[], (raw, i) => {
       const r = own(raw, ['place', 'weightKg', 'tag'])
@@ -82,7 +77,7 @@ export function reconcileCargoCustody(run: FleetRun, input: unknown): CargoRecon
   const parcelMassKg = parcelMassOf(run)
   if (!Number.isFinite(parcelMassKg) || parcelMassKg <= 0) throw new TypeError('cargo-inspection-mass')
   const inspection = capture(input, parcelMassKg)
-  if (inspection.sourceEventId !== run.transfer.sourceRelease?.eventId || inspection.inspectedAtMs < finishedAtMs(run)) throw new TypeError('cargo-inspection-scope')
+  if (inspection.sourceEventId !== releaseEventId(run) || inspection.inspectedAtMs < run.endedAtMs) throw new TypeError('cargo-inspection-scope')
   const parcelId = run.source.initialLoad.properties.id
   const recorded = { sourceDelivery: run.source.delivery.outcome, intake: run.receiver.intake.custody.outcome, finalDelivery: run.receiver.delivery.outcome }
   const base = { evidence: 'modeled-cargo-reconciliation' as const, identityAuthenticated: false as const, inspectedAtMs: inspection.inspectedAtMs, recorded }
