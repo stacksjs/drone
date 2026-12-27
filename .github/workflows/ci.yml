@@ -31,10 +31,11 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: bun run typecheck:views
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-      - run: ./buddy build:docs
+      - id: build-docs
+        run: ./buddy build:docs
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: test -f dist/docs/.bunpress/index.html
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build-docs.outcome == 'success' }}
       - run: bun run roadmap:check
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: bun run parity:check --run-evidence
@@ -213,7 +214,7 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: storage/runtime-build/host
-          key: host-runtime-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('firmware/runtime/**') }}
+          key: host-runtime-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('firmware/runtime/**', 'resources/functions/drone/runtime/build.ts') }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone runtime:bench --project "$GITHUB_WORKSPACE" --ticks 100 --fault deadline
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone sensors:replay "$GITHUB_WORKSPACE/tests/fixtures/sensors/bench-v1.json" --at-ms 500
@@ -834,8 +835,15 @@ jobs:
           test -x "$CHROME_PATH"
           bun scripts/export-farm-demo.ts "$RUNNER_TEMP/Participant" --participant
           (cd "$RUNNER_TEMP" && zip -qr Grower.zip Participant && unzip -q Grower.zip -d 'Trial copy')
-          bun scripts/qualify-farm-browser.ts "file://$RUNNER_TEMP/Trial%20copy/Participant/index.html"
-          bun scripts/benchmark-herd-photo.ts "file://$RUNNER_TEMP/Trial%20copy/Participant/herd.html"
+          bun scripts/qualify-farm-browser.ts "file://$RUNNER_TEMP/Trial%20copy/Participant/index.html" 2>&1 | tee "$RUNNER_TEMP/farm-offline-browser.log"
+          bun scripts/benchmark-herd-photo.ts "file://$RUNNER_TEMP/Trial%20copy/Participant/herd.html" 2>&1 | tee -a "$RUNNER_TEMP/farm-offline-browser.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: farm-offline-browser-log
+          if-no-files-found: ignore
+          retention-days: 7
+          path: ${{ runner.temp }}/farm-offline-browser.log
   execution-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -913,7 +921,7 @@ jobs:
         with:
           persist-credentials: false
       - id: pico-toolchain
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ runner.temp }}/arm-gnu-toolchain-14.3.rel1-x86_64-arm-none-eabi
@@ -932,6 +940,13 @@ jobs:
           git -C "$RUNNER_TEMP/pico-sdk" fetch --quiet --depth 1 https://github.com/raspberrypi/pico-sdk.git 079c6f39023649b154152db30f1d781e884879bc
           git -C "$RUNNER_TEMP/pico-sdk" checkout --quiet --detach FETCH_HEAD
           test "$(git -C "$RUNNER_TEMP/pico-sdk" rev-parse HEAD)" = "079c6f39023649b154152db30f1d781e884879bc"
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.pico-toolchain.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ${{ runner.temp }}/arm-gnu-toolchain-14.3.rel1-x86_64-arm-none-eabi
+            ${{ runner.temp }}/pico-sdk
+          key: ${{ steps.pico-toolchain.outputs.cache-primary-key }}
       - name: Restore ccache for firmware builds
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:

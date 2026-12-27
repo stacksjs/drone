@@ -98,6 +98,22 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
+      - name: Install verified buddy-bot CLI
+        shell: bash
+        env:
+          BUDDY_TARBALL: https://registry.npmjs.org/@buddysh/buddy/-/buddy-0.11.23.tgz
+          BUDDY_SHA512: +Dv1fl4DvCEDtDly8yz7qn6DfcOlMInjctYojwFAU2nfUDRxJhvd/L5PcPrEHN7TFc1GB8hhaW8FrE3PUa/4Og==
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/buddy-bot"
+          curl -fsSL "$BUDDY_TARBALL" -o "$RUNNER_TEMP/buddy-bot/buddy.tgz"
+          actual="$(openssl dgst -sha512 -binary "$RUNNER_TEMP/buddy-bot/buddy.tgz" | base64 | tr -d '\n')"
+          if [ "$actual" != "$BUDDY_SHA512" ]; then
+            echo "buddy-bot tarball SHA-512 mismatch: expected $BUDDY_SHA512, got $actual" >&2
+            exit 1
+          fi
+          (cd "$RUNNER_TEMP/buddy-bot" && printf '{"private":true}\n' > package.json && bun add --no-save --ignore-scripts ./buddy.tgz)
+
       - name: Open and refresh update pull requests
         if: ${{ github.event.schedule == '0 3,15 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "update"]'), inputs.job)) }}
         shell: bash
@@ -114,7 +130,7 @@ jobs:
           esac
           args=(update --strategy "$BUDDY_STRATEGY")
           if [ "$BUDDY_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          bunx --bun @buddysh/buddy@0.11.23 "${args[@]}"
+          "$RUNNER_TEMP/buddy-bot/node_modules/.bin/buddy" "${args[@]}"
 
       - name: Close landed pull requests and clean up branches
         if: ${{ github.event.schedule == '0 4 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "check"]'), inputs.job)) }}
@@ -127,7 +143,7 @@ jobs:
           set -euo pipefail
           args=(update-check)
           if [ "$BUDDY_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          bunx --bun @buddysh/buddy@0.11.23 "${args[@]}"
+          "$RUNNER_TEMP/buddy-bot/node_modules/.bin/buddy" "${args[@]}"
 
   buddy-dashboard:
     if: ${{ github.event.schedule == '15 3,15 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "dashboard"]'), inputs.job)) }}
@@ -158,6 +174,22 @@ jobs:
         with:
           bun-version: ${{ steps.bun-version.outputs.version }}
 
+      - name: Install verified buddy-bot CLI
+        shell: bash
+        env:
+          BUDDY_TARBALL: https://registry.npmjs.org/@buddysh/buddy/-/buddy-0.11.23.tgz
+          BUDDY_SHA512: +Dv1fl4DvCEDtDly8yz7qn6DfcOlMInjctYojwFAU2nfUDRxJhvd/L5PcPrEHN7TFc1GB8hhaW8FrE3PUa/4Og==
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/buddy-bot"
+          curl -fsSL "$BUDDY_TARBALL" -o "$RUNNER_TEMP/buddy-bot/buddy.tgz"
+          actual="$(openssl dgst -sha512 -binary "$RUNNER_TEMP/buddy-bot/buddy.tgz" | base64 | tr -d '\n')"
+          if [ "$actual" != "$BUDDY_SHA512" ]; then
+            echo "buddy-bot tarball SHA-512 mismatch: expected $BUDDY_SHA512, got $actual" >&2
+            exit 1
+          fi
+          (cd "$RUNNER_TEMP/buddy-bot" && printf '{"private":true}\n' > package.json && bun add --no-save --ignore-scripts ./buddy.tgz)
+
       - name: Update the dependency dashboard
         shell: bash
         env:
@@ -167,4 +199,4 @@ jobs:
           set -euo pipefail
           args=(dashboard)
           if [ "$BUDDY_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          bunx --bun @buddysh/buddy@0.11.23 "${args[@]}"
+          "$RUNNER_TEMP/buddy-bot/node_modules/.bin/buddy" "${args[@]}"

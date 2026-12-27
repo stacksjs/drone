@@ -17,7 +17,11 @@ function traceLocalImports(entries: readonly string[]): string[] {
     seen.add(file)
     if (!file.endsWith('.ts')) continue
     const source = readFileSync(file, 'utf8')
-    for (const { path } of transpiler.scanImports(source)) {
+    const specifiers = new Set(transpiler.scanImports(source).map(item => item.path))
+    for (const match of source.matchAll(/(?:import|export)\s+type\s+(?:[\s\S]*?)\s+from\s+['"]([^'"]+)['"]/g)) {
+      if (match[1]) specifiers.add(match[1])
+    }
+    for (const path of specifiers) {
       if (!path.startsWith('.')) continue
       const target = resolve(dirname(file), path)
       const resolved = [target, `${target}.ts`, join(target, 'index.ts')].find(
@@ -47,7 +51,14 @@ function globMatches(pattern: string, filePath: string): boolean {
 describe('CI workflow integrity, evidence snapshots and CLI output verifier', () => {
   test('path-filtered qualification workflows cover 100% of their transitive local imports', () => {
     const workflows: ReadonlyArray<[string, readonly string[]]> = [
-      ['.github/workflows/survey-arm64.yml', ['scripts/qualify-distinct-visit.ts', 'scripts/qualify-archive-map.ts']],
+      ['.github/workflows/survey-arm64.yml', [
+        'scripts/qualify-distinct-visit.ts',
+        'scripts/qualify-archive-map.ts',
+        'scripts/qualify-farm-optics.ts',
+        'scripts/qualify-full-still.ts',
+        'scripts/qualify-strip-map.ts',
+        'scripts/qualify-visit-archive.ts',
+      ]],
       ['.github/workflows/arducopter-services.yml', ['scripts/qualify-arducopter.ts']],
       ['.github/workflows/px4-services.yml', ['scripts/qualify-px4.ts']],
     ]

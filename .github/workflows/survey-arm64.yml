@@ -10,10 +10,13 @@ on:
       - bun.lock
       - bin/bunfig.toml
       - bin/drone.ts
+      - examples/field-plot.geojson
+      - examples/field-stills.json
       - examples/pests/route.json
       - examples/survey-74wh.json
       - examples/survey-packs.json
       - examples/survey-series.json
+      - tests/fixtures/camera/still.py
       - scripts/field-marker-sheet.ts
       - scripts/qualify-distinct-visit.ts
       - scripts/qualify-archive-map.ts
@@ -30,6 +33,7 @@ on:
       - resources/functions/drone/agriculture/**
       - resources/functions/drone/authority/**
       - resources/functions/drone/camera/calibrated.ts
+      - resources/functions/drone/camera/types.ts
       - resources/functions/drone/controls/**
       - resources/functions/drone/estimation/**
       - resources/functions/drone/internal/**
@@ -40,7 +44,9 @@ on:
       - resources/functions/drone/sensors/**
       - resources/functions/drone/vehicles/types.ts
       - resources/functions/drone/vision/fixtures.ts
+      - resources/functions/drone/vision/types.ts
       - resources/functions/drone/volumes/geometry.ts
+      - resources/functions/drone/volumes/types.ts
       - app/Commands/Mapping*.ts
 permissions:
   contents: read

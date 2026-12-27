@@ -21,16 +21,21 @@ on:
       - resources/functions/drone/agriculture/**
       - resources/functions/drone/authority/**
       - resources/functions/drone/camera/calibrated.ts
-      - resources/functions/drone/controls/model.ts
+      - resources/functions/drone/camera/types.ts
+      - resources/functions/drone/controls/**
       - resources/functions/drone/drivers/**
       - resources/functions/drone/estimation/**
       - resources/functions/drone/mapping/**
       - resources/functions/drone/payloads/**
+      - resources/functions/drone/runtime/protocol.ts
+      - resources/functions/drone/sensors/**
       - resources/functions/drone/shared/**
       - resources/functions/drone/missions/**
       - resources/functions/drone/internal/**
       - resources/functions/drone/updates/files.ts
+      - resources/functions/drone/vision/types.ts
       - resources/functions/drone/volumes/geometry.ts
+      - resources/functions/drone/volumes/types.ts
       - resources/functions/drone/geometry.ts
       - resources/functions/drone/mavlink.ts
       - resources/functions/drone/tcp.ts
@@ -83,7 +88,6 @@ jobs:
           ./waf copter
           mkdir ../simulator
           cp build/sitl/bin/arducopter Tools/autotest/default_params/copter.parm ../simulator/
-          sha256sum ../simulator/arducopter | awk '{print $1}' > ../simulator/arducopter.sha256
       # Saved before the check, so a failed check does not cost another build.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: steps.simulator.outputs.cache-hit != 'true'
@@ -93,12 +97,14 @@ jobs:
       - name: Run the campaigns against the firmware
         run: |
           set -euo pipefail
+          sha256sum simulator/arducopter | awk '{print $1}' > "$RUNNER_TEMP/arducopter.sha256"
+          cp "$RUNNER_TEMP/arducopter.sha256" simulator/arducopter.sha256
           docker pull -q "$BUN_IMAGE"
           bun build scripts/qualify-arducopter.ts --target bun --outfile simulator/qualify.js
           campaign() {
             tar -cf - -C simulator arducopter copter.parm arducopter.sha256 qualify.js |
               docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp -i "$BUN_IMAGE" \
-                sh -ec 'tar xf -; timeout 420 bun qualify.js "$@"' sh "$@"
+                sh -ec 'tar xf -; timeout 140 bun qualify.js "$@"' sh "$@"
           }
           campaign > "$RUNNER_TEMP/disarmed.json"
           campaign --services | tee "$RUNNER_TEMP/services.json"
@@ -123,6 +129,7 @@ jobs:
         if: always()
         with:
           name: arducopter-firmware
+          if-no-files-found: ignore
           retention-days: 7
           path: |
             ${{ runner.temp }}/disarmed.json
