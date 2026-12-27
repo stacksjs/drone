@@ -316,10 +316,11 @@ export function openCargoFleetWorld(scenario: CargoFleetScenario, operatorContex
       const { taskId } = c.mission, grounded = c.measurement?.values.onSurface === true && !!departures[taskId]
       const legM = grounded ? departures[taskId] : waitingLegs[taskId]
       if (!legM) return undefined
-      const action = traffic.decide({ ...own, enRoute: true, grounded, targetM: legM })
+      const state = { ...own, enRoute: true, grounded, targetM: legM }
+      const action = traffic.decide(state)
       if (action || rerouted || taskId !== (grounded ? 'depart' : 'site')) return action
       // The other carrier stands still in the way. Go round it, there and back, if there is room.
-      const legs = traffic.wayRound(own, [finalApproachM, [receiverPadM[0], receiverPadM[1], -1]], { stillForMs: cargoFleetSeparation.rerouteAfterMs, marginM: cargoFleetSeparation.detourMarginM, areaRadiusM: profileB.mission.fence.radiusM - 1 })
+      const legs = traffic.wayRound(state, [finalApproachM, [receiverPadM[0], receiverPadM[1], -1]], { stillForMs: cargoFleetSeparation.rerouteAfterMs, marginM: cargoFleetSeparation.detourMarginM, areaRadiusM: profileB.mission.fence.radiusM - 1 })
       if (!legs) return undefined
       const [outM, backM] = legs as [SensorVector[], SensorVector[]]
       rerouted = true

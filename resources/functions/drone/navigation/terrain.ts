@@ -40,9 +40,8 @@ export function terrainGridDownAt(grid: TerrainGrid, point: [number, number]): n
   return (1 - fu) * ((1 - fv) * sample(grid, row, column) + fv * sample(grid, row, column + 1)) + fu * ((1 - fv) * sample(grid, row + 1, column) + fv * sample(grid, row + 1, column + 1))
 }
 
-/** Least down value (highest ground) of every cell touched by the square around a disk, or null if it leaves the grid. */
-export function terrainGridHighestDown(grid: TerrainGrid, point: [number, number], radiusM: number): number | null {
-  validateTerrainGrid(grid)
+/** Internal fast path when the caller has already validated `grid`. */
+export function terrainGridHighestDownValidated(grid: TerrainGrid, point: [number, number], radiusM: number): number | null {
   if (!Array.isArray(point) || point.length !== 2 || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) throw new RangeError('Invalid terrain query point')
   if (!Number.isFinite(radiusM) || radiusM < 0) throw new RangeError('Invalid terrain footprint radius')
   const u0 = (point[0] - radiusM - grid.originM[0]) / grid.cellM, u1 = (point[0] + radiusM - grid.originM[0]) / grid.cellM
@@ -53,6 +52,12 @@ export function terrainGridHighestDown(grid: TerrainGrid, point: [number, number
     for (let column = Math.floor(v0); column <= Math.min(Math.ceil(v1), grid.columns - 1); column++) highest = Math.min(highest, sample(grid, row, column))
   }
   return highest
+}
+
+/** Least down value (highest ground) of every cell touched by the square around a disk, or null if it leaves the grid. */
+export function terrainGridHighestDown(grid: TerrainGrid, point: [number, number], radiusM: number): number | null {
+  validateTerrainGrid(grid)
+  return terrainGridHighestDownValidated(grid, point, radiusM)
 }
 
 export interface TerrainFollowingOptions {
@@ -98,7 +103,7 @@ export function planTerrainFollowing(grid: TerrainGrid, pathM: [number, number][
     for (let k = i === 1 ? 0 : 1; k <= steps; k++) points.push({ alongM: along + leg * k / steps, point: [a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps] })
     along += leg
   }
-  const ground = points.map(p => terrainGridHighestDown(grid, p.point, footprintM))
+  const ground = points.map(p => terrainGridHighestDownValidated(grid, p.point, footprintM))
   if (ground.some(g => g === null)) throw new RangeError('Terrain following path leaves the terrain grid')
   const required = ground.map(g => g! - clearanceM - maximumGrade * sampleM / 2)
   const profile = [...required]

@@ -167,7 +167,12 @@ export function waypointChain(id: string, pointsM: readonly SensorVector[], limi
 /** What the carrier itself knows, from its own estimate and mission. Null without a position. */
 export function ownCarrierState(c: VehicleControllerContext): OwnCarrierState | null {
   const p = c.estimate.localPosition
-  if (!p) return null
+  if (!p || !c.estimate.health.localPosition || c.estimate.nowMs !== c.nowMs
+    || !Array.isArray(p.positionM) || p.positionM.length !== 3 || !p.positionM.every(Number.isFinite)
+    || !Array.isArray(p.velocityMps) || p.velocityMps.length !== 3 || !p.velocityMps.every(Number.isFinite)
+    || !Array.isArray(p.covarianceBlocks) || p.covarianceBlocks.length < 2
+    || !Number.isFinite(p.covarianceBlocks[0]!.positionM2) || p.covarianceBlocks[0]!.positionM2 < 0
+    || !Number.isFinite(p.covarianceBlocks[1]!.positionM2) || p.covarianceBlocks[1]!.positionM2 < 0) return null
   const positionM = [...p.positionM] as SensorVector
   return { nowMs: c.nowMs, positionM, velocityMps: [...p.velocityMps] as SensorVector, targetM: c.mission.targetM ? [...c.mission.targetM] : positionM,
     positionSigmaM: Math.sqrt(Math.max(0, p.covarianceBlocks[0]!.positionM2, p.covarianceBlocks[1]!.positionM2)), missionState: c.mission.state, enRoute: c.mission.taskKind === 'waypoint' }

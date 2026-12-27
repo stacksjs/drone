@@ -66,7 +66,7 @@ export function createPatrolRecurrence(input: unknown) {
   function tuple(s: Ledger, dueUtcMs: number): Tuple { return { ...s.owner, dueUtcMs } }
   function event(s: Ledger, slot: Slot | null, from: SlotState | null, to: SlotState | 'latched', reason: string) {
     if (s.transitions.length >= 8) {
-      s.latch = 'ledger-capacity'
+      s.latch ??= 'ledger-capacity'
       s.summary ??= { reason: s.latch, atMonoMs: s.lastGood.monoMs, fromUtcMs: s.anchorUtcMs + s.lastScanMonoMs, toUtcMs: s.lastGood.utcMs, affectedSelected: 0, uncomputedOutsideSelection: true }
       return false
     }
@@ -81,8 +81,13 @@ export function createPatrolRecurrence(input: unknown) {
     if (s.latch) return
     s.latch = reason
     for (const slot of s.records) {
-      if (slot.state === 'awaiting-review') { finish(s, slot, reason === 'ledger-scan-gap' ? 'missed-gap' : 'missed-clock')
-      affected++ }
+      if (slot.state === 'awaiting-review') {
+        const missReason = reason === 'ledger-scan-gap' ? 'missed-gap' : 'missed-clock'
+        event(s, slot, slot.state, 'missed', missReason)
+        slot.state = 'missed'
+        slot.reason = missReason
+        affected++
+      }
     }
     event(s, null, null, 'latched', reason)
     s.summary ??= { reason, atMonoMs: s.lastGood.monoMs, fromUtcMs: s.anchorUtcMs + s.lastScanMonoMs, toUtcMs: s.lastGood.utcMs, affectedSelected: affected, uncomputedOutsideSelection: true }

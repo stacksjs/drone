@@ -14,6 +14,7 @@ export function createVehicleReplayGuard(errorCode: string) {
     check(measurement: VehicleMeasurement): void {
       const encoded = JSON.stringify(measurement)
       if (reference !== null) {
+        if (measurement.reference !== reference) throw new Error(errorCode)
         if (measurement.sequence < sequence) throw new Error(errorCode)
         if (measurement.sequence === sequence) {
           if (encoded !== signature) throw new Error(errorCode)

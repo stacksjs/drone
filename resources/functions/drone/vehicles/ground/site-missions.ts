@@ -69,7 +69,7 @@ export function siteCoverageMissions(coverage: SiteCoverage, options: SiteMissio
     || keepOuts.some(zone => !Array.isArray(zone) || zone.length < 3 || zone.some(pt => !Array.isArray(pt) || pt.length !== 2 || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1]))))
     throw new RangeError('Invalid site mission keep-outs or clearance')
   const clear = (a: SitePoint, b: SitePoint) => keepOuts.every(zone => !pointInPolygon(a, zone) && !pointInPolygon(b, zone)
-    && zone.every((p, i) => segmentSegmentDistance(a, b, p, zone[(i + 1) % zone.length]!) > clearanceM))
+    && zone.every((p, i) => segmentSegmentDistance(a, b, p, zone[(i + 1) % zone.length]!) >= clearanceM - 1e-6))
   const firstCoveragePoint = coverage.legs[0]!.pointsM[0]!
   if (!clear([0, 0], firstCoveragePoint)) throw new RangeError('The straight approach from the origin crosses a keep-out')
   if (!clear(waypoints.at(-1)!.pointM, [0, 0])) throw new RangeError('The straight return to the origin crosses a keep-out')

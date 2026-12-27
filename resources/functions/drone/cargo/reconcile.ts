@@ -37,7 +37,7 @@ const releaseEventId = (run: FleetRun) => run.transfer.sourceRelease?.eventId ??
 export function inspectCargoFleet(run: FleetRun): CargoInspection {
   const carrier = (place: 'source' | 'receiver') => {
     const load = run[place].finalLoad
-    if (Math.hypot(...load.centerVelocityMps) > landedSpeedMps) return { place, weightKg: null, tag: null }
+    if (Math.hypot(...load.centerVelocityMps) > landedSpeedMps || load.centerPositionM[2] < -0.25) return { place, weightKg: null, tag: null }
     return { place, weightKg: load.properties.totalMassKg, tag: load.properties.phase === 'attached' ? load.properties.id : null }
   }
   const surface = (place: CargoPlace, actor: FleetRun['station']) => ({ place, weightKg: actor?.ownedMassKg ?? 0, tag: actor?.parcel && actor.ownedMassKg > 0 ? actor.parcel.id : null })

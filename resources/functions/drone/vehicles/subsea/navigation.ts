@@ -56,6 +56,7 @@ export function createSubseaNavigation(): VehicleNavigation {
           pressure = { depth: pressureDepthM(Number(checked.values.pressurePa), Number(checked.values.surfacePressurePa), Number(checked.values.waterDensityKgM3)), at: checked.capturedAtMs }
           pressureLast = checked; pressureSignature = encoded; pressureHealthy = true
         }
+        else pressureContextLost = true
       }
       if (started && measurement !== null && !checked) fault ||= 'subsea-sensor-unqualified'
       if (started && last && nowMs - last.capturedAtMs + 1 > 120) fault ||= 'subsea-sensor-stale'

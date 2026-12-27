@@ -104,11 +104,12 @@ export function createCargoDeliveryCoordinator(input: unknown, mechanism: Modele
         if (delivery.mechanismOutcome === 'open' || delivery.outcome === 'uncertain') { delivery.outcome = 'uncertain'; delivery.reason ??= 'receipt-not-confirmed' }
         else { delivery.outcome = 'not-released'; delivery.reason ??= 'receipt-not-confirmed' }
       }
-      const sequence = context.measurement?.sequence ?? -1, reference = context.measurement?.reference ?? null
+      if (!context.measurement) { readyCount = 0; readyStartMs = null; readyCaptureStartMs = null; return }
+      const sequence = context.measurement.sequence, reference = context.measurement.reference
       const qualified = ready(context) && (readyReference === null || reference === readyReference)
       if (!qualified) { readyCount = 0; readyStartMs = null; readyCaptureStartMs = null }
       if (sequence === lastSequence && reference === readyReference) return
-      if (qualified && (lastSequence < 0 || sequence > lastSequence)) { readyCount++; readyStartMs ??= context.nowMs; readyCaptureStartMs ??= context.measurement!.capturedAtMs }
+      if (qualified && (lastSequence < 0 || sequence > lastSequence)) { readyCount++; readyStartMs ??= context.nowMs; readyCaptureStartMs ??= context.measurement.capturedAtMs }
       else { readyCount = 0; readyStartMs = null; readyCaptureStartMs = null }
       lastSequence = sequence; readyReference = reference
     },

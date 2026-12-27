@@ -138,8 +138,20 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
       const profileScope = `pico2-v1:wd=${options.watchdogTest ? 1 : 0}:s=${options.sensors ? 1 : 0}:d=${options.deltas ? 1 : 0}`
       const inputDigest = await hashFirmwareInputs(firmwareDir, env, profileScope, ['PICO_SDK_PATH', 'PICO_TOOLCHAIN_PATH'])
       const existingStamp = await readFile(stampPath, 'utf8').catch(() => '')
-      const cacheMatches = existingStamp.trim() === inputDigest
-      if (!options.force && cacheMatches && await Bun.file(artifact).exists()) return
+      let cacheMatches = false
+      if (existingStamp.trim() && await Bun.file(artifact).exists()) {
+        try {
+          const parsed = JSON.parse(existingStamp.trim()) as { inputDigest?: unknown, artifactDigest?: unknown }
+          if (parsed && typeof parsed === 'object' && parsed.inputDigest === inputDigest && typeof parsed.artifactDigest === 'string') {
+            const actualDigest = new Bun.CryptoHasher('sha256').update(new Uint8Array(await Bun.file(artifact).arrayBuffer())).digest('hex')
+            cacheMatches = actualDigest === parsed.artifactDigest
+          }
+        }
+        catch {
+          cacheMatches = false
+        }
+      }
+      if (!options.force && cacheMatches) return
       if (options.force) await rm(directory, { recursive: true, force: true }).catch(() => {})
       else if (!cacheMatches) {
         await rm(join(directory, 'CMakeCache.txt'), { force: true }).catch(() => {})
@@ -147,7 +159,8 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
       }
       await run(`${target} configure`, ['cmake', '-S', firmwareDir, '-B', directory, '-DCMAKE_BUILD_TYPE=Release', '-DDRONE_PICO2=ON', `-DDRONE_WATCHDOG_TEST=${options.watchdogTest ? 'ON' : 'OFF'}`, `-DDRONE_SENSOR_BENCH=${options.sensors ? 'ON' : 'OFF'}`, `-DDRONE_DELTA_BENCH=${options.deltas ? 'ON' : 'OFF'}`], project, env)
       await run(`${target} compile`, ['cmake', '--build', directory, '--parallel', '2'], project, env, 300_000)
-      await writeFile(stampPath, `${inputDigest}\n`, 'utf8')
+      const artifactDigest = new Bun.CryptoHasher('sha256').update(new Uint8Array(await Bun.file(artifact).arrayBuffer())).digest('hex')
+      await writeFile(stampPath, `${JSON.stringify({ inputDigest, artifactDigest })}\n`, 'utf8')
     })
     return { target, directory, artifact, physicalFlightEnabled: false as const }
   }

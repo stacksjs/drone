@@ -5,7 +5,7 @@ import type { NavigationMap } from './perception'
 import { terrainDownAt, validateNavigationMap } from './perception'
 import { navigationEnvelope, navigationPolicy, navigationSegmentClear, planNavigationPath } from './planner'
 import type { TerrainGrid } from './terrain'
-import { planTerrainFollowing, terrainGridHighestDown, validateTerrainGrid } from './terrain'
+import { planTerrainFollowing, terrainGridHighestDownValidated, validateTerrainGrid } from './terrain'
 /**
  * Declared gridded terrain for route altitude. When set, every replanned route is resampled every
  * `sampleM` and given the grade-limited terrain-following profile: it keeps the intent clearance above
@@ -127,7 +127,7 @@ export function createNavigator(input: { fenceRadiusM: number, minDownM: number,
       try { goal = navigationGoal(intent, o, map, target) }
       catch { return blocked('navigation-intent-or-selected-target') }
       if (terrain && intent.mode !== 'land') {
-        const groundDown = terrainGridHighestDown(terrain.grid, [goal[0], goal[1]], terrain.footprintM)
+        const groundDown = terrainGridHighestDownValidated(terrain.grid, [goal[0], goal[1]], terrain.footprintM)
         if (groundDown === null) return blocked('navigation-terrain-unmapped')
         goal = [goal[0], goal[1], Math.min(0, groundDown - intent.clearanceM)]
       }

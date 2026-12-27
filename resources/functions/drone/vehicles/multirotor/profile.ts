@@ -56,6 +56,7 @@ export function createMultirotorSession(motion?: { nominalMassKg: number, horizo
         const output = controller.step({ kind: 'simulation', nowMs: context.nowMs, enabled: context.enabled && fault === null && !contact, estimate: context.estimate,
           angularRateRadS: rate?.angularRateRadS ?? [0, 0, 0], rateCapturedAtMs: rate?.capturedAtMs ?? -Infinity,
           target: { positionM: context.mission.targetM ?? [0, 0, 0], yawRad: context.targetYawRad ?? 0, issuedAtMs: context.nowMs } })
+        if (output.reason === 'control-clock-discontinuity') fault ??= output.reason
         const grounded = contact && fault === null
         return { kind: 'simulated-vehicle-control', vehicle: 'quadcopter', atMs: context.nowMs, actuators: grounded ? [0, 0, 0, 0] : [...output.motorsN], inhibited: fault !== null || (!grounded && output.inhibited), reason: fault ?? (grounded ? 'quad-qualified-contact' : output.reason), physicalFlightEnabled: false, boardOutputsInhibited: true }
       } }
