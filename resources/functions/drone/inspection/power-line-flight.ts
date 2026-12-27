@@ -168,8 +168,19 @@ export function columnCrossing(geometry: LineGeometry, k: LineGeometry['conducto
   let first = at(lo), last = at(hi)
   // Clip [lo, hi] to the positive-depth half-space so wide-angle views or moderate yaw do not drop visible spans.
   if (first.depth <= 1e-3 || last.depth <= 1e-3) {
-    const mid = Math.max(lo, Math.min(hi, aroundM))
-    if (at(mid).depth <= 1e-3) return null
+    let mid: number | null = Math.max(lo, Math.min(hi, aroundM))
+    if (at(mid).depth <= 1e-3) {
+      mid = null
+      if (first.depth > 1e-3) mid = lo
+      else if (last.depth > 1e-3) mid = hi
+      else {
+        for (let step = 1; step <= 7; step++) {
+          const sample = lo + (hi - lo) * step / 8
+          if (at(sample).depth > 1e-3) { mid = sample; break }
+        }
+      }
+      if (mid === null) return null
+    }
     if (first.depth <= 1e-3) {
       let a = lo, b = mid
       for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (at(m).depth <= 1e-3) a = m; else b = m }
@@ -336,7 +347,7 @@ export function simulatePowerLineFlight(input: unknown, options: { scenario?: Po
   return {
     version: 1, evidence: 'owned-power-line-physics-simulation', physicalFlightEnabled: false, physicalInspectionVerified: false, visitId, scenario, config, plan, mission,
     status: diverted ? 'diverted' : run.status === 'completed' ? 'completed' : run.status === 'blocked' ? 'blocked' : 'incomplete', reason: run.fault ?? run.mission.reason, captures, missingStations,
-    minimumConductorM: Number.isFinite(minimumConductorM) ? minimumConductorM : null, minimumTowerM: Number.isFinite(minimumTowerM) ? minimumTowerM : null, approachDistanceKept: minimumConductorM >= line.minimumApproachM,
+    minimumConductorM: Number.isFinite(minimumConductorM) ? minimumConductorM : null, minimumTowerM: Number.isFinite(minimumTowerM) ? minimumTowerM : null, approachDistanceKept: Number.isFinite(minimumConductorM) && minimumConductorM >= line.minimumApproachM,
     boardNeutral: run.board.actuators.length === 4 && run.board.actuators.every(n => n === 0) && run.board.expiresAtMs === null,
     maximumRouteErrorM, positionBoundKept: maximumRouteErrorM <= line.clearance.positionBoundM, path,
   }

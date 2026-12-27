@@ -32,7 +32,7 @@ function raster(plan: Grid, pixels: Uint8Array | Uint8ClampedArray, numeric: boo
   const spacing = plan.cellMm / plan.samplesPerSide / 1000
   const rowSpacing = plan.rowMm !== undefined ? plan.rowMm / plan.samplesPerSide / 1000 : spacing
   if (pixels.length !== width * height * 4) throw new RangeError('Unexpected map size')
-  const short = 3, long = 4, double = 12
+  const short = 3, long = 4, rational = 5, double = 12
   const tags: [number, number, number[]][] = [
     [256, long, [width]],
     [257, long, [height]],
@@ -43,23 +43,28 @@ function raster(plan: Grid, pixels: Uint8Array | Uint8ClampedArray, numeric: boo
     [277, short, [numeric ? 1 : 4]],
     [278, long, [height]],
     [279, long, [pixels.length]],
+    [282, rational, [1, 1]],
+    [283, rational, [1, 1]],
     [284, short, [1]],
+    [296, short, [1]],
     numeric ? [339, short, [3]] : [338, short, [2]], // IEEE float or unassociated alpha
     [33550, double, [spacing, rowSpacing, 0]],
     [33922, double, [0, 0, 0, plan.westMm / 1000, plan.northMm / 1000, 0]],
     [34735, short, [
-      1, 1, 1, 3, // GeoTIFF 1.1
+      1, 1, 1, 4, // GeoTIFF 1.1
       1024, 0, 1, 1, // Projected
       1025, 0, 1, 1, // Pixel is area, tie point at outer corner
       3072, 0, 1, Number(plan.crs.slice(5)),
+      3076, 0, 1, 9001, // Linear metres
     ]],
   ]
   if (numeric) tags.push([42113, 2, [110, 97, 110, 0]]) // GDAL_NODATA "nan"
   const directoryEnd = 8 + 2 + tags.length * 12 + 4
   const size = (type: number) => type === 2 ? 1 : type === short ? 2 : type === long ? 4 : 8
+  const tagCount = (type: number, values: number[]) => type === rational ? values.length / 2 : values.length
   let strip = directoryEnd
   for (const [, type, values] of tags) {
-    const length = values.length * size(type)
+    const length = tagCount(type, values) * size(type)
     if (length > 4) strip += length
   }
   if (strip + pixels.length > 0xFFFFFFFF) throw new RangeError('GeoTIFF exceeds 32-bit TIFF offset limit')
@@ -72,23 +77,32 @@ function raster(plan: Grid, pixels: Uint8Array | Uint8ClampedArray, numeric: boo
   view.setUint16(8, tags.length, true)
   let entry = 10, payload = directoryEnd
   for (const [tag, type, values] of tags) {
+    const count = tagCount(type, values)
     view.setUint16(entry, tag, true)
     view.setUint16(entry + 2, type, true)
-    view.setUint32(entry + 4, values.length, true)
+    view.setUint32(entry + 4, count, true)
     let offset = entry + 8
-    const length = values.length * size(type)
+    const length = count * size(type)
     if (length > 4) {
       view.setUint32(offset, payload, true)
       offset = payload
       payload += length
     }
-    for (const value of values) {
-      const resolved = tag === 273 ? strip : value
-      if (type === double) view.setFloat64(offset, resolved, true)
-      else if (type === long) view.setUint32(offset, resolved, true)
-      else if (type === short) view.setUint16(offset, resolved, true)
-      else view.setUint8(offset, resolved)
-      offset += size(type)
+    if (type === rational) {
+      for (const value of values) {
+        view.setUint32(offset, value, true)
+        offset += 4
+      }
+    }
+    else {
+      for (const value of values) {
+        const resolved = tag === 273 ? strip : value
+        if (type === double) view.setFloat64(offset, resolved, true)
+        else if (type === long) view.setUint32(offset, resolved, true)
+        else if (type === short) view.setUint16(offset, resolved, true)
+        else view.setUint8(offset, resolved)
+        offset += size(type)
+      }
     }
     entry += 12
   }

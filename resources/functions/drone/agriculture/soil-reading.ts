@@ -55,12 +55,15 @@ export function soilPosition(grid: SoilGrid, index: number, eastM: number, north
   const radius = registration && 'maxOffsetM' in registration
   const limit = registration ? ('maxOffsetM' in registration ? registration.maxOffsetM : registration.mapErrorM) : 0
   numeric(limit, 0, 1000)
-  // Positive bounds below supported nanometre decimal resolution are widened conservatively to 1e-9 m
-  // so valid tiny positive numbers never trip commonScale's 64-digit exponent cap.
+  // Sub-nanometre positive coordinates and bounds are normalized consistently with soilDecimal's 1e-9 m resolution
+  // so valid near-zero values never trip commonScale's 64-digit exponent spread guard.
+  const effectiveNorth = northM > 0 && northM < 1e-9 ? 0 : northM
+  const effectiveWest = grid.westM > 0 && grid.westM < 1e-9 ? 0 : grid.westM
+  const effectiveSouth = grid.southM > 0 && grid.southM < 1e-9 ? 0 : grid.southM
   const effectiveBound = positionBoundM > 0 && positionBoundM < 1e-9 ? 1e-9 : positionBoundM
   const effectiveLimit = limit > 0 && limit < 1e-9 ? 1e-9 : limit
   const [east, north, west, south, size, bound, allowance] = commonScale(
-    eastM, northM, grid.westM, grid.southM, grid.cellSizeM, effectiveBound, effectiveLimit,
+    eastM, effectiveNorth, effectiveWest, effectiveSouth, grid.cellSizeM, effectiveBound, effectiveLimit,
   )
   // Double all distances to represent half-cell centres exactly.
   const dx = 2n * (east - west) - BigInt(2 * (index % grid.width) + 1) * size

@@ -89,12 +89,17 @@ function validateFlightObject(parsed: unknown, mode: 'wire' | 'memory'): PowerLi
   const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n), point = (p: unknown) => Array.isArray(p) && p.length === 3 && p.every(finite), epoch = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= 183000
   if (!['completed', 'diverted', 'blocked', 'incomplete'].includes(r.status) || typeof r.reason !== 'string' || r.reason.length > 200 || typeof r.boardNeutral !== 'boolean' || !finite(r.maximumRouteErrorM) || r.maximumRouteErrorM < 0 || ![r.minimumConductorM, r.minimumTowerM].every((n: unknown) => n === null || (finite(n) && n >= 0))) failPowerLineFlight('recorded result')
   if (!Array.isArray(r.path) || r.path.length > 1000) failPowerLineFlight('recorded path')
+  let lastPathMs = -1
+  let minPathConductorM = Infinity
   const path = r.path.map((rawPoint: unknown) => {
     const p = expectPlainRecord(rawPoint, pathKeyList, () => failPowerLineFlight('recorded path')) as any
-    if (!epoch(p.atMs) || !point(p.positionM) || typeof p.taskId !== 'string' || p.taskId.length > 64 || !finite(p.conductorM) || p.conductorM < 0) failPowerLineFlight('recorded path')
+    if (!epoch(p.atMs) || p.atMs <= lastPathMs || !point(p.positionM) || typeof p.taskId !== 'string' || p.taskId.length > 64 || !finite(p.conductorM) || p.conductorM < 0) failPowerLineFlight('recorded path')
+    lastPathMs = p.atMs as number
+    if ((p.conductorM as number) < minPathConductorM) minPathConductorM = p.conductorM as number
     return { atMs: p.atMs as number, positionM: [...p.positionM] as [number, number, number], taskId: p.taskId as string, conductorM: p.conductorM as number }
   })
   if (path.length > 0 && (r.minimumConductorM === null || r.minimumTowerM === null)) failPowerLineFlight('recorded result')
+  if (path.length > 0 && r.minimumConductorM > minPathConductorM + 1e-9) failPowerLineFlight('recorded result')
   if (!Array.isArray(r.captures) || r.captures.length > plan.stations.length) failPowerLineFlight('recorded captures')
   const allowedCaptureKeys = mode === 'wire' ? captureKeyList : inMemoryCaptureKeyList
   const expectedPitchRad = Math.atan2(0 - config.line.heightOffsetM, config.line.standOffM)
@@ -125,7 +130,8 @@ function validateFlightObject(parsed: unknown, mode: 'wire' | 'memory'): PowerLi
     if (!same(c.quality, quality)) failPowerLineFlight('recorded quality does not match its image')
     return { ...capture, quality }
   })
-  const missingStations = plan.stations.slice(captures.length).map(s => s.id), approachDistanceKept = r.minimumConductorM === null || r.minimumConductorM >= config.line.minimumApproachM, positionBoundKept = r.maximumRouteErrorM <= config.line.clearance.positionBoundM
+  const missingStations = plan.stations.slice(captures.length).map(s => s.id), approachDistanceKept = r.minimumConductorM !== null && r.minimumConductorM >= config.line.minimumApproachM, positionBoundKept = r.maximumRouteErrorM <= config.line.clearance.positionBoundM
+  if (r.status === 'completed' && missingStations.length > 0) failPowerLineFlight('completed flight cannot omit stations')
   if (!same(r.missingStations, missingStations) || r.approachDistanceKept !== approachDistanceKept || r.positionBoundKept !== positionBoundKept) failPowerLineFlight('recorded summary does not match its data')
   return { version: 1, evidence: r.evidence, physicalFlightEnabled: false, physicalInspectionVerified: false, visitId: r.visitId, scenario: r.scenario as PowerLineScenario, config, plan, mission, status: r.status, reason: r.reason, captures, missingStations, minimumConductorM: r.minimumConductorM, minimumTowerM: r.minimumTowerM, approachDistanceKept, boardNeutral: r.boardNeutral, maximumRouteErrorM: r.maximumRouteErrorM, positionBoundKept, path }
 }
@@ -188,18 +194,21 @@ async function captureDigest(flight: PowerLineFlight, capture: PowerLineCapture)
   return sha256HexWeb(bytes)
 }
 async function buildPowerLineReview(flight: PowerLineFlight, captured: Record<string, unknown>): Promise<PowerLineReview> {
+  const verifiedFlight = validatePowerLineFlight(flight)
   const named = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(v)
   const { id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel, note } = captured
   if (!named(id) || !named(reviewerId) || typeof captureId !== 'string' || captureId.length > 64 || typeof conductorId !== 'string' || conductorId.length > 64) failPowerLineFlight('review')
   if (decision !== 'suspected-defect' && decision !== 'no-defect-observed' && decision !== 'needs-follow-up') failPowerLineFlight('review')
   if (modality !== 'visible' && modality !== 'thermal') failPowerLineFlight('review')
-  if (typeof note !== 'string' || note.trim().length < 1 || note.length > 1000) failPowerLineFlight('review')
-  if (!Array.isArray(pixel) || pixel.length !== 2 || !Number.isInteger(pixel[0]) || !Number.isInteger(pixel[1])) failPowerLineFlight('review')
+  if (typeof note !== 'string' || note.trim().length < 1 || note.length > 1000 || /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(note)) failPowerLineFlight('review')
+  if (!Array.isArray(pixel) || Object.getPrototypeOf(pixel) !== Array.prototype || pixel.length !== 2) failPowerLineFlight('review')
+  const d0 = Object.getOwnPropertyDescriptor(pixel, 0), d1 = Object.getOwnPropertyDescriptor(pixel, 1)
+  if (!d0 || !d1 || !Object.hasOwn(d0, 'value') || !Object.hasOwn(d1, 'value') || !Number.isInteger(d0.value) || !Number.isInteger(d1.value)) failPowerLineFlight('review')
   if (typeof reviewedAt !== 'string' || reviewedAt.length > 64 || !Number.isFinite(Date.parse(reviewedAt)) || new Date(reviewedAt).toISOString() !== reviewedAt) failPowerLineFlight('review time')
-  const pixelCopy: [number, number] = [pixel[0], pixel[1]]
-  const match = locatePowerLinePixel(flight, captureId, pixelCopy).find(c => c.conductorId === conductorId)
+  const pixelCopy: [number, number] = [d0.value as number, d1.value as number]
+  const match = locatePowerLinePixel(verifiedFlight, captureId, pixelCopy).find(c => c.conductorId === conductorId)
   if (!match) failPowerLineFlight('the named conductor is not at that pixel')
-  return { version: 1, id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel: pixelCopy, note, visitId: flight.visitId, lineId: flight.config.line.id, captureSha256: await captureDigest(flight, flight.captures.find(c => c.id === captureId)!), alongM: match.alongM, missM: match.missM, identityAuthenticated: false, physicalDefectVerified: false }
+  return { version: 1, id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel: pixelCopy, note, visitId: verifiedFlight.visitId, lineId: verifiedFlight.config.line.id, captureSha256: await captureDigest(verifiedFlight, verifiedFlight.captures.find(c => c.id === captureId)!), alongM: match.alongM, missM: match.missM, identityAuthenticated: false, physicalDefectVerified: false }
 }
 
 /** A person's own judgement about one pixel, tied to the exact image bytes. The person names the conductor. */

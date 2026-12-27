@@ -91,10 +91,10 @@ function checkTin(surface: Extract<KnownSurface['geometry'], { kind: 'tin' }>): 
   let candidates = 0
   const active: typeof triangles = []
   for (const current of triangles) {
-    for (let i = active.length - 1; i >= 0; i--) if (active[i]!.bbox[2] < current.bbox[0]) active.splice(i, 1)
+    for (let i = active.length - 1; i >= 0; i--) if (active[i]!.bbox[2] < current.bbox[0] - volumeGeometryEpsilon) active.splice(i, 1)
     for (const other of active) {
       if (++candidates > volumeLimits.candidatePairs) fail('TIN topology candidate-pair budget exceeded; tile the surface')
-      if (!volumeBoundsOverlap(current.bbox, other.bbox)) continue
+      if (!volumeBoundsOverlap(current.bbox, other.bbox, volumeGeometryEpsilon)) continue
       const intersection = volumeIntersectConvex(current.points, other.points)
       if (intersection.length >= 3 && Math.abs(volumeSignedArea(intersection)) > 1e-9) fail('TIN projected interiors overlap; terrain must be single-valued')
       // Even a zero-area shared boundary must agree in elevation, including T-junctions.

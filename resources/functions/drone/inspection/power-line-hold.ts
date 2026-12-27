@@ -79,7 +79,15 @@ export function checkPowerLineStationHold(plan: PowerLinePlan, options: PowerLin
   const reasons: PowerLineHoldCheck['reasons'] = []
   if (worst > positionBoundM) reasons.push('position-bound-exceeded')
   // A position that keeps moving downwind over the settled window is not held at all.
-  if (finalExcursionM > 3 * positionBoundM && finalExcursionM >= settledExcursionM - 1e-9) reasons.push('cannot-hold-wind')
+  const trailingCount = Math.min(settledRows.length, Math.max(2, Math.ceil(settledRows.length / 4)))
+  const trailingRows = settledRows.slice(-trailingCount)
+  const earlyRows = settledRows.slice(0, Math.max(1, settledRows.length - trailingCount))
+  const trailingMean = trailingRows.length ? trailingRows.reduce((s, r) => s + Math.max(0, excursion(r)), 0) / trailingRows.length : finalExcursionM
+  const earlyMean = earlyRows.length ? earlyRows.reduce((s, r) => s + Math.max(0, excursion(r)), 0) / earlyRows.length : 0
+  if ((finalExcursionM > 3 * positionBoundM && finalExcursionM >= settledExcursionM - 1e-9)
+    || (trailingMean > 3 * positionBoundM && trailingMean > earlyMean + positionBoundM)) {
+    reasons.push('cannot-hold-wind')
+  }
   const inhibitedAtMs = run.metrics.firstInhibitMs
   if (outageMs > 0 && inhibitedAtMs !== null && inhibitedAtMs >= outageFromMs) reasons.push('gnss-outage-inhibits')
   return {

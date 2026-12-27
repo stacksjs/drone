@@ -6,16 +6,20 @@ import { rotateBodyToNed } from '../controls/physics'
 
 const heldOutDepthCache = new WeakMap<readonly { opticalDepthM: number }[], readonly [number, number]>()
 function heldOutDepthRange(heldOut: readonly { opticalDepthM: number }[]): readonly [number, number] {
-  const cached = heldOutDepthCache.get(heldOut)
-  if (cached) return cached
+  const frozen = Object.isFrozen(heldOut)
+  if (frozen) {
+    const cached = heldOutDepthCache.get(heldOut)
+    if (cached) return cached
+  }
   let min = Infinity, max = -Infinity
   for (let i = 0; i < heldOut.length; i++) {
     const d = heldOut[i]!.opticalDepthM
+    if (!Number.isFinite(d)) throw new RangeError('Invalid held-out optical depth')
     if (d < min) min = d
     if (d > max) max = d
   }
   const range = [min, max] as const
-  heldOutDepthCache.set(heldOut, range)
+  if (frozen) heldOutDepthCache.set(heldOut, range)
   return range
 }
 

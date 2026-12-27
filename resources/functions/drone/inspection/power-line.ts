@@ -265,13 +265,6 @@ export function planPowerLineInspection(input: unknown): PowerLinePlan {
  */
 export function powerLineStandOffWindow(input: PowerLineInspectionConfig) {
   const clears = (standOffM: number) => { const p = planPowerLineInspection({ ...input, standOffM }); return !p.reasons.includes('conductor-clearance') && !p.reasons.includes('tower-clearance') && !p.reasons.includes('below-ground') }
-  let minimumStandOffM: number | null = null
-  if (clears(100)) {
-    let lo = 0, hi = 100
-    if (clears(0)) hi = 0
-    for (let i = 0; i < 30 && hi - lo > 0.005; i++) { const m = (lo + hi) / 2; if (clears(m)) hi = m; else lo = m }
-    minimumStandOffM = hi
-  }
   // GSD is range over focal length, and the nearest range grows with stand-off: bisect on the plan.
   const meetsGsd = (standOffM: number) => !planPowerLineInspection({ ...input, standOffM }).reasons.includes('gsd')
   let maximumStandOffM: number | null = null
@@ -280,6 +273,36 @@ export function powerLineStandOffWindow(input: PowerLineInspectionConfig) {
     if (meetsGsd(100)) lo = 100
     for (let i = 0; i < 30 && hi - lo > 0.005; i++) { const m = (lo + hi) / 2; if (meetsGsd(m)) lo = m; else hi = m }
     maximumStandOffM = lo
+  }
+  let minimumStandOffM: number | null = null
+  const searchMax = maximumStandOffM !== null && maximumStandOffM > 0 ? Math.min(100, maximumStandOffM) : 100
+  let bracketLo = 0, bracketHi: number | null = null
+  if (clears(0)) {
+    bracketHi = 0
+  }
+  else if (clears(searchMax)) {
+    bracketHi = searchMax
+  }
+  else {
+    // Coarsely sample (0, searchMax) to bracket the first clearing interval even if far stand-offs fail clearance.
+    const steps = 16
+    for (let i = 1; i < steps; i++) {
+      const candidate = (searchMax * i) / steps
+      if (clears(candidate)) {
+        bracketLo = (searchMax * (i - 1)) / steps
+        bracketHi = candidate
+        break
+      }
+    }
+    if (bracketHi === null && searchMax < 100 && clears(100)) {
+      bracketLo = searchMax
+      bracketHi = 100
+    }
+  }
+  if (bracketHi !== null) {
+    let lo = bracketLo, hi = bracketHi
+    for (let i = 0; i < 30 && hi - lo > 0.005; i++) { const m = (lo + hi) / 2; if (clears(m)) hi = m; else lo = m }
+    minimumStandOffM = hi
   }
   return { minimumStandOffM, maximumStandOffM, feasible: minimumStandOffM !== null && maximumStandOffM !== null && minimumStandOffM <= maximumStandOffM }
 }

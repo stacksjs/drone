@@ -38,10 +38,10 @@ export function processValidatedStockpile(request: ReturnType<typeof validateVol
     const outerBbox = volumeBounds(request.boundary.outer.map(local))
     const s = g.cellSizeM
     for (let row = 0; row < g.height; row++) {
-      const y = g.southM + (g.height - row - 1) * s - anchor[1]
+      const y = (g.southM - anchor[1]) + (g.height - row - 1) * s
       if (y + s < outerBbox[1] || y > outerBbox[3]) continue
       for (let column = 0; column < g.width; column++) {
-        const x = g.westM + column * s - anchor[0]
+        const x = (g.westM - anchor[0]) + column * s
         if (x + s < outerBbox[0] || x > outerBbox[2]) continue
         const elevation = g.rows[row]![column]!
         const cellPoly: VolumeXY[] = [[x, y], [x + s, y], [x + s, y + s], [x, y + s]]
@@ -63,6 +63,7 @@ export function processValidatedStockpile(request: ReturnType<typeof validateVol
   }
   const baseAtAnchor = base.anchorM[2] + base.gradientEast * (anchor[0] - base.anchorM[0]) + base.gradientNorth * (anchor[1] - base.anchorM[1])
   const covered = new Sum(), above = new Sum(), below = new Sum(), pieces: VolumePiece[] = []
+  let maxAbsDifference = 0
   for (const primitive of primitives) {
     const bbox = volumeBounds(primitive.polygon), difference = (p: VolumeXY) => primitive.top(p) - baseAtAnchor - base.gradientEast * p[0] - base.gradientNorth * p[1]
     for (const part of parts) {
@@ -73,6 +74,8 @@ export function processValidatedStockpile(request: ReturnType<typeof validateVol
       // Zero-height polygons must appear once, and crossings are split BEFORE affine integration.
       const values = intersection.map(difference)
       const min = Math.min(...values), max = Math.max(...values)
+      const localMaxAbs = Math.max(Math.abs(min), Math.abs(max))
+      if (localMaxAbs > maxAbsDifference) maxAbsDifference = localMaxAbs
       const split = min >= 0 || max <= 0 ? [intersection] : [volumeClipHalfPlane(intersection, difference), volumeClipHalfPlane(intersection, p => -difference(p))]
       for (const polygon of split) {
         if (polygon.length < 3) continue
@@ -92,7 +95,8 @@ export function processValidatedStockpile(request: ReturnType<typeof validateVol
     }
   }
   const tolerance = Math.max(1e-8, boundaryArea.value * 1e-10), coveredAreaM2 = Math.min(boundaryArea.value, Math.max(0, covered.value))
-  if (covered.value > boundaryArea.value + tolerance || covered.value < -tolerance || above.value < -tolerance || below.value < -tolerance) throw new Error('Volume geometry accounting failed; unresolved overlapping coverage')
+  const volumeTolerance = Math.max(tolerance, maxAbsDifference * boundaryArea.value * 1e-10)
+  if (covered.value > boundaryArea.value + tolerance || covered.value < -tolerance || above.value < -volumeTolerance || below.value < -volumeTolerance) throw new Error('Volume geometry accounting failed; unresolved overlapping coverage')
   if (coveredAreaM2 < tolerance) throw new Error('Volume surface has no positive-area coverage inside the boundary')
   const uncoveredAreaM2 = Math.max(0, boundaryArea.value - coveredAreaM2), partial = uncoveredAreaM2 > tolerance
   const aboveBaseM3 = Math.max(0, above.value), belowBaseM3 = Math.max(0, below.value), signed = aboveBaseM3 - belowBaseM3

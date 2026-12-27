@@ -51,10 +51,19 @@ export function jpegFrame(bytes: Uint8Array) {
       if (offset < 0) invalid()
     }
     if (bytes[offset] !== 255) invalid()
+    const ffStart = offset
     while (bytes[offset] === 255) offset++
     if (offset >= bytes.length) invalid()
+    const ffCount = offset - ffStart
     const marker = bytes[offset++]!
-    if (scanning && (marker === 0 || (marker >= 208 && marker <= 215))) continue
+    if (scanning) {
+      if (marker === 0) {
+        if (ffCount !== 1) invalid()
+        continue
+      }
+      if (marker >= 208 && marker <= 215) continue
+      if (marker === 1) invalid()
+    }
     scanning = false
     if (marker === 1) continue
     if (marker === 217 && frame && hasScan) return frame

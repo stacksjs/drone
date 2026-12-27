@@ -160,8 +160,8 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
       cellSourcePieces += pass.length
       for (const piece of pass) {
         for (const previousPiece of union) { const intersection = intersect(piece, previousPiece); if (intersection) unionAdd(overlap, intersection) }
-        unionAdd(union, piece)
       }
+      for (const piece of pass) unionAdd(union, piece)
     }
     for (const piece of cell.unknown) unionAdd(union, piece)
     for (const piece of union) cell.report.coveredAreaM2 += support(piece).treatableArea

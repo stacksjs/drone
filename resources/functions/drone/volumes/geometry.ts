@@ -74,7 +74,7 @@ export function volumeTriangulateRing(input: VolumeXY[]): VolumeXY[][] {
     if (!found) throw new Error('Volume boundary cannot be triangulated within numerical resolution')
     pruneCollinear()
   }
-  if (ring.length === 3 && Math.abs(volumeSignedArea(ring)) > volumeGeometryEpsilon) {
+  if (ring.length === 3 && Math.abs(volumeSignedArea(ring)) > 1e-15) {
     triangles.push(ring)
   }
   if (!triangles.length) throw new Error('Volume boundary cannot be triangulated within numerical resolution')
@@ -106,8 +106,8 @@ export function volumeBounds(points: VolumeXY[]): [number, number, number, numbe
   for (const p of points) { minX = Math.min(minX, p[0]); minY = Math.min(minY, p[1]); maxX = Math.max(maxX, p[0]); maxY = Math.max(maxY, p[1]) }
   return [minX, minY, maxX, maxY]
 }
-export function volumeBoundsOverlap(a: [number, number, number, number], b: [number, number, number, number]): boolean {
-  return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+export function volumeBoundsOverlap(a: [number, number, number, number], b: [number, number, number, number], tolerance = 0): boolean {
+  return a[0] <= b[2] + tolerance && b[0] <= a[2] + tolerance && a[1] <= b[3] + tolerance && b[1] <= a[3] + tolerance
 }
 /** Partition count along one axis, guarding against IEEE-754 overshoot (e.g. 0.3 / 0.1 -> 3.0000000000000004). */
 export function gridExtentCount(min: number, max: number, resolution: number): number {
