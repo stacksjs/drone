@@ -93,9 +93,10 @@ export function parsePlanItem(frame: MavlinkFrame): PlanItem {
   if (!Number.isFinite(value) || !Number.isFinite(altitudeM)) throw new Error('Plan item is not finite')
   if (rally && Math.abs(altitudeM) > 10000) throw new RangeError('Rally altitude outside its bounds')
   const param2 = v.getFloat32(4, true), param3 = v.getFloat32(8, true), param4 = v.getFloat32(12, true)
+  // PX4 marks the fence or rally item with the number of its current mission item, so that flag says nothing here.
   const current = v.getUint8(35), autocontinue = v.getUint8(36)
   if (!Number.isFinite(param2) || !Number.isFinite(param3) || !Number.isFinite(param4)) throw new Error('Plan item parameters are not finite')
-  if (param2 !== 0 || param3 !== 0 || param4 !== 0 || current !== 0 || (autocontinue !== 0 && autocontinue !== 1)) {
+  if (param2 !== 0 || param3 !== 0 || param4 !== 0 || (current !== 0 && current !== 1) || (autocontinue !== 0 && autocontinue !== 1)) {
     throw new Error('Plan item carries unsupported parameters or flags')
   }
   // Only rally points carry a meaningful altitude and only fences a value.

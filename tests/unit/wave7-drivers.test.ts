@@ -108,4 +108,13 @@ describe('Wave 7 Chunk 3 MAVLink drivers and protocol hardening', () => {
     new DataView(badParam.buffer).setFloat32(4, 1, true)
     expect(() => parsePlanItem({ id: 73, payload: badParam, systemId: 1, componentId: 1, sequence: 0, version: 2, signed: false })).toThrow('unsupported')
   })
+
+  test('a fence item that PX4 marks as current is still read', () => {
+    const item = { latitudeDeg: 10, longitudeDeg: 20, altitudeM: 0, command: 5001, frame: 5, value: 4 } as const
+    const payload = planItemPayload(item, 0, 1, 1, 1)
+    payload[35] = 1
+    expect(parsePlanItem({ id: 73, payload, systemId: 1, componentId: 1, sequence: 0, version: 2, signed: false })).toEqual(item)
+    payload[35] = 2
+    expect(() => parsePlanItem({ id: 73, payload, systemId: 1, componentId: 1, sequence: 0, version: 2, signed: false })).toThrow('unsupported')
+  })
 })
