@@ -64,7 +64,7 @@ test('a failure must name one carrier, one kind and one simulation step, and its
   const failure = { carrier: 'source', kind: 'kill', atMs: 4000 }
   for (const input of [null, {}, { ...failure, carrier: 'other' }, { ...failure, kind: 'rain' }, { ...failure, atMs: 4001 }, { ...failure, atMs: -4 }, { ...failure, atMs: Number.NaN }, { ...failure, extra: 1 }, { carrier: 'source', kind: 'kill', get atMs() { return 4000 } }])
     expect(() => simulateCargoFleetFailure(input)).toThrow('cargo-fleet-failure')
-  const world = openCargoFleetWorld('nominal', 'context', { carrier: 'source', kind: 'kill', atMs: 4000 })
+  const world = openCargoFleetWorld('nominal', 'context', { failures: [{ carrier: 'source', kind: 'kill', atMs: 4000 }], receipt: null })
   try { world.step(0); expect(() => world.record()).toThrow('cannot be saved') }
   finally { world.close() }
 })

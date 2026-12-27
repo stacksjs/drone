@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
-import { cargoCarrierFailureKinds, cargoFleetScenarios, cargoFleetSummary, cargoReceiptFaultKinds, simulateCargoFleet, simulateCargoFleetFailure, simulateCargoFleetReceipt } from '../../resources/functions/drone/cargo/fleet'
+import { cargoCarrierFailureKinds, cargoFleetScenarios, cargoFleetSummary, cargoReceiptFaultKinds, simulateCargoFleet, simulateCargoFleetFaults } from '../../resources/functions/drone/cargo/fleet'
 import { inspectCargoFleet, reconcileCargoCustody } from '../../resources/functions/drone/cargo/reconcile'
 
 /** Reads `source:kill:12500`: which carrier fails, how, and when in milliseconds. */
@@ -19,15 +19,18 @@ export default defineCommand({
   description: 'Run two owned modeled carriers through one finite station and captured intake, without physical dispatch',
   options: {
     '--scenario <name>': { description: cargoFleetScenarios.join(', '), default: 'nominal' },
-    '--fail <carrier:kind:ms>': { description: `Fail one carrier during the nominal handover, for example source:kill:12500. Kinds: ${cargoCarrierFailureKinds.join(', ')}` },
+    '--fail <carrier:kind:ms>': { description: `Fail a carrier during the nominal handover, for example source:kill:12500, or two separated by a comma. Kinds: ${cargoCarrierFailureKinds.join(', ')}` },
     '--receipt <transfer:kind[:ms]>': { description: `Spoil one receipt of the nominal handover, for example delivery:late:400. Transfers: station, intake, delivery. Kinds: ${cargoReceiptFaultKinds.join(', ')}` },
     '--inspect': { description: 'Weigh every place afterwards and report where the parcel is', default: false },
   },
   async handle(options) {
     try {
       const { scenario, fail, receipt } = options
-      if ([fail !== undefined, receipt !== undefined, scenario !== 'nominal'].filter(Boolean).length > 1) throw new TypeError('cargo-fleet-arguments')
-      const run = fail !== undefined ? simulateCargoFleetFailure(parseFailure(String(fail))) : receipt !== undefined ? simulateCargoFleetReceipt(parseReceipt(String(receipt))) : simulateCargoFleet({ scenario })
+      const spoiled = fail !== undefined || receipt !== undefined
+      if (spoiled && scenario !== 'nominal') throw new TypeError('cargo-fleet-arguments')
+      const run = spoiled
+        ? simulateCargoFleetFaults({ failures: fail === undefined ? [] : String(fail).split(',').map(parseFailure), receipt: receipt === undefined ? null : parseReceipt(String(receipt)) })
+        : simulateCargoFleet({ scenario })
       const summary = { ...cargoFleetSummary(run), ...(options.inspect ? { reconciliation: reconcileCargoCustody(run, inspectCargoFleet(run)) } : {}) }
       if (summary.status !== 'completed') process.exitCode = 2
       const wire = JSON.stringify(summary)

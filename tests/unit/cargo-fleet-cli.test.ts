@@ -65,17 +65,21 @@ test('a killed source exits incomplete and leaves the parcel on the waiting rece
   expect(result.stderr).toBe('')
 }, 40000)
 
-test('a chosen carrier failure or spoiled receipt is reported, and only one can be chosen at a time', async () => {
-  for (const [option, value, field, owner] of [['--fail', 'source:kill:4000', 'carrierFailure', 'source-body'], ['--receipt', 'intake:foreign', 'receiptFault', 'receiver-body']] as const) {
-    const result = await command(['cargo:fleet', option, value, '--inspect']).withTimeout(30000)
+test('chosen carrier failures and a spoiled receipt are reported, alone or together', async () => {
+  for (const [options, fields, owner] of [
+    [['--fail', 'source:kill:4000'], ['carrierFailures'], 'source-body'],
+    [['--receipt', 'intake:foreign'], ['receiptFault'], 'receiver-body'],
+    [['--fail', 'source:kill:4000,receiver:kill:5000', '--receipt', 'station:foreign'], ['carrierFailures', 'receiptFault'], 'source-body'],
+  ] as const) {
+    const result = await command(['cargo:fleet', ...options, '--inspect']).withTimeout(30000)
     expect(result.exitCode).toBe(2)
     const report = JSON.parse(result.stdout)
-    expect(report[field]).toBeDefined()
+    for (const field of fields) expect(report[field]).toBeDefined()
     expect(report.ownership.owner).toBe(owner)
     expect(report.reconciliation.outcome).toBe('located')
     expect(Buffer.byteLength(result.stdout)).toBeLessThanOrEqual(16384)
   }
-  for (const options of [['--fail', 'source:kill:4001'], ['--fail', 'source'], ['--receipt', 'intake:late'], ['--fail', 'source:kill:4000', '--receipt', 'intake:foreign'], ['--fail', 'source:kill:4000', '--scenario', 'intake-receipt-loss']]) {
+  for (const options of [['--fail', 'source:kill:4001'], ['--fail', 'source'], ['--receipt', 'intake:late'], ['--fail', 'source:kill:4000,'], ['--fail', 'source:kill:4000,receiver:kill:4000,source:host-loss:8000'], ['--fail', 'source:kill:4000', '--scenario', 'intake-receipt-loss']]) {
     const result = await command(['cargo:fleet', ...options]).withTimeout(30000)
     expect(result.exitCode).toBe(1)
     expect(result.stdout).toBe('')
