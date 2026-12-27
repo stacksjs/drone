@@ -26,7 +26,9 @@ const markerRadius = derived(() => Number(((enlarged() && !registered() ? 0.003 
 const focusRadius = derived(() => Number((markerRadius() * 1.4).toFixed(2)))
 const cursorRadius = derived(() => Number((0.014 * markerSpan()).toFixed(2)))
 const herdFiles = useRef<HTMLInputElement>('herdFiles')
-const herdPhoto = useRef<HTMLImageElement>('herdPhoto')
+const herdPhoto = useRef<HTMLDivElement>('herdPhoto')
+const editMarkBtn = useRef<HTMLButtonElement>('editMarkBtn')
+const undoRemoveBtn = useRef<HTMLButtonElement>('undoRemoveBtn')
 const editing = state(false)
 const moving = state(false)
 const candidates = state<number[]>([])
@@ -51,13 +53,16 @@ function invalidate() {
   formError.set('')
   confirmClear.set(false)
 }
-function edit(active: boolean) {
+function edit(active: boolean, restoreFocus = false) {
   invalidate()
   if (active) lastRemovedMark.set(null)
   moving.set(false)
   candidates.set([])
   choice.set(0)
   editing.set(active)
+  if (!active && restoreFocus) {
+    void nextTick(() => (marks().length ? editMarkBtn.current : herdPhoto.current)?.focus())
+  }
 }
 function removeSelected() {
   const index = selected()
@@ -67,6 +72,7 @@ function removeSelected() {
   lastRemovedMark.set({ mark: removed, index })
   marks.set(marks().filter((_, i) => i !== index))
   edit(false)
+  void nextTick(() => undoRemoveBtn.current?.focus())
 }
 function undoRemoveSelected() {
   const removed = lastRemovedMark()
@@ -79,6 +85,7 @@ function undoRemoveSelected() {
     marks.set(next)
   }
   lastRemovedMark.set(null)
+  void nextTick(() => herdPhoto.current?.focus())
 }
 function openConfirmClear() {
   confirmClear.set(true)
@@ -150,7 +157,7 @@ const cursorX = state(0.5)
 const cursorY = state(0.5)
 const cursorActive = state(false)
 function markKey(event: KeyboardEvent) {
-  const moved = stepNormalizedCursorKey(event, { x: cursorX(), y: cursorY() })
+  const moved = stepNormalizedCursorKey(event, { x: cursorX(), y: cursorY() }, sheet() ?? undefined)
   if (moved) {
     cursorActive.set(true)
     cursorX.set(moved.x)
@@ -164,7 +171,9 @@ function undo() {
   if (editing()) return
   invalidate()
   lastRemovedMark.set(null)
-  marks.set(marks().slice(0, -1))
+  const next = marks().slice(0, -1)
+  marks.set(next)
+  if (!next.length) void nextTick(() => herdPhoto.current?.focus())
 }
 function prepare(event: Event) {
   const current = sheet()
@@ -191,17 +200,17 @@ function prepare(event: Event) {
     </div>
     <div :if="sheet()" class="mt-5">
       <p class="text-neutral-300 text-sm">{{ registered() ? 'Source / ' + registered()?.source + ' · North up' : 'Photo only · Field coverage and orientation unknown' }} · {{ sheet()?.width }} × {{ sheet()?.height }} pixels</p>
-      <p class="mt-2">Tap the centre of each animal once. Enlarge the image to separate close animals. Leave uncertain areas unmarked and select partial visibility.</p>
+      <p class="mt-2">Tap the centre of each animal once. Enlarge the image to separate close animals. With a keyboard, use arrow keys to move (Shift for large steps, Alt for fine steps) and Enter to mark. Leave uncertain areas unmarked and select partial visibility.</p>
       <div class="flex flex-wrap gap-4 items-center my-3">
         <strong data-herd-total aria-live="polite" class="text-emerald-200 text-xl">{{ marks().length }} marked</strong>
-        <button :if="!editing()" type="button" @click="edit(true)" :disabled="!marks().length" class="py-3 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Edit mark</button>
-        <button :if="editing()" type="button" @click="edit(false)" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel edit</button>
+        <button :if="!editing()" ref="editMarkBtn" type="button" @click="edit(true)" :disabled="!marks().length" class="py-3 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Edit mark</button>
+        <button :if="editing()" type="button" @click="edit(false, true)" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel edit</button>
         <button :if="!editing()" type="button" @click="undo()" :disabled="!marks().length" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Undo last</button>
         <button type="button" @click="enlarged.set(!enlarged())" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ enlarged() ? 'Fit view' : 'Enlarge' }}</button>
       </div>
       <div :if="lastRemovedMark() && !editing()" role="status" class="flex flex-wrap gap-3 items-center mb-3 p-3 text-sm bg-neutral-900 border border-amber-300/60 rounded">
         <span>Removed mark at {{ lastRemovedMark()?.mark.x }}, {{ lastRemovedMark()?.mark.y }} px.</span>
-        <button type="button" @click="undoRemoveSelected()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Undo remove</button>
+        <button ref="undoRemoveBtn" type="button" @click="undoRemoveSelected()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Undo remove</button>
       </div>
       <div :if="editing()" class="mb-3 p-3 bg-neutral-900 border border-amber-200 rounded">
         <p role="status" data-edit-status>{{ selected() === undefined ? 'Tap a mark to select it.' : 'Mark ' + ((selected() ?? 0) + 1) + (moving() ? ' · Tap the new centre.' : ' · Check the white ring before changing this mark.') }}</p>
@@ -213,8 +222,8 @@ function prepare(event: Event) {
         </div>
       </div>
       <div ref="herdViewport" tabindex="0" role="region" aria-label="Scrollable pasture photograph viewport" class="overflow-auto max-h-[65vh] w-full">
-        <div :class="enlarged() ? 'relative w-[200%]' : 'relative w-full'" :style="enlarged() && !registered() ? 'min-width:' + sheet()?.width + 'px' : ''">
-          <img id="herd-photo" ref="herdPhoto" :src="image()" @click="mark($event)" @keydown="markKey($event)" tabindex="0" role="application" aria-roledescription="pixel marker" aria-label="Pasture photograph, click or use arrow keys and Enter to mark an animal centre" alt="" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
+        <div id="herd-photo" ref="herdPhoto" @click="mark($event)" @keydown="markKey($event)" tabindex="0" role="application" aria-roledescription="pixel marker" aria-label="Pasture photograph, click or use arrow keys (Shift for large steps, Alt for fine steps) and Enter to mark an animal centre" :class="enlarged() ? 'relative w-[200%] focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair' : 'relative w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair'" :style="enlarged() && !registered() ? 'min-width:' + sheet()?.width + 'px' : ''">
+          <img :src="image()" alt="" draggable="false" class="block w-full pointer-events-none">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" :viewBox="'0 0 ' + (sheet()?.width ?? 1000) + ' ' + (sheet()?.height ?? 1000)">
             <circle :for="point in markers()" :key="point.x + ',' + point.y" :cx="point.x" :cy="point.y" :r="markerRadius()" fill="#5eead4" stroke="#042f2e" :stroke-width="enlarged() && !registered() ? 1 : 2" vector-effect="non-scaling-stroke" />
             <circle :if="focusPoint()" data-edit-ring :cx="focusPoint()?.x" :cy="focusPoint()?.y" :r="focusRadius()" fill="none" stroke="#ffffff" stroke-width="3" vector-effect="non-scaling-stroke" />

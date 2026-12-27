@@ -95,6 +95,9 @@ async function command(body: Record<string, unknown>) {
     const response = await cameraRequest(token().trim(), body, controller.signal)
     if (requestedRevision !== revision) return
     current.set(response); pollError.set(''); commandError.set('')
+    if (body.command === 'start' && response.source !== 'stopped') void nextTick(() => stopSourceBtn.current?.focus())
+    else if (body.command === 'stop' && response.source === 'stopped') void nextTick(() => startReplayBtn.current?.focus())
+    else if (body.command === 'clear' && !response.tracking.selected) void nextTick(() => (response.source !== 'stopped' ? stopSourceBtn.current : startReplayBtn.current)?.focus())
   }
   catch (failure) {
     if (requestedRevision !== revision) return
@@ -120,9 +123,16 @@ function select(candidateId: string) {
   const frame = current()
   if (frame) void command({ command: 'select', candidateId, sequence: frame.tracking.sequence, sessionId: frame.sessionId })
 }
-const cameraTokenInput = useRef('cameraTokenInput')
-const cameraDisconnectButton = useRef('cameraDisconnectButton')
+const cameraTokenInput = useRef<HTMLInputElement>('cameraTokenInput')
+const cameraDisconnectButton = useRef<HTMLButtonElement>('cameraDisconnectButton')
+const startReplayBtn = useRef<HTMLButtonElement>('startReplayBtn')
+const stopSourceBtn = useRef<HTMLButtonElement>('stopSourceBtn')
 let previousConnected = false
+
+function dismissCommandError() {
+  commandError.set('')
+  void nextTick(() => (connected() ? cameraDisconnectButton.current : cameraTokenInput.current)?.focus())
+}
 
 function disconnect() { revision++; abortActive(); refreshing.set(false); busy.set(false); connected.set(false); current.set(null); token.set(''); pollError.set(''); commandError.set('') }
 const pollTimer = useInterval(() => { if (connected() && !busy() && !refreshing()) void refresh() }, 750, { whileVisible: true, immediate: false })
@@ -155,7 +165,7 @@ onDestroy(() => { pollTimer.pause(); revision++; abortActive(); hintAbort?.abort
     <p :if="pollError()" id="camera-error" :class="`mt-5 p-3 text-sm border rounded ${connected() ? 'text-amber-200 border-amber-400/60 bg-neutral-900' : 'text-red-200 border-red-400 bg-neutral-900'}`" role="alert">{{ pollError() }}</p>
     <div :if="commandError()" id="camera-command-error" role="alert" class="flex flex-wrap gap-3 items-center justify-between mt-5 p-3 text-red-200 text-sm bg-neutral-900 border border-red-400 rounded">
       <span>{{ commandError() }}</span>
-      <button type="button" @click="commandError.set('')" class="px-3 py-2 min-h-11 text-red-100 text-xs underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Dismiss</button>
+      <button type="button" @click="dismissCommandError()" class="px-3 py-2 min-h-11 text-red-100 text-xs underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Dismiss</button>
     </div>
     <div :if="connected() && current()" class="grid gap-8 lg:grid-cols-[1.6fr_1fr] mt-8">
       <div class="min-w-0">
@@ -168,7 +178,7 @@ onDestroy(() => { pollTimer.pause(); revision++; abortActive(); hintAbort?.abort
         </div>
         <p class="mt-3 text-neutral-400 text-xs">{{ current()?.source === 'imx500' ? 'IMX500 / SSD MobileNet / 640 x 480' : 'Camera replay / deterministic test source' }}</p>
         <div :if="(current()?.tracking.candidates || []).length > 0" class="flex flex-wrap gap-2 mt-4" role="group" aria-label="Detected people">
-          <button :for="candidate in current()?.tracking.candidates || []" :key="'list-' + candidate.id" type="button" @click="select(candidate.id)" :disabled="busy()" :aria-pressed="isLocked(candidate.id)" :aria-label="`Track ${candidate.id} (${Math.round(candidate.confidence * 100)}%)`" :class="`min-h-11 px-3 py-2.5 text-xs font-mono border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40 ${isLocked(candidate.id) ? 'text-neutral-950 bg-amber-300 border-amber-300' : 'text-emerald-200 border-neutral-500'}`">
+          <button :for="candidate in current()?.tracking.candidates || []" :key="'list-' + candidate.id" type="button" @click="select(candidate.id)" :disabled="busy()" :aria-pressed="isLocked(candidate.id)" :class="`min-h-11 px-3 py-2.5 text-xs font-mono border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40 ${isLocked(candidate.id) ? 'text-neutral-950 bg-amber-300 border-amber-300' : 'text-emerald-200 border-neutral-500'}`">
             {{ isLocked(candidate.id) ? 'Locked' : 'Select' }} {{ candidate.id }} ({{ Math.round(candidate.confidence * 100) }}%)
           </button>
         </div>
@@ -185,10 +195,10 @@ onDestroy(() => { pollTimer.pause(); revision++; abortActive(); hintAbort?.abort
         <dl class="grid gap-4 grid-cols-2 mt-5 text-sm"><div><dt class="text-neutral-400">Source</dt><dd class="mt-1 font-mono">{{ current()?.source }}</dd></div><div><dt class="text-neutral-400">Status</dt><dd class="mt-1 font-mono">{{ current()?.status }}</dd></div></dl>
         <p :if="current()?.error" role="alert" class="mt-4 p-3 text-red-200 text-sm bg-neutral-900 border border-red-400 rounded">Camera error: {{ current()?.error }}</p>
         <div class="grid gap-3 mt-6">
-          <button type="button" @click="command({ command: 'start', source: 'replay' })" :disabled="busy() || current()?.source !== 'stopped'" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded disabled:opacity-40">Start replay</button>
+          <button ref="startReplayBtn" type="button" @click="command({ command: 'start', source: 'replay' })" :disabled="busy() || current()?.source !== 'stopped'" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded disabled:opacity-40">Start replay</button>
           <button type="button" @click="command({ command: 'start', source: 'imx500' })" :disabled="busy() || current()?.source !== 'stopped'" class="px-4 py-3 border border-neutral-500 rounded disabled:opacity-40">Start Pi AI Camera</button>
           <button type="button" @click="command({ command: 'clear' })" :disabled="busy() || !current()?.tracking.selected" class="px-4 py-3 border border-neutral-500 rounded disabled:opacity-40">Clear selection</button>
-          <button type="button" @click="command({ command: 'stop' })" :disabled="busy() || current()?.source === 'stopped'" class="px-4 py-3 border border-neutral-500 rounded disabled:opacity-40">Stop source</button>
+          <button ref="stopSourceBtn" type="button" @click="command({ command: 'stop' })" :disabled="busy() || current()?.source === 'stopped'" class="px-4 py-3 border border-neutral-500 rounded disabled:opacity-40">Stop source</button>
         </div>
         <div :if="current()?.source === 'replay'" class="mt-6 pt-5 border-neutral-700 border-t"><h2 class="mb-3 text-sm">Test loss handling</h2><div class="flex flex-wrap gap-2"><button type="button" @click="command({ command: 'inject', fault: 'loss' })" :disabled="busy()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Lose detections</button><button type="button" @click="command({ command: 'inject', fault: 'ambiguity' })" :disabled="busy()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Ambiguous people</button><button type="button" @click="command({ command: 'inject', fault: 'none' })" :disabled="busy()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Restore detections</button></div></div>
         <button ref="cameraDisconnectButton" type="button" @click="disconnect()" class="mt-5 py-3 min-h-11 text-neutral-400 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Disconnect this tab</button>

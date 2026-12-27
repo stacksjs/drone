@@ -11,6 +11,8 @@ const rejectedStart = state('')
 const fieldError = state('')
 const downloads = state<ReturnType<typeof fieldDownloads> | null>(null)
 const fieldFilesInput = useRef<HTMLInputElement>('fieldFilesInput')
+const fieldAngleSelect = useRef<HTMLSelectElement>('fieldAngleSelect')
+const fieldSummary = useRef<HTMLParagraphElement>('fieldSummary')
 const fieldErrorIds = derived(() => {
   const ids: string[] = []
   if (fieldError()) ids.push('field-error')
@@ -56,7 +58,10 @@ async function compareDirections() {
       if (token !== requestId) throw new Error('Cancelled')
       progress.set(done)
     })
-    if (token === requestId) comparison.set(choices)
+    if (token === requestId) {
+      comparison.set(choices)
+      void nextTick(() => (choices.choices.length ? fieldAngleSelect.current : fieldFilesInput.current)?.focus())
+    }
   }
   catch { if (token === requestId) fieldError.set('Could not compare survey directions.') }
   finally { if (token === requestId) progress.set(0) }
@@ -74,6 +79,7 @@ function splitForSimulator() {
     const next = { ...previous, ...previous.split(current.headingDeg) }
     clearField()
     showSource(next)
+    void nextTick(() => (fieldPlan() ? fieldSummary.current : fieldFilesInput.current)?.focus())
   }
   catch { fieldError.set('Could not check the simulator split. Select the original files again.') }
 }
@@ -111,7 +117,7 @@ onDestroy(() => clearField())
     <p role="status" aria-live="polite" class="sr-only">{{ progress() ? 'Compared ' + progress() + ' of 24 survey directions.' : comparison() ? 'Direction comparison complete.' : '' }}</p>
     <div :if="comparison()" class="mt-4 max-w-xl">
       <label :if="comparison()?.choices.length" for="field-angle" class="block mb-2 text-sm">Survey direction from north</label>
-      <select :if="comparison()?.choices.length" id="field-angle" :value="fieldPlan() ? String(fieldPlan()?.headingDeg) : ''" @change="showHeading($event.target.value)" class="p-3 w-full text-sm bg-neutral-900 border border-neutral-500 rounded">
+      <select ref="fieldAngleSelect" :if="comparison()?.choices.length" id="field-angle" :value="fieldPlan() ? String(fieldPlan()?.headingDeg) : ''" @change="showHeading($event.target.value)" class="p-3 w-full text-sm bg-neutral-900 border border-neutral-500 rounded">
         <option :if="!fieldPlan()" value="" disabled>Choose a preview</option>
         <option :for="choice in comparison()?.choices ?? []" :key="choice.angle" :value="choice.angle">{{ choice.label }}</option>
       </select>
@@ -137,7 +143,7 @@ onDestroy(() => clearField())
         <figcaption class="mt-2 text-neutral-300 text-sm">North up. Gold lines show planned passes. Pink squares mark missed samples. Blue circles mark a single view.</figcaption>
       </figure>
       <div class="min-w-0">
-        <p data-field-summary aria-live="polite" class="font-semibold text-emerald-200 text-xl">{{ fieldPlan()?.area }} m² · {{ fieldPlan()?.lanes }} lanes · {{ fieldPlan()?.photos }} planned photos</p>
+        <p ref="fieldSummary" tabindex="-1" data-field-summary aria-live="polite" class="font-semibold text-emerald-200 text-xl focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ fieldPlan()?.area }} m² · {{ fieldPlan()?.lanes }} lanes · {{ fieldPlan()?.photos }} planned photos</p>
         <p data-field-flights class="mt-2">{{ fieldPlan()?.flights }} planned {{ fieldPlan()?.flights === 1 ? 'flight' : 'flights' }} · {{ fieldPlan()?.minutes }} min · {{ fieldPlan()?.energy }} Wh total</p>
         <p :if="fieldPlan()?.landingDwellMs" data-field-dwell class="mt-2 text-sm">Each flight includes {{ fieldPlan()?.landingDwellMs }} ms for the simulator to confirm ground contact after touchdown.</p>
         <details class="mt-2 text-sm" data-field-split>

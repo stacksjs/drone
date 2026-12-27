@@ -77,7 +77,7 @@ onDestroy(() => { receiptReadEpoch++ })
     <div class="mt-4 space-y-3">
       <div>
         <label for="serial-receipt-file" class="block mb-2 text-sm">Open serial-receipt.json / .jsonl</label>
-        <input id="serial-receipt-file" ref="receiptFile" type="file" accept=".json,.jsonl,.txt" :disabled="loadingReceipt()" @change="openReceiptFile($event)" class="block max-w-full text-neutral-300 text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+        <input id="serial-receipt-file" ref="receiptFile" type="file" accept=".json,.jsonl,.txt" :disabled="loadingReceipt()" :aria-invalid="!!receiptError()" :aria-describedby="receiptError() ? 'serial-receipt-error' : undefined" @change="openReceiptFile($event)" class="block max-w-full text-neutral-300 text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
       </div>
       <label for="serial-receipt-text" class="block text-neutral-400 text-xs">Or paste receipt JSON</label>
       <textarea id="serial-receipt-text" x-model="receiptText" @input="invalidateReceipt()" :aria-invalid="!!receiptError()" :aria-describedby="receiptError() ? 'serial-receipt-error' : undefined" rows="4" placeholder='{"kind":"serial-receipt-v1","driver":"px4",...}' class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>

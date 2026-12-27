@@ -146,7 +146,7 @@ onDestroy(() => { paramsReadEpoch++ })
     <div class="flex flex-wrap gap-4 items-center mt-5">
       <div>
         <label for="qgc-params-file" class="block mb-2 text-sm">Open vehicle.params (up to 1 MiB)</label>
-        <input id="qgc-params-file" ref="paramsFile" type="file" accept=".params,.txt" :disabled="loadingParams()" @change="openParamsFile($event)" class="block max-w-full text-neutral-300 text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+        <input id="qgc-params-file" ref="paramsFile" type="file" accept=".params,.txt" :disabled="loadingParams()" :aria-invalid="!!displayedParamsError()" :aria-describedby="displayedParamsError() ? 'qgc-params-error' : undefined" @change="openParamsFile($event)" class="block max-w-full text-neutral-300 text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
       </div>
       <label class="flex gap-2 items-center min-h-11 text-neutral-300 text-sm cursor-pointer">
         <input id="qgc-params-pm02" type="checkbox" x-model="includePm02" class="accent-emerald-200">

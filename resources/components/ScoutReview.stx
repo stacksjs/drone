@@ -44,6 +44,7 @@ const longestStable = derived(() => result()?.coverage?.gapReview.longestStable)
 const gapGroups = derived(() => buildScoutGapGroups(result()?.coverage?.gapReview))
 const busy = state(false)
 const error = state('')
+const scoutDigestInput = useRef<HTMLInputElement>('scoutDigestInput')
 let generation = 0
 
 function forget() {
@@ -56,7 +57,11 @@ function forget() {
   busy.set(false)
   error.set('')
 }
-function reset() { forget(); digest.set('') }
+function reset() {
+  forget()
+  digest.set('')
+  void nextTick(() => scoutDigestInput.current?.focus())
+}
 onDestroy(() => { generation++ })
 async function openFiles(event: Event) {
   const input = event.target as HTMLInputElement
@@ -91,12 +96,12 @@ async function openFiles(event: Event) {
     <div class="grid gap-6 sm:grid-cols-2 mt-8 pb-6 border-b border-neutral-700">
       <div>
         <label for="scout-digest" class="block text-sm">Original manifest SHA-256</label>
-        <input id="scout-digest" type="text" autocomplete="off" spellcheck="false" x-model="digest" :disabled="busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'scout-error' : undefined" @input="forget()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+        <input ref="scoutDigestInput" id="scout-digest" type="text" autocomplete="off" spellcheck="false" x-model="digest" :disabled="busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'scout-error' : undefined" @input="forget()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
         <p class="mt-2 text-neutral-400 text-sm">Copy manifestSha256 from the original scout or fence command receipt.</p>
       </div>
       <div class="min-w-0">
         <label for="scout-files" class="block text-sm">Choose the review files together</label>
-        <input id="scout-files" type="file" accept=".json,.geojson,.csv" multiple @change="openFiles($event)" :disabled="!digest().trim() || busy()" aria-describedby="scout-files-help" class="block mt-3 w-full text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+        <input id="scout-files" type="file" accept=".json,.geojson,.csv" multiple @change="openFiles($event)" :disabled="!digest().trim() || busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'scout-files-help scout-error' : 'scout-files-help'" class="block mt-3 w-full text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
         <p id="scout-files-help" class="mt-3 text-neutral-400 text-sm">{{ !digest().trim() ? 'Enter the original manifest SHA-256 first to enable file selection. ' : '' }}Select manifest.json, survey.csv, locations.geojson and the returned ground-checks.csv.</p>
         <p class="mt-2 text-neutral-400 text-sm">For a shorter walk, include the private plan.json to check the selected sites against the original survey.</p>
         <p class="mt-2 text-neutral-400 text-sm">For pests, include registration.json to check repeated pixels and losses with insufficient colour evidence.</p>
@@ -120,7 +125,7 @@ async function openFiles(event: Event) {
           <label>Walk number<input id="review-number" x-model="walkNumber" inputmode="numeric" :aria-invalid="!!(walkNumber().trim() || drawSize().trim()) && !draw()" :aria-describedby="!draw() ? 'review-draw-help' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
           <label>Sites to draw<input id="review-size" x-model="drawSize" inputmode="numeric" :aria-invalid="!!(walkNumber().trim() || drawSize().trim()) && !draw()" :aria-describedby="!draw() ? 'review-draw-help' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
         </div>
-        <p :if="!draw()" id="review-draw-help" class="mt-2 text-sm">Use whole numbers from 1 to 4294967295 for the walk and 1 to {{ result()?.sites.length }} for sites. Omit leading zeros.</p>
+        <p :if="!draw()" id="review-draw-help" role="status" class="mt-2 text-sm">Use whole numbers from 1 to 4294967295 for the walk and 1 to {{ result()?.sites.length }} for sites. Omit leading zeros.</p>
         <div :if="draw()" data-review-draw role="status" class="mt-3 text-sm">
           <p class="text-emerald-200">{{ draw()?.totals.unchecked }} of {{ draw()?.totals.samples }} drawn sites unchecked · Answers outside the draw · {{ draw()?.extra }}</p>
           <p>Clear checked {{ checked('clear') }} · Misses {{ checked('clear') ? draw()?.totals.misses : 'unassessed' }}</p>

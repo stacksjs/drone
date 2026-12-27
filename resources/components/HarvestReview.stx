@@ -109,6 +109,7 @@ function keepVisit() {
   previous.set(current)
   forgetVisit()
   cutoff.set('')
+  void nextTick(() => harvestTimeInput.current?.focus())
 }
 onDestroy(() => { generation++ })
 async function openFiles(event: Event) {
@@ -150,7 +151,7 @@ async function openFiles(event: Event) {
       </div>
       <div class="min-w-0">
         <label for="harvest-files" class="block text-sm">Select CSV files together, up to 1 MiB each</label>
-        <input id="harvest-files" type="file" accept=".csv" multiple @change="openFiles($event)" :disabled="!cutoff().trim() || busy()" aria-describedby="harvest-files-help" class="block mt-3 w-full text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+        <input id="harvest-files" type="file" accept=".csv" multiple @change="openFiles($event)" :disabled="!cutoff().trim() || busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'harvest-files-help harvest-error' : 'harvest-files-help'" class="block mt-3 w-full text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
         <p id="harvest-files-help" class="mt-3 text-neutral-400 text-sm">{{ !cutoff().trim() ? 'Enter the UTC assessment time first to enable file selection. ' : '' }}Include plan.csv and samples.csv. Add review.csv, independent.csv and outcomes.csv when available.</p>
       </div>
     </div>

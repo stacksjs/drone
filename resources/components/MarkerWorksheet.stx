@@ -18,13 +18,15 @@ const download = state('')
 const enlarged = state(false)
 const uncertain = state(false)
 const fullViewport = useRef<HTMLDivElement>('fullViewport')
-const fullImage = useRef<HTMLImageElement>('fullImage')
-const detailImage = useRef<HTMLImageElement>('detailImage')
+const fullImage = useRef<HTMLDivElement>('fullImage')
+const detailImage = useRef<HTMLDivElement>('detailImage')
 const folderInput = useRef<HTMLInputElement>('folderInput')
 const nextPhotoBtn = useRef<HTMLButtonElement>('nextPhotoBtn')
 const discardBtn = useRef<HTMLButtonElement>('discardBtn')
 const confirmDiscardBtn = useRef<HTMLButtonElement>('confirmDiscardBtn')
 const unknownBtn = useRef<HTMLButtonElement>('unknownBtn')
+const undoRemoveMarkBtn = useRef<HTMLButtonElement>('undoRemoveMarkBtn')
+const marksHeading = useRef<HTMLHeadingElement>('marksHeading')
 const lastRemovedMark = state<MarkerPoint | null>(null)
 function setError(text: string, target: 'code' | 'general' = 'general') {
   errorTarget.set(target)
@@ -101,6 +103,7 @@ function skipBrokenPair() {
   skippedPairs.set([...skippedPairs(), broken.name])
   clearError()
   statusMessage.set(`Skipped unreadable pair ${broken.name}.`)
+  void nextTick(() => (remaining() > 0 ? nextPhotoBtn.current : folderInput.current)?.focus())
 }
 
 function unload() {
@@ -109,6 +112,7 @@ function unload() {
   failedPair.set(null)
   clearError()
   statusMessage.set('')
+  void nextTick(() => folderInput.current?.focus())
 }
 onDestroy(() => { closed = true; releaseMarkerUrl(photo()?.url ?? ''); releaseMarkerUrl(download()) })
 
@@ -187,7 +191,8 @@ function imageCenterKey(event: KeyboardEvent, targetKind: 'full' | 'detail', han
   const xSig = targetKind === 'full' ? fullCursorX : detailCursorX
   const ySig = targetKind === 'full' ? fullCursorY : detailCursorY
   const activeSig = targetKind === 'full' ? fullCursorActive : detailCursorActive
-  const moved = stepNormalizedCursorKey(event, { x: xSig(), y: ySig() })
+  const bounds = targetKind === 'full' ? { width: 4056, height: 3040 } : { width: 96, height: 96 }
+  const moved = stepNormalizedCursorKey(event, { x: xSig(), y: ySig() }, bounds)
   if (moved) {
     activeSig.set(true)
     xSig.set(moved.x)
@@ -239,6 +244,7 @@ function removeMark(mark: MarkerPoint) {
   uncertain.set(false)
   lastRemovedMark.set(mark)
   marks.set(marks().filter(m => m.code !== mark.code))
+  void nextTick(() => undoRemoveMarkBtn.current?.focus())
 }
 function undoRemoveMark() {
   const removed = lastRemovedMark()
@@ -249,10 +255,12 @@ function undoRemoveMark() {
     uncertain.set(false)
     marks.set(next)
     lastRemovedMark.set(null)
+    void nextTick(() => marksHeading.current?.focus())
   }
   catch {
     lastRemovedMark.set(null)
-    message.set('Could not restore the removed mark.')
+    setError('Could not restore the removed mark.')
+    void nextTick(() => marksHeading.current?.focus())
   }
 }
 
@@ -308,14 +316,14 @@ function finish(unknown: boolean) {
       <button type="button" :disabled="busy()" class="py-2.5 min-h-11 underline" @click="unload()">Close folder and keep recorded labels</button>
     </div>
     <p :if="skippedPairs().length" role="alert" class="text-amber-200 text-sm">Skipped unreadable pairs: {{ skippedPairs().join(', ') }}</p>
-    <label :if="!remaining()" class="grid gap-2">Open a review folder with one subfolder per photo, each containing only image.png and manifest.json
-      <input ref="folderInput" type="file" id="folder" webkitdirectory multiple :disabled="busy()" :aria-invalid="!!message()" :aria-describedby="message() ? 'marker-error' : undefined" @change="folder($event)" class="p-3 w-full border border-neutral-500 rounded">
+    <label :if="!remaining()" class="grid gap-2 min-w-0">Open a review folder with one subfolder per photo, each containing only image.png and manifest.json
+      <input ref="folderInput" type="file" id="folder" webkitdirectory multiple :disabled="busy()" :aria-invalid="!!message()" :aria-describedby="message() ? 'marker-error' : undefined" @change="folder($event)" class="p-3 max-w-full w-full border border-neutral-500 rounded">
     </label>
-    <label :if="!remaining()" class="grid gap-2">Select image.png and manifest.json together from one corrected folder
-      <input id="pair" type="file" multiple accept=".png,.json" :disabled="busy()" :aria-invalid="!!message()" :aria-describedby="message() ? 'marker-error' : undefined" @change="load($event, false)" class="p-3 w-full border border-neutral-500 rounded">
+    <label :if="!remaining()" class="grid gap-2 min-w-0">Select image.png and manifest.json together from one corrected folder
+      <input id="pair" type="file" multiple accept=".png,.json" :disabled="busy()" :aria-invalid="!!message()" :aria-describedby="message() ? 'marker-error' : undefined" @change="load($event, false)" class="p-3 max-w-full w-full border border-neutral-500 rounded">
     </label>
-    <label :if="!frames().length && !remaining()" class="grid gap-2 text-neutral-300">Resume from a saved annotations file
-      <input id="resume" type="file" accept=".json" :disabled="busy()" :aria-invalid="!!message()" :aria-describedby="message() ? 'marker-error' : undefined" @change="load($event, true)" class="p-3 w-full border border-neutral-500 rounded">
+    <label :if="!frames().length && !remaining()" class="grid gap-2 min-w-0 text-neutral-300">Resume from a saved annotations file
+      <input id="resume" type="file" accept=".json" :disabled="busy()" :aria-invalid="!!message()" :aria-describedby="message() ? 'marker-error' : undefined" @change="load($event, true)" class="p-3 max-w-full w-full border border-neutral-500 rounded">
     </label>
     <p :if="busy()" role="status">Checking files locally…</p>
     <a :if="download() && !busy()" id="save" :href="download()" download="annotations.json" class="p-3 font-semibold text-center text-neutral-950 bg-emerald-200 rounded">Download annotations</a>
@@ -326,8 +334,8 @@ function finish(unknown: boolean) {
       <p class="mb-3">Tap a marker to inspect it. Use the detail view to set its centre.</p>
       <button type="button" @click="enlarged.set(!enlarged())" class="py-2.5 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ enlarged() ? 'Fit photo' : 'Enlarge and pan' }}</button>
       <div ref="fullViewport" tabindex="0" role="region" aria-label="Scrollable corrected survey photograph viewport" class="overflow-auto max-h-[60vh]">
-      <div :class="enlarged() ? 'relative min-w-[2028px]' : 'relative w-full'">
-        <img id="full" ref="fullImage" @load="loaded($event)" @error="loadFailed()" :src="photo()?.url" @click="zoom($event)" @keydown="imageCenterKey($event, 'full', zoom)" tabindex="0" role="application" aria-roledescription="pixel marker" aria-label="Corrected survey photograph, click or use arrow keys and Enter to open detail view" alt="" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
+      <div id="full" ref="fullImage" @click="zoom($event)" @keydown="imageCenterKey($event, 'full', zoom)" tabindex="0" role="application" aria-roledescription="pixel marker" aria-label="Corrected survey photograph, click or use arrow keys (Shift for large steps, Alt for fine steps) and Enter to open detail view" :class="enlarged() ? 'relative min-w-[2028px] focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair' : 'relative w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair'">
+        <img @load="loaded($event)" @error="loadFailed()" :src="photo()?.url" alt="" draggable="false" class="block w-full pointer-events-none">
         <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 4056 3040">
           <circle :for="p in marks()" :key="p.code" :cx="p.x" :cy="p.y" r="32" fill="none" stroke="#14b8a6" stroke-width="3" vector-effect="non-scaling-stroke" />
           <circle :if="fullCursorActive()" :cx="fullCursorX() * 4056" :cy="fullCursorY() * 3040" r="40" fill="none" stroke="#fcd34d" stroke-width="2" vector-effect="non-scaling-stroke" />
@@ -339,8 +347,8 @@ function finish(unknown: boolean) {
     <div class="min-w-0">
       <form :if="crop()" @submit.prevent="add($event)" autocomplete="off" class="grid gap-3">
         <label for="code">Tap the centre, then enter its ID</label>
-        <div class="relative max-w-sm">
-          <img id="detail" ref="detailImage" :src="crop()?.url" @click="locate($event)" @keydown="imageCenterKey($event, 'detail', locate)" tabindex="0" role="application" aria-roledescription="pixel marker" aria-label="Magnified 96 pixel square, click or use arrow keys and Enter to place centre" alt="" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
+        <div id="detail" ref="detailImage" @click="locate($event)" @keydown="imageCenterKey($event, 'detail', locate)" tabindex="0" role="application" aria-roledescription="pixel marker" aria-label="Magnified 96 pixel square, click or use arrow keys (Shift for large steps, Alt for fine steps) and Enter to place centre" class="relative max-w-sm focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
+          <img :src="crop()?.url" alt="" draggable="false" class="block w-full pointer-events-none">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 96 96">
             <circle :if="dot()" :cx="dot()?.x" :cy="dot()?.y" r="2" fill="none" stroke="#f43f5e" stroke-width=".5" />
             <circle :if="detailCursorActive()" :cx="detailCursorX() * 96" :cy="detailCursorY() * 96" r="3" fill="none" stroke="#fcd34d" stroke-width="0.6" />
@@ -365,9 +373,9 @@ function finish(unknown: boolean) {
         <p :if="prior()" class="text-amber-200">{{ prior()?.marks === null ? 'Previously unsure' : 'Editing a recorded photo' }}</p>
         <div :if="lastRemovedMark()" role="status" class="flex flex-wrap gap-3 items-center p-3 text-sm bg-neutral-900 border border-amber-300/60 rounded">
           <span>Removed mark ID {{ lastRemovedMark()?.code }}.</span>
-          <button type="button" @click="undoRemoveMark()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Undo remove</button>
+          <button ref="undoRemoveMarkBtn" type="button" @click="undoRemoveMark()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Undo remove</button>
         </div>
-        <h2 id="marks" class="font-semibold">{{ marks().length }} {{ marks().length === 1 ? 'mark' : 'marks' }} on this photo</h2>
+        <h2 ref="marksHeading" id="marks" tabindex="-1" class="font-semibold focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ marks().length }} {{ marks().length === 1 ? 'mark' : 'marks' }} on this photo</h2>
         <button :for="p in marks()" :key="p.code" type="button" @click="removeMark(p)" class="py-3 min-h-11 text-left underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Remove ID {{ p.code }} · {{ p.x }}, {{ p.y }}</button>
         <button id="record" type="button" :disabled="!ready()" @click="finish(false)" class="p-3 font-semibold text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ marks().length ? 'Record these marks' : 'Confirm no markers' }}</button>
         <div class="flex flex-wrap gap-3 items-center">

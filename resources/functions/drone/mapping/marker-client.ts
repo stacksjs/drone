@@ -1,6 +1,6 @@
 import { createObjectUrl, parseJsonSafe, readBoundedBytes, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
-import { capturePixel } from '../agriculture/photo-pixel'
+import { capturePixel, resolveEventImage } from '../agriculture/photo-pixel'
 import { fullStill } from '../payloads/types'
 import { readMarkerLabels, type MarkerPoint } from './marker-labels'
 
@@ -52,7 +52,7 @@ export function markerDetail(url: string, event: MouseEvent) {
   canvas.width = canvas.height = 384
   const ctx = canvas.getContext('2d')
   check(ctx)
-  const target = event.target
+  const target = resolveEventImage(event)
   check(target instanceof HTMLImageElement)
   ctx.imageSmoothingEnabled = false
   ctx.drawImage(target, left, top, 96, 96, 0, 0, 384, 384)

@@ -117,7 +117,11 @@ async function recordReview() {
   const submitted = { disposition: disposition(), note: reviewNote() }, binding = reviewDraftBinding
   if (await model.review(submitted, binding) && submitted.note === reviewNote() && submitted.disposition === disposition() && JSON.stringify(binding) === JSON.stringify(reviewDraftBinding)) reviewNote.set('')
 }
-function confirmContext() { reviewDraftBinding = model.reviewBinding(); model.confirmCurrentContext() }
+function confirmContext() {
+  reviewDraftBinding = model.reviewBinding()
+  model.confirmCurrentContext()
+  void nextTick(() => disconnectBtn.current?.focus())
+}
 function nextReviews() { const value = workspace(); if (value.reviewObservation && value.reviews) void model.loadReviews(value.reviewObservation.id, value.reviews.cursor) }
 function short(value: string) { return value.slice(0, 12) }
 </script>
@@ -205,10 +209,10 @@ function short(value: string) { return value.slice(0, 12) }
         <h2 id="incident-declaration" class="font-semibold text-lg">Explicit source-pixel observation</h2>
         <p class="mt-2 text-neutral-400 text-sm">Read the source imagery and choose a confirmed capture. Only original observed support permits an observation.</p>
         <form @submit.prevent="recordObservation()" class="grid gap-5 sm:grid-cols-2 mt-5">
-          <div><label for="incident-x" class="block mb-2 text-sm">Pixel x</label><input id="incident-x" x-model.number="pixelX" type="number" min="0" :max="(capture()?.width ?? 1) - 1" step="1" required :aria-invalid="!!capture() && !validPixelCoord()" aria-describedby="incident-pixel-support" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
-          <div><label for="incident-y" class="block mb-2 text-sm">Pixel y</label><input id="incident-y" x-model.number="pixelY" type="number" min="0" :max="(capture()?.height ?? 1) - 1" step="1" required :aria-invalid="!!capture() && !validPixelCoord()" aria-describedby="incident-pixel-support" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
+          <div><label for="incident-x" class="block mb-2 text-sm">Pixel x</label><input id="incident-x" x-model.number="pixelX" type="number" min="0" :max="(capture()?.width ?? 1) - 1" step="1" required :aria-invalid="!!capture() && !validPixelCoord()" :aria-describedby="!!capture() && !validPixelCoord() ? 'incident-pixel-error' : 'incident-pixel-support'" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
+          <div><label for="incident-y" class="block mb-2 text-sm">Pixel y</label><input id="incident-y" x-model.number="pixelY" type="number" min="0" :max="(capture()?.height ?? 1) - 1" step="1" required :aria-invalid="!!capture() && !validPixelCoord()" :aria-describedby="!!capture() && !validPixelCoord() ? 'incident-pixel-error' : 'incident-pixel-support'" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
           <p id="incident-pixel-support" role="status" aria-live="polite" :class="!!capture() && !validPixelCoord() ? 'sr-only' : 'sm:col-span-2 text-neutral-400 text-sm'" data-workspace-support>{{ !!capture() && !validPixelCoord() ? '' : pixelDescription() }}</p>
-          <p :if="!!capture() && !validPixelCoord()" role="alert" class="sm:col-span-2 text-red-200 text-sm">{{ pixelDescription() }}</p>
+          <p :if="!!capture() && !validPixelCoord()" id="incident-pixel-error" role="alert" class="sm:col-span-2 text-red-200 text-sm">{{ pixelDescription() }}</p>
           <div><label for="incident-note" class="block mb-2 text-sm">Observation declaration</label><textarea id="incident-note" x-model="observationNote" rows="3" required maxlength="2048" :aria-invalid="!!workspace().error" :aria-describedby="workspace().error ? 'incident-error' : undefined" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></textarea></div>
           <div><label for="incident-uncertainty" class="block mb-2 text-sm">Uncertainty declaration</label><textarea id="incident-uncertainty" x-model="uncertaintyNote" rows="3" required maxlength="1024" :aria-invalid="!!workspace().error" :aria-describedby="workspace().error ? 'incident-error' : undefined" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></textarea></div>
           <button type="submit" :disabled="!ready() || !current()?.actions.canObserve || !supportedPixel()" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40">Record observation</button>

@@ -11,6 +11,8 @@ const confirmingResetDiscussion = state(false)
 const promptItem = derived(() => prompts[answers().length])
 const report = derived(() => partnerReview(answers()))
 const debriefBackBtn = useRef<HTMLButtonElement>('debriefBackBtn')
+const questionHeading = useRef<HTMLHeadingElement>('questionHeading')
+const reportHeading = useRef<HTMLHeadingElement>('reportHeading')
 const resetDiscussionBtn = useRef<HTMLButtonElement>('resetDiscussionBtn')
 const confirmResetDiscussionBtn = useRef<HTMLButtonElement>('confirmResetDiscussionBtn')
 
@@ -41,7 +43,11 @@ function recordAnswer() {
   const choice = pendingChoice()
   if (choice < 0) return
   pendingChoice.set(-1)
-  if (promptItem()) setFarmDemoDebriefAnswers([...answers(), choice])
+  if (promptItem()) {
+    const next = [...answers(), choice]
+    setFarmDemoDebriefAnswers(next)
+    void nextTick(() => (next.length >= prompts.length ? reportHeading.current : questionHeading.current)?.focus())
+  }
 }
 
 let wasOpen = false
@@ -62,7 +68,7 @@ onDestroy(() => { unsubscribe() })
     <button ref="debriefBackBtn" type="button" id="back-discussion" @click="closeDiscussion()" class="inline-flex items-center py-3 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to tour</button>
     <div :if="promptItem()" class="p-5 bg-white rounded-xl">
       <p id="topic" class="font-semibold text-emerald-800 text-sm">{{ promptItem()?.scene }} · {{ answers().length + 1 }} of 8</p>
-      <h2 aria-live="polite" class="mb-5 mt-2 font-bold text-2xl">{{ promptItem()?.ask }}</h2>
+      <h2 ref="questionHeading" tabindex="-1" aria-live="polite" class="mb-5 mt-2 font-bold text-2xl focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">{{ promptItem()?.ask }}</h2>
       <div class="grid gap-3">
         <button id="option-a" type="button" :aria-pressed="pendingChoice() === 0" @click="pendingChoice.set(0)" class="p-4 min-h-11 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.a }}</button>
         <button id="option-b" type="button" :aria-pressed="pendingChoice() === 1" @click="pendingChoice.set(1)" class="p-4 min-h-11 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.b }}</button>
@@ -71,7 +77,7 @@ onDestroy(() => { unsubscribe() })
       </div>
     </div>
     <div :if="report()">
-      <h2 id="topics-left" aria-live="polite" class="font-bold text-2xl">{{ report()?.summary }}</h2>
+      <h2 ref="reportHeading" id="topics-left" tabindex="-1" aria-live="polite" class="font-bold text-2xl focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">{{ report()?.summary }}</h2>
       <p class="my-3">Partner discussion only. These answers cannot validate field performance.</p>
       <button :if="report()?.revisit.length" type="button" id="revisit" @click="requestFarmDemoRevisit(0)" class="inline-block mb-2 mr-2 px-4 py-3 min-h-11 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Replay topics to revisit</button>
       <a id="save-discussion" :href="report()?.download" download="partner-debrief.json" class="inline-flex items-center px-4 py-3 min-h-11 text-white bg-emerald-900 rounded-lg">Save answers and explanations</a>

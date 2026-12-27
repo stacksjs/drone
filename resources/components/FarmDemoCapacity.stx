@@ -156,7 +156,7 @@ onDestroy(() => { unsubscribe() })
           </svg>
           <p id="join-reading" aria-live="polite">{{ missingFlight() ? 'Missing flight ' + missingFlight() : 'All photos' }} · {{ joinFrame().metres }} m below two views</p>
           <label for="join-flight">Remove one flight from 1 to {{ seed.capacity.seven.packs }}. Return to 0 to restore all photos.</label>
-          <input type="range" id="join-flight" class="block min-h-11 w-full cursor-pointer" min="0" :max="seed.capacity.seven.packs" :value="missingFlight()" @input="changeFlight($event)">
+          <input type="range" id="join-flight" class="block min-h-11 w-full cursor-pointer" min="0" :max="seed.capacity.seven.packs" :value="missingFlight()" :aria-valuetext="missingFlight() ? 'Missing flight ' + missingFlight() + ', ' + joinFrame().metres + ' m below two views' : 'All photos, ' + joinFrame().metres + ' m below two views'" @input="changeFlight($event)">
           <p>Check these joins before accepting the map. Planned overlap cannot verify image alignment. This exercise leaves the full survey costs unchanged.</p>
         </details>
         <p class="font-semibold text-lime-200">Can more launch sites save batteries?</p>
@@ -194,7 +194,7 @@ onDestroy(() => { unsubscribe() })
             <button id="lose-batch" type="button" @click="loadRecovery(false)" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Try 24 packs</button>
             <button id="retry-batch" type="button" @click="loadRecovery(true)" class="px-3 py-3 min-h-11 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Try 25 packs</button>
           </div>
-          <label class="block">Missed flight · {{ lostRun() }} of 24<input id="lost-run" type="range" min="1" max="24" step="1" :value="lostRun()" @input="chooseLoss($event)" class="block min-h-11 w-full cursor-pointer"></label>
+          <label class="block">Missed flight · {{ lostRun() }} of 24<input id="lost-run" type="range" min="1" max="24" step="1" :value="lostRun()" :aria-valuetext="'Missed flight ' + lostRun() + ' of 24'" @input="chooseLoss($event)" class="block min-h-11 w-full cursor-pointer"></label>
           <label class="flex gap-2 items-center justify-between">Seconds to check each landing<input id="review-seconds" x-model="reviewSeconds" @focus="pausePlot()" :aria-invalid="!reviewSecondsValid()" :aria-describedby="!reviewSecondsValid() ? 'recovery-invalid' : undefined" inputmode="numeric" class="p-2 min-h-11 w-20 text-emerald-950 bg-white rounded-lg"></label>
           <p :if="!recovery() && !reviewSecondsValid()" id="recovery-invalid" role="alert" class="my-3">Enter 1 to 3600 whole seconds per check.</p>
           <div aria-live="polite" class="my-3">

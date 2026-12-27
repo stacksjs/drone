@@ -80,7 +80,7 @@ onMount(() => {
             <p class="mt-1 text-neutral-400 text-sm">{{ item.detail }}</p>
             <pre class="overflow-x-auto mt-3 px-3 py-2 font-mono text-emerald-200 text-xs bg-neutral-950 border border-neutral-800 rounded"><code>{{ item.command }}</code></pre>
           </div>
-          <button type="button" @click="toggleStep(item.id)" :aria-pressed="isStepDone(item.id)" :aria-label="`${item.step} ${item.title}`" :class="`min-h-11 px-4 py-2.5 text-xs font-mono border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${isStepDone(item.id) ? 'text-neutral-950 bg-emerald-200 border-emerald-200' : 'text-neutral-300 border-neutral-600'}`">
+          <button type="button" @click="toggleStep(item.id)" :aria-pressed="isStepDone(item.id)" :aria-label="`${isStepDone(item.id) ? 'Done' : 'Mark done'}, ${item.step}: ${item.title}`" :class="`min-h-11 px-4 py-2.5 text-xs font-mono border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${isStepDone(item.id) ? 'text-neutral-950 bg-emerald-200 border-emerald-200' : 'text-neutral-300 border-neutral-600'}`">
             {{ isStepDone(item.id) ? 'Done' : 'Mark done' }}
           </button>
         </div>

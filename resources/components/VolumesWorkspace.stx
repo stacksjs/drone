@@ -90,8 +90,20 @@ const belowBaseFacets = derived(() => renderedFacets().filter(item => item.below
 function quantity(value: number | null | undefined, unit = 'm³') { return value === null || value === undefined ? 'unavailable' : `${value.toFixed(3)} ${unit}` }
 function vector(value: number[] | undefined) { return value ? value.map(component => component.toFixed(3)).join(', ') : 'unavailable' }
 const runner = createSimulationRunner(cb => useTimeout(cb, 16))
+const volumeScenarioSelect = useRef<HTMLSelectElement>('volumeScenarioSelect')
+const prevPiecesBtn = useRef<HTMLButtonElement>('prevPiecesBtn')
+const nextPiecesBtn = useRef<HTMLButtonElement>('nextPiecesBtn')
 onDestroy(() => runner.cancel())
-function clear() { runner.cancel(); result.set(null); request.set(null); resultScenario.set(null); busy.set(false); error.set(''); page.set(0) }
+function clear(restoreFocus = false) {
+  runner.cancel(); result.set(null); request.set(null); resultScenario.set(null); busy.set(false); error.set(''); page.set(0)
+  if (restoreFocus) void nextTick(() => volumeScenarioSelect.current?.focus())
+}
+function stepPage(delta: -1 | 1) {
+  const next = Math.max(0, Math.min(pages() - 1, page() + delta))
+  page.set(next)
+  if (delta < 0 && next === 0 && pages() > 1) void nextTick(() => nextPiecesBtn.current?.focus())
+  else if (delta > 0 && next >= pages() - 1 && pages() > 1) void nextTick(() => prevPiecesBtn.current?.focus())
+}
 effect(() => { scenario(); clear() })
 function execute() {
   clear(); busy.set(true)
@@ -120,9 +132,9 @@ function execute() {
     <p class="mt-3 max-w-3xl leading-relaxed text-neutral-400">Integrate a known surface against an explicit base and inspect the boundary, missing coverage and contribution audit.</p>
     <p class="mt-3 text-emerald-200 text-sm">Analytic examples only. No acquisition, reconstruction or physical accuracy validation is performed.</p>
     <div class="flex flex-wrap gap-4 items-end mt-8">
-      <div class="min-w-0"><label for="volume-scenario" class="block mb-2 text-sm">Analysis example</label><select id="volume-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option :for="name in volumeScenarios" :key="name" :value="name">{{ name }}</option></select></div>
+      <div class="min-w-0"><label for="volume-scenario" class="block mb-2 text-sm">Analysis example</label><select ref="volumeScenarioSelect" id="volume-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option :for="name in volumeScenarios" :key="name" :value="name">{{ name }}</option></select></div>
       <button type="button" @click="execute()" :disabled="busy()" class="px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-60">{{ busy() ? 'Processing…' : 'Process known surface' }}</button>
-      <button type="button" @click="clear()" :disabled="!result() && !busy() && !error()" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear analysis</button>
+      <button type="button" @click="clear(true)" :disabled="!result() && !busy() && !error()" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear analysis</button>
     </div>
     <p :if="busy()" role="status" class="mt-5 text-emerald-200 text-sm">Clipping the known surface and integrating above and below the declared base.</p>
     <p :if="error()" role="alert" class="mt-5 p-4 break-words text-red-200 border border-red-400 rounded">{{ error() }}</p>
@@ -219,7 +231,7 @@ function execute() {
           <table class="w-full text-left text-xs whitespace-nowrap"><caption class="sr-only">Clipped surface contributions, unweighted area and volumes, with signed boundary weights</caption><thead class="text-neutral-300 bg-neutral-900"><tr><th scope="col" class="p-3">Source / part</th><th scope="col" class="p-3">Weight</th><th scope="col" class="p-3">Area m²</th><th scope="col" class="p-3">Above m³</th><th scope="col" class="p-3">Below m³</th><th scope="col" class="p-3">Signed m³</th></tr></thead><tbody><tr :for="piece in pieces()" :key="piece.sourceId + '-' + piece.boundaryPart + '-' + piece.weight" class="border-neutral-800 border-t"><th scope="row" class="p-3 font-normal"><span class="block">{{ piece.sourceId }}</span><span class="block mt-1 text-neutral-400">{{ piece.boundaryPart }}</span></th><td class="p-3 font-mono">{{ piece.weight }}</td><td class="p-3 font-mono">{{ piece.areaM2.toFixed(3) }}</td><td class="p-3 font-mono">{{ piece.aboveBaseM3.toFixed(3) }}</td><td class="p-3 font-mono">{{ piece.belowBaseM3.toFixed(3) }}</td><td class="p-3 font-mono">{{ piece.signedTopMinusBaseM3.toFixed(3) }}</td></tr></tbody></table>
         </div>
         <p :if="!volumeReport()?.integrationPieces.length" class="mt-4 text-neutral-400 text-sm">No covered surface contributions intersect this boundary.</p>
-        <div class="flex flex-wrap gap-3 items-center mt-4 text-sm"><button type="button" @click="page.update(value => Math.max(0, value - 1))" :disabled="page() === 0" class="px-3 py-2.5 min-h-11 border border-neutral-500 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Previous pieces</button><span role="status">Page {{ page() + 1 }} / {{ pages() }}. {{ volumeReport()?.integrationPieces.length }} pieces.</span><button type="button" @click="page.update(value => Math.min(pages() - 1, value + 1))" :disabled="page() >= pages() - 1" class="px-3 py-2.5 min-h-11 border border-neutral-500 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Next pieces</button></div>
+        <div class="flex flex-wrap gap-3 items-center mt-4 text-sm"><button ref="prevPiecesBtn" type="button" @click="stepPage(-1)" :disabled="page() === 0" class="px-3 py-2.5 min-h-11 border border-neutral-500 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Previous pieces</button><span role="status">Page {{ page() + 1 }} / {{ pages() }}. {{ volumeReport()?.integrationPieces.length }} pieces.</span><button ref="nextPiecesBtn" type="button" @click="stepPage(1)" :disabled="page() >= pages() - 1" class="px-3 py-2.5 min-h-11 border border-neutral-500 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Next pieces</button></div>
       </section>
       <details class="mt-8 pt-5 border-neutral-700 border-t"><summary class="py-2.5 min-h-11 text-sm focus-visible:outline-emerald-200 cursor-pointer">Warnings, uncertainty assumptions and evidence limits</summary><ul class="mt-4 space-y-3 text-neutral-400 text-sm"><li :for="warning in volumeReport()?.warnings ?? []" :key="warning" class="break-words text-amber-200">{{ warning }}</li><li :for="assumption in volumeReport()?.uncertainty.assumptions ?? []" :key="assumption" class="break-words">{{ assumption }}</li><li :for="limitation in volumeReport()?.limitations ?? []" :key="limitation" class="break-words">{{ limitation }}</li></ul></details>
       <p class="mt-6 text-neutral-400 text-xs">For known-surface import and auditable dataset export, use the native Stacks volume commands. Binary LiDAR, raw-point meshing and surveyed field validation remain separate work.</p>

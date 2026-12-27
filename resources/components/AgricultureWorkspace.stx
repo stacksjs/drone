@@ -90,7 +90,12 @@ function selectedBand(band: 'red' | 'nir') {
 }
 const redBand = derived(() => selectedBand('red'))
 const nirBand = derived(() => selectedBand('nir'))
-function clear() { referenceParcels.set([]); resetVisit() }
+const scenarioSelect = useRef<HTMLSelectElement>('scenarioSelect')
+function clear(restoreFocus = false) {
+  referenceParcels.set([])
+  resetVisit()
+  if (restoreFocus) void nextTick(() => scenarioSelect.current?.focus())
+}
 const runner = createSimulationRunner(cb => useTimeout(cb, 16))
 function resetVisit() { showEvidence.set(false); runner.cancel(); epoch.update(n => n + 1); run.set(null); layer.set(null); captureId.set(''); busy.set(false); binding.set(false); runError.set(''); formError.set(''); observations.set([]); animalId.set(''); observerId.set(''); note.set(''); row.set(0); column.set(0) }
 onDestroy(() => { runner.cancel(); epoch.update(n => n + 1) })
@@ -154,9 +159,9 @@ async function observeAnimal() {
     <p class="mt-3 max-w-3xl leading-relaxed text-neutral-400">Fly an owned scouting route, inspect calibrated red/NIR measurements and record an explicitly selected animal observation.</p>
     <p class="mt-3 text-emerald-200 text-sm">Owned physics and synthetic field imagery. Physical calibration, crop interpretation and animal identity remain unverified.</p>
     <div class="flex flex-wrap gap-4 items-end mt-8">
-      <div class="min-w-0"><label for="agriculture-scenario" class="block mb-2 text-sm">Scouting scenario</label><select id="agriculture-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option :for="name in agricultureScenarios" :key="name" :value="name">{{ name }}</option></select></div>
+      <div class="min-w-0"><label for="agriculture-scenario" class="block mb-2 text-sm">Scouting scenario</label><select ref="scenarioSelect" id="agriculture-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option :for="name in agricultureScenarios" :key="name" :value="name">{{ name }}</option></select></div>
       <button type="button" @click="execute()" :disabled="busy() || binding()" class="px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-50">{{ busy() ? 'Collecting…' : 'Run scouting route' }}</button>
-      <button type="button" @click="clear()" :disabled="!run() && !referenceParcels().length && !busy() && !runError() && !formError()" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear field observations</button>
+      <button type="button" @click="clear(true)" :disabled="!run() && !referenceParcels().length && !busy() && !runError() && !formError()" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear field observations</button>
     </div>
     <p :if="busy()" role="status" class="mt-5 text-emerald-200 text-sm">Running the owned sensor, estimator, mission, authority, raw-band capture and field processing sequence.</p>
     <p :if="runError()" role="alert" class="mt-5 p-4 break-words text-red-200 border border-red-400 rounded">{{ runError() }}</p>

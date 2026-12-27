@@ -145,8 +145,8 @@ function reset(event: Event) {
         <option value="">Choose a session</option><option value="rehearsal">Practice run</option><option value="grower-observed">Observed grower</option>
       </select></label>
       <label>Tested build<input name="revision" id="trial-revision" required :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" placeholder="Full Git commit, 40 characters" class="block mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-500 rounded"></label>
-      <label>Resume between tasks (optional)
-        <input name="checkpoint" id="trial-checkpoint" type="file" accept=".json,application/json" :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" class="block mt-2 w-full text-sm">
+      <label class="min-w-0">Resume between tasks (optional)
+        <input name="checkpoint" id="trial-checkpoint" type="file" accept=".json,application/json" :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined" class="block mt-2 max-w-full w-full text-sm">
         <span class="block mt-2 text-neutral-300 text-sm">Choose the latest checkpoint for this same participant and session. Never repeat an interrupted task from an older file.</span>
       </label>
       <label class="flex gap-3 items-center py-2 min-h-11 cursor-pointer"><input type="checkbox" name="consent" id="trial-consent" required value="yes" :aria-invalid="!!error()" :aria-describedby="error() ? 'trial-error' : undefined"> I have permission to record anonymous task results on this device.</label>

@@ -77,7 +77,11 @@ function execute() {
     },
   )
 }
-function clear() { runner.cancel(); result.set(null); resultScenario.set(null); busy.set(false); error.set(''); rowIndex.set(0) }
+const mappingScenarioSelect = useRef<HTMLSelectElement>('mappingScenarioSelect')
+function clear(restoreFocus = false) {
+  runner.cancel(); result.set(null); resultScenario.set(null); busy.set(false); error.set(''); rowIndex.set(0)
+  if (restoreFocus) void nextTick(() => mappingScenarioSelect.current?.focus())
+}
 </script>
 <template>
   <section aria-labelledby="mapping-title" :aria-busy="busy()">
@@ -85,7 +89,7 @@ function clear() { runner.cancel(); result.set(null); resultScenario.set(null); 
     <p class="mt-3 max-w-3xl leading-relaxed text-neutral-400">Inspect clipped survey lanes, exposure records and estimated camera footprints on the owned mission runtime.</p>
     <p class="mt-3 text-emerald-200 text-sm">Synthetic collection only. Reconstruction has not been performed. Physical outputs remain inhibited.</p>
     <div class="flex flex-wrap gap-4 items-end mt-8">
-      <div><label for="mapping-scenario" class="block mb-2 text-sm">Operator scenario</label><select id="mapping-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option :for="name in surveyScenarios" :key="name" :value="name">{{ name }}</option></select></div>
+      <div><label for="mapping-scenario" class="block mb-2 text-sm">Operator scenario</label><select ref="mappingScenarioSelect" id="mapping-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option :for="name in surveyScenarios" :key="name" :value="name">{{ name }}</option></select></div>
       <div class="min-w-0"><label for="mapping-shutter" class="block mb-2 text-sm">Synthetic shutter</label>
         <select id="mapping-shutter" x-model="shutter" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200">
           <option value="midpoint">Instantaneous midpoint</option>
@@ -94,7 +98,7 @@ function clear() { runner.cancel(); result.set(null); resultScenario.set(null); 
         </select>
       </div>
       <button type="button" @click="execute()" :disabled="busy()" class="px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-60">{{ busy() ? 'Recording…' : 'Run survey scenario' }}</button>
-      <button type="button" @click="clear()" :disabled="!result() && !busy() && !error()" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40">Clear recording</button>
+      <button type="button" @click="clear(true)" :disabled="!result() && !busy() && !error()" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40">Clear recording</button>
     </div>
     <p :if="busy()" role="status" class="mt-5 text-emerald-200 text-sm">Running the owned sensor, estimator, authority, controls and camera collection loops.</p>
     <p :if="error()" role="alert" class="mt-5 p-4 text-red-200 border border-red-400 rounded">{{ error() }}</p>

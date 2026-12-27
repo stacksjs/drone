@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { stepNormalizedCursorKey } from '../../resources/functions/drone/agriculture/photo-pixel'
 import { openPatrolReview } from '../../resources/functions/drone/navigation/review/client'
 import { openIncidentExecution } from '../../resources/functions/drone/public-safety/execution/client'
 import { openIncidentWorkspace } from '../../resources/functions/drone/public-safety/workspace/client'
@@ -332,5 +333,22 @@ describe('Wave 9 Chunk 11: frontend workspace, execution, patrol clients and lis
     expect(sliceFilteredItems(small, 'bet', (item, q) => item.includes(q), { limit: 250 })).toEqual(['beta'])
     expect(sliceFilteredItems(small, 'zzz', (item, q) => item.includes(q), { limit: 250 })).toEqual([])
     expect(sliceFilteredItems(small, '', (item, q) => item.includes(q), { limit: 250 })).toEqual(small)
+  })
+
+  it('W9-12.6: stepNormalizedCursorKey supports Alt+Arrow 1-pixel fine stepping on 32 MP images', () => {
+    let prevented = false
+    const makeKey = (key: string, altKey = false, shiftKey = false) => ({
+      key,
+      altKey,
+      shiftKey,
+      preventDefault() { prevented = true },
+    }) as unknown as KeyboardEvent
+    const fine = stepNormalizedCursorKey(makeKey('ArrowRight', true), { x: 0.5, y: 0.5 }, { width: 6000, height: 5333 })
+    expect(prevented).toBe(true)
+    expect(fine).toEqual({ x: Number((0.5 + 1 / 6000).toFixed(6)), y: 0.5 })
+    const fineDefaultBounds = stepNormalizedCursorKey(makeKey('ArrowDown', true), { x: 0.5, y: 0.5 })
+    expect(fineDefaultBounds).toEqual({ x: 0.5, y: 0.501 })
+    const coarse = stepNormalizedCursorKey(makeKey('ArrowLeft', false, true), { x: 0.5, y: 0.5 })
+    expect(coarse).toEqual({ x: 0.45, y: 0.5 })
   })
 })

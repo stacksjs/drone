@@ -1,7 +1,7 @@
 <script client>
 import type { MoistureWalk } from '../functions/drone/agriculture/moisture-client'
 import { addMoisture, moistureDownload, openMoistureWalk, releaseMoistureDownload, removeMoisture, restoreMoistureRow } from '../functions/drone/agriculture/moisture-client'
-import { sliceFilteredItems } from '../functions/drone/shared/list-filter'
+import { countFilteredMatches, sliceFilteredItems } from '../functions/drone/shared/list-filter'
 
 const walk = state<MoistureWalk | null>(null)
 const cutoff = state('')
@@ -18,10 +18,16 @@ const visibleEntries = derived(() => sliceFilteredItems(
   entryFilter(),
   (entry, query) => entry.sample.toLowerCase().includes(query) || entry.zone.toLowerCase().includes(query) || entry.reading.toLowerCase().includes(query),
 ))
+const visibleEntryMatchCount = derived(() => countFilteredMatches(
+  walk()?.entries ?? [],
+  entryFilter(),
+  (entry, query) => entry.sample.toLowerCase().includes(query) || entry.zone.toLowerCase().includes(query) || entry.reading.toLowerCase().includes(query),
+))
 const moistureCutoff = useRef<HTMLInputElement>('moistureCutoff')
 const moistureProgress = useRef<HTMLHeadingElement>('moistureProgress')
 const clearMoistureBtn = useRef<HTMLButtonElement>('clearMoistureBtn')
 const confirmClearMoistureBtn = useRef<HTMLButtonElement>('confirmClearMoistureBtn')
+const undoRemoveMoistureBtn = useRef<HTMLButtonElement>('undoRemoveMoistureBtn')
 let generation = 0
 
 function releaseFile() {
@@ -97,12 +103,18 @@ function remove(sample: string) {
   const current = walk()
   if (!current || busy()) return
   const csvRow = current.csv.split('\n').slice(2).find(row => row.startsWith(sample + ',')) ?? null
-  update(removeMoisture(current, sample), 'Could not remove that sample.', undefined, () => lastRemoved.set(csvRow ? { sample, csvRow } : null))
+  update(removeMoisture(current, sample), 'Could not remove that sample.', undefined, () => {
+    lastRemoved.set(csvRow ? { sample, csvRow } : null)
+    void nextTick(() => (csvRow ? undoRemoveMoistureBtn.current : moistureProgress.current)?.focus())
+  })
 }
 function undoRemove() {
   const current = walk(), removed = lastRemoved()
   if (!current || !removed || busy()) return
-  update(restoreMoistureRow(current, removed.csvRow), 'Could not restore the removed sample.', undefined, () => lastRemoved.set(null))
+  update(restoreMoistureRow(current, removed.csvRow), 'Could not restore the removed sample.', undefined, () => {
+    lastRemoved.set(null)
+    void nextTick(() => moistureProgress.current?.focus())
+  })
 }
 </script>
 
@@ -121,7 +133,7 @@ function undoRemove() {
         <p>Agree on one cutoff, distinct sites and unique sample IDs. Keep the original downloads. Name copies independent-a.csv, independent-b.csv and so on.</p>
         <p class="mt-2">Select plan.csv and 2 to 32 team copies together, up to 1 MiB of readings. Check every team count before downloading the combined CSV.</p>
       </details>
-      <input id="moisture-files" type="file" multiple accept=".csv" @change="loadWalk($event)" :disabled="busy() || !cutoff().trim()" aria-describedby="moisture-files-help" class="w-full text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+      <input id="moisture-files" type="file" multiple accept=".csv" @change="loadWalk($event)" :disabled="busy() || !cutoff().trim()" :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-files-help moisture-alert' : 'moisture-files-help'" class="w-full text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
     </div>
     <p :if="busy()" role="status" class="mt-3">Checking measurements...</p>
     <div :if="walk()" class="mt-6 break-words">
@@ -171,11 +183,12 @@ function undoRemove() {
     <div :if="walk()" class="mt-5">
       <div :if="lastRemoved() && !walk()?.teams.length" role="status" class="flex flex-wrap gap-3 items-center mb-3 p-3 text-sm bg-neutral-900 border border-amber-300/60 rounded">
         <span>Removed sample {{ lastRemoved()?.sample }}.</span>
-        <button type="button" @click="undoRemove()" :disabled="busy()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Undo remove</button>
+        <button ref="undoRemoveMoistureBtn" type="button" @click="undoRemove()" :disabled="busy()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Undo remove</button>
       </div>
       <div :if="(walk()?.entries.length ?? 0) > 250" class="mb-3">
         <label for="moisture-entry-filter" class="block text-sm">Filter {{ walk()?.entries.length }} recorded samples (showing up to 250)</label>
         <input id="moisture-entry-filter" type="search" x-model="entryFilter" placeholder="Filter by sample ID or zone" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
+        <p :if="entryFilter().trim()" role="status" class="mt-1 text-neutral-300 text-xs">{{ visibleEntryMatchCount() === 0 ? 'No samples match this filter.' : `${visibleEntryMatchCount()} matching samples.` }}</p>
       </div>
       <ol class="divide-neutral-800 divide-y">
         <li :for="row in visibleEntries()" :key="row.sample" class="py-3 break-words text-sm">

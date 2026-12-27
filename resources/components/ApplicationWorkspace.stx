@@ -95,8 +95,13 @@ function quantity(value: number | null | undefined, digits = 6) { return formatQ
 function quantityWithUnit(value: number | null | undefined, suffix: string, digits = 6) { return value === null || value === undefined ? 'unavailable' : `${quantity(value, digits)} ${suffix}` }
 function vector(value: readonly number[] | null | undefined) { return formatVector(value, 3) }
 const runner = createSimulationRunner(cb => useTimeout(cb, 16))
+const implementSelect = useRef<HTMLSelectElement>('implementSelect')
 function clearRecording() { runner.cancel(); runGrant = false; run.set(null); applicationReport.set(null); error.set(''); busy.set(false); epoch.set(600); cellIndex.set(0) }
-function clear() { clearRecording(); authorization.set('none') }
+function clear(restoreFocus = false) {
+  clearRecording()
+  authorization.set('none')
+  if (restoreFocus) void nextTick(() => implementSelect.current?.focus())
+}
 effect(() => { implement(); scenario(); mode(); clear() })
 onDestroy(() => runner.cancel())
 function execute() {
@@ -130,12 +135,12 @@ function execute() {
     <p class="mt-3 max-w-3xl leading-relaxed text-neutral-400">Run a ground or aerial application with inert material. Inspect implement authority, meter readings and modeled deposition.</p>
     <p class="mt-3 text-emerald-200 text-sm">Physical outputs remain inhibited. This model does not qualify field dose, drift, local requirements or a physical trial.</p>
     <div class="flex flex-wrap gap-4 items-end mt-8">
-      <div><label for="application-implement" class="block mb-2 text-sm">Implement</label><select id="application-implement" x-model="implement" class="px-3 py-3 max-w-full bg-neutral-900 border border-neutral-500 rounded"><option value="sprayer">Ground water sprayer</option><option value="spreader">Ground granule spreader</option><option value="aerial-water">Aerial water sprayer</option></select></div>
+      <div><label for="application-implement" class="block mb-2 text-sm">Implement</label><select ref="implementSelect" id="application-implement" x-model="implement" class="px-3 py-3 max-w-full bg-neutral-900 border border-neutral-500 rounded"><option value="sprayer">Ground water sprayer</option><option value="spreader">Ground granule spreader</option><option value="aerial-water">Aerial water sprayer</option></select></div>
       <div><label for="application-scenario" class="block mb-2 text-sm">Scenario</label><select id="application-scenario" x-model="scenario" class="px-3 py-3 max-w-full bg-neutral-900 border border-neutral-500 rounded"><option :for="name in applicationScenarios" :key="name" :value="name">{{ name }}</option></select></div>
       <div><label for="application-mode" class="block mb-2 text-sm">Run mode</label><select id="application-mode" x-model="mode" class="px-3 py-3 max-w-full bg-neutral-900 border border-neutral-500 rounded"><option value="test">Dry test</option><option value="apply">Metered model</option></select></div>
       <div class="min-w-0"><label for="application-authority" class="block mb-2 text-sm">Lease for next modeled run</label><select id="application-authority" x-model="authorization" @change="clearRecording()" :disabled="busy()" class="px-3 py-3 max-w-full bg-neutral-900 border border-neutral-500 rounded"><option value="none">No grant</option><option value="grant">Grant for this modeled run</option></select></div>
       <button type="button" @click="execute()" :disabled="busy()" class="px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-50">{{ busy() ? 'Running model...' : 'Run modeled route' }}</button>
-      <button type="button" @click="clear()" :disabled="!run() && !busy() && !error() && authorization() === 'none'" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear recording</button>
+      <button type="button" @click="clear(true)" :disabled="!run() && !busy() && !error() && authorization() === 'none'" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear recording</button>
     </div>
     <p :if="busy()" role="status" class="mt-5 text-emerald-200 text-sm">Running sensor, estimator, mission, metering and exact coverage processing.</p>
     <p :if="error()" role="alert" class="mt-5 p-4 break-words text-red-200 border border-red-400 rounded">{{ error() }}</p>

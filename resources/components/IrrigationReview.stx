@@ -9,6 +9,7 @@ const selected = state('')
 const siteFilter = state('')
 const busy = state(false)
 const error = state('')
+const irrigationTimeInput = useRef<HTMLInputElement>('irrigationTimeInput')
 const focus = derived(() => report()?.sites.find(s => String(s.index) === selected()))
 const visibleSites = derived(() => sliceFilteredItems(
   report()?.sites ?? [],
@@ -48,7 +49,11 @@ function forget() {
   busy.set(false)
   error.set('')
 }
-function reset() { forget(); cutoff.set('') }
+function reset() {
+  forget()
+  cutoff.set('')
+  void nextTick(() => irrigationTimeInput.current?.focus())
+}
 onDestroy(() => { generation++ })
 async function openFiles(event: Event) {
   const input = event.target as HTMLInputElement
@@ -83,12 +88,12 @@ async function openFiles(event: Event) {
     <div class="grid gap-6 sm:grid-cols-2 mt-8 pb-6 border-b border-neutral-700">
       <div>
         <label for="irrigation-time" class="block text-sm">Assessment time in UTC</label>
-        <input id="irrigation-time" type="text" autocomplete="off" spellcheck="false" placeholder="2026-12-07T11:05:00Z" x-model="cutoff" :disabled="busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'irrigation-error' : undefined" @input="forget()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+        <input ref="irrigationTimeInput" id="irrigation-time" type="text" autocomplete="off" spellcheck="false" placeholder="2026-12-07T11:05:00Z" x-model="cutoff" :disabled="busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'irrigation-error' : undefined" @input="forget()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
         <p class="mt-2 text-neutral-400 text-sm">Optional milliseconds use three digits. Changing the cutoff clears the review.</p>
       </div>
       <div class="min-w-0">
         <label for="irrigation-files" class="block text-sm">Choose the plan and depth files together</label>
-        <input id="irrigation-files" type="file" accept=".json" multiple @change="openFiles($event)" :disabled="!cutoff().trim() || busy()" aria-describedby="irrigation-files-help" class="block mt-3 w-full text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+        <input id="irrigation-files" type="file" accept=".json" multiple @change="openFiles($event)" :disabled="!cutoff().trim() || busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'irrigation-files-help irrigation-error' : 'irrigation-files-help'" class="block mt-3 w-full text-sm rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
         <p id="irrigation-files-help" class="mt-3 text-neutral-400 text-sm">{{ !cutoff().trim() ? 'Enter the UTC assessment time first to enable file selection. ' : '' }}Use plan.json and the returns from the soil walk, named by depth in mm, such as 200.json and 450.json.</p>
       </div>
     </div>

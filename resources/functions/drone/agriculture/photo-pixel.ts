@@ -64,16 +64,23 @@ export function stepPixelKey(
   return null
 }
 
-/** Step a normalized [0, 1] cursor via Arrow keys (Shift = 5% jump, default = 1%). */
+/** Step a normalized [0, 1] cursor via Arrow keys (Shift = 5% jump, Alt = fine 1 px / 0.1% step, default = 1%). */
 export function stepNormalizedCursorKey(
   event: KeyboardEvent,
   current: { x: number, y: number },
+  bounds?: { width: number, height: number },
 ): { x: number, y: number } | null {
-  const step = event.shiftKey ? 0.05 : 0.01
-  if (event.key === 'ArrowLeft') { event.preventDefault(); return { x: Math.max(0, Number((current.x - step).toFixed(4))), y: current.y } }
-  if (event.key === 'ArrowRight') { event.preventDefault(); return { x: Math.min(1, Number((current.x + step).toFixed(4))), y: current.y } }
-  if (event.key === 'ArrowUp') { event.preventDefault(); return { x: current.x, y: Math.max(0, Number((current.y - step).toFixed(4))) } }
-  if (event.key === 'ArrowDown') { event.preventDefault(); return { x: current.x, y: Math.min(1, Number((current.y + step).toFixed(4))) } }
+  const stepX = event.altKey
+    ? (bounds && bounds.width > 0 ? Math.min(0.001, 1 / bounds.width) : 0.001)
+    : event.shiftKey ? 0.05 : 0.01
+  const stepY = event.altKey
+    ? (bounds && bounds.height > 0 ? Math.min(0.001, 1 / bounds.height) : 0.001)
+    : event.shiftKey ? 0.05 : 0.01
+  const round = (value: number) => Number(value.toFixed(6))
+  if (event.key === 'ArrowLeft') { event.preventDefault(); return { x: Math.max(0, round(current.x - stepX)), y: current.y } }
+  if (event.key === 'ArrowRight') { event.preventDefault(); return { x: Math.min(1, round(current.x + stepX)), y: current.y } }
+  if (event.key === 'ArrowUp') { event.preventDefault(); return { x: current.x, y: Math.max(0, round(current.y - stepY)) } }
+  if (event.key === 'ArrowDown') { event.preventDefault(); return { x: current.x, y: Math.min(1, round(current.y + stepY)) } }
   return null
 }
 
