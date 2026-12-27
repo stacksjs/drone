@@ -4,7 +4,7 @@ import type { SurveyCamera, SurveyShutterCommand, SurveyShutterAck } from '../ma
 import type { AgricultureBandCalibration, AgricultureCapture, AgricultureImage, AgriculturePlan, AgricultureScenario } from './types'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { rotateBodyToNed } from '../controls/physics'
-import { intersectSurveyRay } from '../mapping/geometry'
+import { heldOutDepthRange, intersectSurveyRayInto } from '../mapping/geometry'
 import { volumeInsideRing } from '../volumes/geometry'
 import { createModeledShutter } from '../payloads/modeled-shutter'
 import { calibrateAgricultureImage } from './radiometry'
@@ -52,8 +52,12 @@ export function renderAgricultureImage(plan: AgriculturePlan, body: RigidBodySta
   const config = plan.config, survey = plan.survey.config, { width, height } = survey.calibration.output
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 16 || height < 16 || width * height > 65536) throw new RangeError('Invalid agriculture image dimensions')
   const { originBodyM, bodyRays } = cachedPlanCamera(plan, width, height)
+  const [minDepth, maxDepth] = heldOutDepthRange(survey.heldOut)
   const lever = rotateBodyToNed(body.quaternionWxyz, originBodyM)
-  const origin: SensorVector = [body.positionM[0] + lever[0], body.positionM[1] + lever[1], body.positionM[2] + lever[2]]
+  const ox = body.positionM[0] + lever[0], oy = body.positionM[1] + lever[1], oz = body.positionM[2] + lever[2]
+  const c0 = rotateBodyToNed(body.quaternionWxyz, [1, 0, 0])
+  const c1 = rotateBodyToNed(body.quaternionWxyz, [0, 1, 0])
+  const c2 = rotateBodyToNed(body.quaternionWxyz, [0, 0, 1])
   const illumination0 = 1 + .2 * Math.sin(nowMs / 3000), illumination1 = .9 + .15 * Math.cos(nowMs / 3700)
   const illumination = [illumination0, illumination1]
   const fault = nowMs >= 10000 && nowMs < 12000
@@ -62,13 +66,15 @@ export function renderAgricultureImage(plan: AgriculturePlan, body: RigidBodySta
   const band0 = config.radiometry.bands[0]!, band1 = config.radiometry.bands[1]!
   const counts0 = bands[0]!.counts, counts1 = bands[1]!.counts
   const saturate = fault && scenario === 'saturation'
-  const rayBuf: SensorVector = [0, 0, 0]
+  const hit: SensorVector = [0, 0, 0]
   const pointBuf: [number, number] = [0, 0]
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const index = y * width + x, rayOffset = index * 3
-    rayBuf[0] = bodyRays[rayOffset]!; rayBuf[1] = bodyRays[rayOffset + 1]!; rayBuf[2] = bodyRays[rayOffset + 2]!
-    const ray = rotateBodyToNed(body.quaternionWxyz, rayBuf)
-    const hit = intersectSurveyRay(survey, origin, ray)
+    const dx = bodyRays[rayOffset]!, dy = bodyRays[rayOffset + 1]!, dz = bodyRays[rayOffset + 2]!
+    const rx = c0[0] * dx + c1[0] * dy + c2[0] * dz
+    const ry = c0[1] * dx + c1[1] * dy + c2[1] * dz
+    const rz = c0[2] * dx + c1[2] * dy + c2[2] * dz
+    intersectSurveyRayInto(survey, ox, oy, oz, rx, ry, rz, hit, minDepth, maxDepth)
     pointBuf[0] = hit[0]; pointBuf[1] = hit[1]
     const field = volumeInsideRing(pointBuf, survey.boundary) && !survey.holes.some(hole => volumeInsideRing(pointBuf, hole))
     const lightAnimal = field && ((hit[0] + .35) / .13) ** 2 + ((hit[1] + .3) / .075) ** 2 < 1

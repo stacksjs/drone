@@ -33,26 +33,72 @@ export function inspectionSegmentSeparation(asset: InspectionAsset, from: Sensor
   }
   return Math.sqrt(minimum)
 }
-export function inspectionProjector(plan: InspectionPlan, pose: { positionM: SensorVector, quaternionWxyz: Quaternion }, centerM: SensorVector = plan.config.asset.centerM) {
+interface CachedInspectionCamera {
+  camera: ReturnType<typeof createCalibratedCamera>
+  width: number
+  height: number
+  bodyRays: Float64Array | null
+}
+const inspectionCameraCache = new WeakMap<InspectionPlan, CachedInspectionCamera>()
+function getCachedInspectionCamera(plan: InspectionPlan, buildRays: boolean): CachedInspectionCamera {
+  const { width, height } = plan.config.calibration.output
+  let entry = inspectionCameraCache.get(plan)
+  if (!entry || entry.width !== width || entry.height !== height) {
+    entry = { camera: createCalibratedCamera(plan.config.calibration, plan.config.heldOut), width, height, bodyRays: null }
+    inspectionCameraCache.set(plan, entry)
+  }
+  if (buildRays && !entry.bodyRays && Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && width * height <= 65536) {
+    const bodyRays = new Float64Array(width * height * 3)
+    let o = 0
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const ray = entry.camera.bodyRay([x + 0.5, y + 0.5])
+      bodyRays[o++] = ray[0]
+      bodyRays[o++] = ray[1]
+      bodyRays[o++] = ray[2]
+    }
+    entry.bodyRays = bodyRays
+  }
+  return entry
+}
+export function inspectionProjector(plan: InspectionPlan, pose: { positionM: SensorVector, quaternionWxyz: Quaternion }, centerM: SensorVector = plan.config.asset.centerM, precomputeRays = true) {
   if (!Array.isArray(pose.positionM) || pose.positionM.length !== 3 || pose.positionM.some(n => !Number.isFinite(n) || Math.abs(n) > 1000) || !Array.isArray(pose.quaternionWxyz) || pose.quaternionWxyz.length !== 4 || pose.quaternionWxyz.some(n => !Number.isFinite(n)) || Math.abs(Math.hypot(...pose.quaternionWxyz) - 1) > 1e-6 || !Array.isArray(centerM) || centerM.length !== 3 || centerM.some(n => !Number.isFinite(n) || Math.abs(n) > 1000)) throw new RangeError('Invalid inspection projection pose')
-  const camera = createCalibratedCamera(plan.config.calibration, plan.config.heldOut)
+  const cached = getCachedInspectionCamera(plan, precomputeRays)
+  const { camera, width, height, bodyRays } = cached
   const lever = inspectionRotate(pose.quaternionWxyz, camera.originBodyM)
-  const origin = pose.positionM.map((n, i) => n + lever[i]!) as SensorVector
+  const origin: SensorVector = [pose.positionM[0] + lever[0], pose.positionM[1] + lever[1], pose.positionM[2] + lever[2]]
+  const c0 = inspectionRotate(pose.quaternionWxyz, [1, 0, 0])
+  const c1 = inspectionRotate(pose.quaternionWxyz, [0, 1, 0])
+  const c2 = inspectionRotate(pose.quaternionWxyz, [0, 0, 1])
+  const minDepth = camera.report.minDepthM, maxDepth = camera.report.maxDepthM
+  const halfW = plan.config.asset.widthM / 2 + 1e-10, halfH = plan.config.asset.heightM / 2 + 1e-10
   return {
     origin,
     project(pixel: [number, number], finiteFace = true): { pointM: SensorVector, uvM: [number, number], distanceM: number, incidenceRad: number } | null {
-      const ray = inspectionRotate(pose.quaternionWxyz, camera.bodyRay(pixel)), norm = Math.hypot(...ray)
+      let dx: number, dy: number, dz: number
+      const gx = pixel[0] - 0.5, gy = pixel[1] - 0.5
+      if (bodyRays && Number.isInteger(gx) && Number.isInteger(gy) && gx >= 0 && gx < width && gy >= 0 && gy < height) {
+        const o = (gy * width + gx) * 3
+        dx = bodyRays[o]!; dy = bodyRays[o + 1]!; dz = bodyRays[o + 2]!
+      }
+      else {
+        const body = camera.bodyRay(pixel)
+        dx = body[0]; dy = body[1]; dz = body[2]
+      }
+      const rx = c0[0] * dx + c1[0] * dy + c2[0] * dz
+      const ry = c0[1] * dx + c1[1] * dy + c2[1] * dz
+      const rz = c0[2] * dx + c1[2] * dy + c2[2] * dz
+      const norm = Math.hypot(rx, ry, rz)
       // Visible south side only. Reject parallel/grazing and rear-face projections.
-      if (ray[0] / norm < .1 || centerM[0] <= origin[0]) return null
-      const t = (centerM[0] - origin[0]) / ray[0]
-      if (t < camera.report.minDepthM || t > camera.report.maxDepthM) return null
-      const pointM = origin.map((n, i) => n + ray[i]! * t) as SensorVector
+      if (rx / norm < .1 || centerM[0] <= origin[0]) return null
+      const t = (centerM[0] - origin[0]) / rx
+      if (t < minDepth || t > maxDepth) return null
+      const pointM: SensorVector = [origin[0] + rx * t, origin[1] + ry * t, origin[2] + rz * t]
       const uvM: [number, number] = [pointM[1] - centerM[1], centerM[2] - pointM[2]]
-      if (finiteFace && (Math.abs(uvM[0]) > plan.config.asset.widthM / 2 + 1e-10 || Math.abs(uvM[1]) > plan.config.asset.heightM / 2 + 1e-10)) return null
-      return { pointM, uvM, distanceM: t * norm, incidenceRad: Math.acos(Math.max(-1, Math.min(1, ray[0] / norm))) }
+      if (finiteFace && (Math.abs(uvM[0]) > halfW || Math.abs(uvM[1]) > halfH)) return null
+      return { pointM, uvM, distanceM: t * norm, incidenceRad: Math.acos(Math.max(-1, Math.min(1, rx / norm))) }
     },
   }
 }
 export function projectInspectionPixel(plan: InspectionPlan, pose: { positionM: SensorVector, quaternionWxyz: Quaternion }, pixel: [number, number], centerM?: SensorVector) {
-  return inspectionProjector(plan, pose, centerM).project(pixel)
+  return inspectionProjector(plan, pose, centerM, false).project(pixel)
 }

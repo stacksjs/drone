@@ -152,24 +152,34 @@ function validateReviewInput(input: unknown): InspectionReviewInput {
   if (!identifier(v.id) || !identifier(v.captureId) || !identifier(v.reviewerId) || !['suspected-defect', 'no-defect-observed', 'needs-follow-up'].includes(v.decision) || !['visible', 'thermal'].includes(v.modality) || !vector(v.pixel, 2) || v.pixel.some(n => !Number.isSafeInteger(n) || n < 0) || !text(v.note) || typeof v.reviewedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v.reviewedAt) || !Number.isFinite(Date.parse(v.reviewedAt)) || new Date(v.reviewedAt).toISOString() !== v.reviewedAt) fail('invalid operator review fields')
   return structuredClone(v)
 }
-async function captureDigest(run: InspectionRun, capture: InspectionCapture): Promise<string> {
-  const { image: source, ...metadata } = capture
-  const header = new TextEncoder().encode(JSON.stringify({ version: 1, encoding: 'inspection-capture-metadata-then-rgba-then-uint16le', context: run.plan.config, metadata, width: source.width, height: source.height }))
-  const bytes = new Uint8Array(header.length + 1 + source.rgba.length + source.thermalCentiKelvin.length * 2)
-  bytes.set(header); bytes[header.length] = 10; bytes.set(source.rgba, header.length + 1)
-  const view = new DataView(bytes.buffer)
-  const start = header.length + 1 + source.rgba.length
-  for (let i = 0; i < source.thermalCentiKelvin.length; i++) view.setUint16(start + i * 2, source.thermalCentiKelvin[i]!, true)
-  return sha256HexWeb(bytes)
+async function captureDigest(run: InspectionRun, capture: InspectionCapture, cache?: Map<string, Promise<string>>): Promise<string> {
+  const existing = cache?.get(capture.id)
+  if (existing) return existing
+  const promise = (async () => {
+    const { image: source, ...metadata } = capture
+    const header = new TextEncoder().encode(JSON.stringify({ version: 1, encoding: 'inspection-capture-metadata-then-rgba-then-uint16le', context: run.plan.config, metadata, width: source.width, height: source.height }))
+    const bytes = new Uint8Array(header.length + 1 + source.rgba.length + source.thermalCentiKelvin.length * 2)
+    bytes.set(header); bytes[header.length] = 10; bytes.set(source.rgba, header.length + 1)
+    const view = new DataView(bytes.buffer)
+    const start = header.length + 1 + source.rgba.length
+    for (let i = 0; i < source.thermalCentiKelvin.length; i++) view.setUint16(start + i * 2, source.thermalCentiKelvin[i]!, true)
+    return sha256HexWeb(bytes)
+  })()
+  cache?.set(capture.id, promise)
+  return promise
 }
-async function review(run: InspectionRun, input: InspectionReviewInput): Promise<InspectionReview> {
-  const capture = run.captures.find(c => c.id === input.captureId)
+interface ReviewBatchContext {
+  capturesById: Map<string, InspectionCapture>
+  digests: Map<string, Promise<string>>
+}
+async function review(run: InspectionRun, input: InspectionReviewInput, context?: ReviewBatchContext): Promise<InspectionReview> {
+  const capture = context ? context.capturesById.get(input.captureId) : run.captures.find(c => c.id === input.captureId)
   if (!capture) fail('review capture is absent')
   const [x, y] = input.pixel
   if (x >= capture.image.width || y >= capture.image.height || capture.image.thermalCentiKelvin[y * capture.image.width + x] === 0) fail('review pixel is background or outside image')
   const projected = projectInspectionPixel(run.plan, capture.pose, [x + 0.5, y + 0.5], capture.assetObservation.centerM)
   if (!projected) fail('review pixel does not intersect the finite measured asset')
-  return { ...input, version: 1, visitId: run.visitId, assetId: capture.assetId, revision: capture.revision, captureSha256: await captureDigest(run, capture), assetUvM: projected.uvM, identityAuthenticated: false, physicalDefectVerified: false }
+  return { ...input, version: 1, visitId: run.visitId, assetId: capture.assetId, revision: capture.revision, captureSha256: await captureDigest(run, capture, context?.digests), assetUvM: projected.uvM, identityAuthenticated: false, physicalDefectVerified: false }
 }
 /** Explicit operator declaration, tied to exact source bytes and a calibrated finite-face pixel join. */
 export async function createInspectionReview(input: InspectionRun, declaration: InspectionReviewInput): Promise<InspectionReview> {
@@ -182,8 +192,8 @@ function reviewDeclaration(declaration: unknown) {
   const original = validateReviewInput({ id: v.id, captureId: v.captureId, reviewerId: v.reviewerId, reviewedAt: v.reviewedAt, decision: v.decision, modality: v.modality, pixel: v.pixel, note: v.note })
   return { declared: structuredClone(v), original }
 }
-async function checkedReview(run: InspectionRun, item: ReturnType<typeof reviewDeclaration>) {
-  const expected = await review(run, item.original)
+async function checkedReview(run: InspectionRun, item: ReturnType<typeof reviewDeclaration>, context?: ReviewBatchContext) {
+  const expected = await review(run, item.original, context)
   if (!same(expected, item.declared)) fail('review differs from source digest, asset pixel or explicit declaration')
   return expected
 }
@@ -199,8 +209,12 @@ async function validateReviewsForRun(run: InspectionRun, declarations: unknown):
     if (ids.has(item.original.id)) fail('duplicate review identity')
     ids.add(item.original.id)
   }
+  const context: ReviewBatchContext = {
+    capturesById: new Map(run.captures.map(c => [c.id, c])),
+    digests: new Map(),
+  }
   const result: InspectionReview[] = []
-  for (const item of items) result.push(await checkedReview(run, item))
+  for (const item of items) result.push(await checkedReview(run, item, context))
   return result
 }
 /** One bounded snapshot for batch export, with no mutable declarations retained across digest calls. */

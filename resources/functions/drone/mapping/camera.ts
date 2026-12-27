@@ -6,7 +6,7 @@ import type { SurveyPlan } from './types'
 import { rotateBodyToNed, rotateBodyToNedInto } from '../controls/physics'
 import { createModeledShutter } from '../payloads/modeled-shutter'
 import { createCalibratedCamera } from '../camera/calibrated'
-import { intersectSurveyRayInto } from './geometry'
+import { heldOutDepthRange, intersectSurveyRayInto } from './geometry'
 
 function writeSurveyWorldColour(north: number, east: number, out: Uint8Array, offset: number): void {
   if (!Number.isFinite(north) || !Number.isFinite(east)) throw new RangeError('Invalid synthetic world coordinate')
@@ -33,46 +33,62 @@ export function renderSurveyImage(plan: SurveyPlan, body: RigidBodyState, readou
   const { width, height } = plan.config.calibration.output
   if (!supportsSurveyRaster({ width, height }, readoutUs === undefined)) throw new RangeError('Unsupported synthetic survey raster')
   if (readoutUs !== undefined) {
-    const model = exposureModel(plan, readoutUs)
-    const rgba = new Uint8Array(width * height * 4)
-    const rotated: SensorVector = [0, 0, 0]
-    const hit: SensorVector = [0, 0, 0]
-    const sampleRgb = new Uint8Array(3)
-    for (let y = 0; y < height; y++) {
-      const rowUs = (y / (height - 1) - .5) * model.readoutUs
-      const poses = Array.from({ length: exposureSamples }, (_, i) => {
-        const offsetUs = ((i + .5) / exposureSamples - .5) * model.exposureTimeUs
-        return exposurePose(body, camera.originBodyM, (rowUs + offsetUs) / 1e6)
-      })
-      for (let x = 0; x < width; x++) {
-        const ray = camera.bodyRay([x + .5, y + .5])
-        let red = 0, green = 0, blue = 0
-        for (const pose of poses) {
-          rotateBodyToNedInto(pose.attitude, ray[0], ray[1], ray[2], rotated)
-          intersectSurveyRayInto(plan.config, pose.origin[0], pose.origin[1], pose.origin[2], rotated[0], rotated[1], rotated[2], hit)
-          writeSurveyWorldColour(hit[0], hit[1], sampleRgb, 0)
-          red += sampleRgb[0]!; green += sampleRgb[1]!; blue += sampleRgb[2]!
-        }
-        const offset = (y * width + x) * 4
-        rgba[offset] = Math.round(red / exposureSamples)
-        rgba[offset + 1] = Math.round(green / exposureSamples)
-        rgba[offset + 2] = Math.round(blue / exposureSamples)
-        rgba[offset + 3] = 255
-      }
-    }
-    return rgba
+    return renderRollingShutter(plan, body, camera, exposureModel(plan, readoutUs))
   }
   return renderMidpoint(plan, body, camera)
 }
 
 type Camera = ReturnType<typeof createCalibratedCamera>
 
-function renderMidpoint(plan: SurveyPlan, body: RigidBodyState, camera: Camera, rays?: Float64Array) {
+function renderRollingShutter(plan: SurveyPlan, body: RigidBodyState, camera: Camera, model: ReturnType<typeof exposureModel>, rays?: Float64Array): Uint8Array {
   const { width, height } = plan.config.calibration.output
-  const lever = rotateBodyToNed(body.quaternionWxyz, camera.originBodyM)
-  const ox = body.positionM[0] + lever[0], oy = body.positionM[1] + lever[1], oz = body.positionM[2] + lever[2]
+  const [minDepth, maxDepth] = heldOutDepthRange(plan.config.heldOut)
   const rgba = new Uint8Array(width * height * 4)
   const rotated: SensorVector = [0, 0, 0]
+  const hit: SensorVector = [0, 0, 0]
+  const sampleRgb = new Uint8Array(3)
+  for (let y = 0; y < height; y++) {
+    const rowUs = (y / (height - 1) - .5) * model.readoutUs
+    const poses = Array.from({ length: exposureSamples }, (_, i) => {
+      const offsetUs = ((i + .5) / exposureSamples - .5) * model.exposureTimeUs
+      return exposurePose(body, camera.originBodyM, (rowUs + offsetUs) / 1e6)
+    })
+    for (let x = 0; x < width; x++) {
+      let dx: number, dy: number, dz: number
+      if (rays) {
+        const index = (y * width + x) * 3
+        dx = rays[index]!; dy = rays[index + 1]!; dz = rays[index + 2]!
+      }
+      else {
+        const ray = camera.bodyRay([x + .5, y + .5])
+        dx = ray[0]; dy = ray[1]; dz = ray[2]
+      }
+      let red = 0, green = 0, blue = 0
+      for (const pose of poses) {
+        rotateBodyToNedInto(pose.attitude, dx, dy, dz, rotated)
+        intersectSurveyRayInto(plan.config, pose.origin[0], pose.origin[1], pose.origin[2], rotated[0], rotated[1], rotated[2], hit, minDepth, maxDepth)
+        writeSurveyWorldColour(hit[0], hit[1], sampleRgb, 0)
+        red += sampleRgb[0]!; green += sampleRgb[1]!; blue += sampleRgb[2]!
+      }
+      const offset = (y * width + x) * 4
+      rgba[offset] = Math.round(red / exposureSamples)
+      rgba[offset + 1] = Math.round(green / exposureSamples)
+      rgba[offset + 2] = Math.round(blue / exposureSamples)
+      rgba[offset + 3] = 255
+    }
+  }
+  return rgba
+}
+
+function renderMidpoint(plan: SurveyPlan, body: RigidBodyState, camera: Camera, rays?: Float64Array) {
+  const { width, height } = plan.config.calibration.output
+  const [minDepth, maxDepth] = heldOutDepthRange(plan.config.heldOut)
+  const lever = rotateBodyToNed(body.quaternionWxyz, camera.originBodyM)
+  const ox = body.positionM[0] + lever[0], oy = body.positionM[1] + lever[1], oz = body.positionM[2] + lever[2]
+  const c0 = rotateBodyToNed(body.quaternionWxyz, [1, 0, 0])
+  const c1 = rotateBodyToNed(body.quaternionWxyz, [0, 1, 0])
+  const c2 = rotateBodyToNed(body.quaternionWxyz, [0, 0, 1])
+  const rgba = new Uint8Array(width * height * 4)
   const hit: SensorVector = [0, 0, 0]
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     let dx: number, dy: number, dz: number
@@ -84,8 +100,10 @@ function renderMidpoint(plan: SurveyPlan, body: RigidBodyState, camera: Camera, 
       const direction = camera.bodyRay([x + 0.5, y + 0.5])
       dx = direction[0]; dy = direction[1]; dz = direction[2]
     }
-    rotateBodyToNedInto(body.quaternionWxyz, dx, dy, dz, rotated)
-    intersectSurveyRayInto(plan.config, ox, oy, oz, rotated[0], rotated[1], rotated[2], hit)
+    const rx = c0[0] * dx + c1[0] * dy + c2[0] * dz
+    const ry = c0[1] * dx + c1[1] * dy + c2[1] * dz
+    const rz = c0[2] * dx + c1[2] * dy + c2[2] * dz
+    intersectSurveyRayInto(plan.config, ox, oy, oz, rx, ry, rz, hit, minDepth, maxDepth)
     const offset = (y * width + x) * 4
     writeSurveyWorldColour(hit[0], hit[1], rgba, offset)
     rgba[offset + 3] = 255
@@ -105,16 +123,15 @@ export interface SurveyCamera {
 export function createSurveyCamera(plan: SurveyPlan, fault: 'none' | 'loss' | 'wrong-ack' = 'none', readoutUs?: number): SurveyCamera {
   const { width, height } = plan.config.calibration.output
   if (!supportsSurveyRaster({ width, height }, readoutUs === undefined)) throw new RangeError('Unsupported synthetic survey raster')
-  let render = (body: RigidBodyState) => renderSurveyImage(plan, body, readoutUs)
-  if (readoutUs === undefined) {
-    // Only the calibrated body rays are invariant. Reproject every pixel at
-    // each exposure using the current attitude, lever arm and terrain.
-    const calibrated = createCalibratedCamera(plan.config.calibration, plan.config.heldOut)
-    const rays = new Float64Array(width * height * 3)
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
-      rays.set(calibrated.bodyRay([x + 0.5, y + 0.5]), (y * width + x) * 3)
-    render = body => renderMidpoint(plan, body, calibrated, rays)
-  }
+  // Only the calibrated body rays are invariant. Precompute once for both midpoint and rolling-shutter paths.
+  const calibrated = createCalibratedCamera(plan.config.calibration, plan.config.heldOut)
+  const rays = new Float64Array(width * height * 3)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
+    rays.set(calibrated.bodyRay([x + 0.5, y + 0.5]), (y * width + x) * 3)
+  const rollingModel = readoutUs === undefined ? null : exposureModel(plan, readoutUs)
+  const render = rollingModel
+    ? (body: RigidBodyState) => renderRollingShutter(plan, body, calibrated, rollingModel, rays)
+    : (body: RigidBodyState) => renderMidpoint(plan, body, calibrated, rays)
   const camera = createModeledShutter(render, image => {
     if (!(image instanceof Uint8Array) || image.length !== width * height * 4) throw new RangeError('Invalid survey raster')
     return new Uint8Array(image)

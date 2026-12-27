@@ -34,17 +34,12 @@ export function preparePrecomputedAgricultureExport(input: AgricultureRun, optio
   brandedAgricultureExports.set(precomputed, { callerRun, privateRun, recording, layer, layerJson })
   return { run: callerRun, precomputed }
 }
-/** Compute the exact version 1 dataset files and manifest for publication or readback. */
-export async function buildAgricultureDataset(input: AgricultureRun, declarations: readonly LivestockObservation[] = [], precomputed?: PrecomputedAgricultureExport) {
-  const trusted = precomputed ? brandedAgricultureExports.get(precomputed) : undefined
-  const reuse = trusted && trusted.callerRun === input && declarations.length === 0 ? trusted : undefined
-  const prepared = reuse
-    ? { run: reuse.privateRun, observations: [] as LivestockObservation[], recording: reuse.recording }
-    : await prepareAgricultureExport(input, declarations)
-  const { run, observations, recording } = prepared
+/** Assemble dataset entries and manifest for an already-validated AgricultureRun without re-running deep validation. */
+export async function buildValidatedAgricultureDataset(run: AgricultureRun, observations: readonly LivestockObservation[] = [], recordingOverride?: string, precomputedLayer?: { layer: AgricultureLayer, layerJson: string }) {
+  const recording = recordingOverride ?? encodeValidatedAgricultureRun(run)
   if (Buffer.byteLength(recording, 'utf8') > agricultureEvidenceLimits.recordingBytes) throw new RangeError('Agriculture recording resource bound')
-  const layer = reuse ? reuse.layer : processValidatedAgriculture(run)
-  const layerJson = reuse ? reuse.layerJson : json(layer)
+  const layer = precomputedLayer ? precomputedLayer.layer : processValidatedAgriculture(run)
+  const layerJson = precomputedLayer ? precomputedLayer.layerJson : json(layer)
   if (Buffer.byteLength(layerJson, 'utf8') > 16 * 1024 * 1024) throw new RangeError('Agriculture layer resource bound')
   const entries: { path: string, contents: string | Uint8Array }[] = [
     { path: 'recording.json', contents: recording },
@@ -104,6 +99,16 @@ export async function buildAgricultureDataset(input: AgricultureRun, declaration
   const manifestJson = json(manifest)
   if (Buffer.byteLength(manifestJson) > 16 * 1024 * 1024) throw new RangeError('Agriculture manifest resource bound')
   return { entries, manifestJson, layer, images: images.length }
+}
+
+/** Compute the exact version 1 dataset files and manifest for publication or readback. */
+export async function buildAgricultureDataset(input: AgricultureRun, declarations: readonly LivestockObservation[] = [], precomputed?: PrecomputedAgricultureExport) {
+  const trusted = precomputed ? brandedAgricultureExports.get(precomputed) : undefined
+  const reuse = trusted && trusted.callerRun === input && declarations.length === 0 ? trusted : undefined
+  const prepared = reuse
+    ? { run: reuse.privateRun, observations: [] as LivestockObservation[], recording: reuse.recording }
+    : await prepareAgricultureExport(input, declarations)
+  return buildValidatedAgricultureDataset(prepared.run, prepared.observations, prepared.recording, reuse ? { layer: reuse.layer, layerJson: reuse.layerJson } : undefined)
 }
 
 /** Exclusive private source, point-sample layer and explicit operator records, published with a completion manifest last. */

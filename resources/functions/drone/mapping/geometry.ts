@@ -5,7 +5,7 @@ import { createCalibratedCamera } from '../camera/calibrated'
 import { rotateBodyToNed } from '../controls/physics'
 
 const heldOutDepthCache = new WeakMap<readonly { opticalDepthM: number }[], readonly [number, number]>()
-function heldOutDepthRange(heldOut: readonly { opticalDepthM: number }[]): readonly [number, number] {
+export function heldOutDepthRange(heldOut: readonly { opticalDepthM: number }[]): readonly [number, number] {
   const frozen = Object.isFrozen(heldOut)
   if (frozen) {
     const cached = heldOutDepthCache.get(heldOut)
@@ -24,7 +24,7 @@ function heldOutDepthRange(heldOut: readonly { opticalDepthM: number }[]): reado
 }
 
 /** Allocation-free plane intersection writing into `out`. */
-export function intersectSurveyRayInto(config: SurveyConfig, ox: number, oy: number, oz: number, rx: number, ry: number, rz: number, out: SensorVector): SensorVector {
+export function intersectSurveyRayInto(config: SurveyConfig, ox: number, oy: number, oz: number, rx: number, ry: number, rz: number, out: SensorVector, minDepthM?: number, maxDepthM?: number): SensorVector {
   const down = config.terrain.downAtOriginM, gn = config.terrain.gradient[0], ge = config.terrain.gradient[1]
   if (!Number.isFinite(ox) || !Number.isFinite(oy) || !Number.isFinite(oz)
     || !Number.isFinite(rx) || !Number.isFinite(ry) || !Number.isFinite(rz)
@@ -32,7 +32,11 @@ export function intersectSurveyRayInto(config: SurveyConfig, ox: number, oy: num
   const denominator = rz - gn * rx - ge * ry
   if (denominator <= .1) throw new RangeError('Survey ray is at or above the terrain horizon')
   const depth = (down + gn * ox + ge * oy - oz) / denominator
-  const [minDepth, maxDepth] = heldOutDepthRange(config.heldOut)
+  let minDepth = minDepthM, maxDepth = maxDepthM
+  if (minDepth === undefined || maxDepth === undefined) {
+    const range = heldOutDepthRange(config.heldOut)
+    minDepth = range[0]; maxDepth = range[1]
+  }
   if (depth < minDepth || depth > maxDepth) throw new RangeError('Survey terrain outside held-out optical depths')
   out[0] = ox + rx * depth
   out[1] = oy + ry * depth

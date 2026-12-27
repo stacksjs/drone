@@ -145,23 +145,31 @@ interface ObservationContext {
   camera: ReturnType<typeof createCalibratedCamera>
   captures: Map<string, AgricultureCapture>
   visible: Map<string, AgricultureRun['survey']['captures'][number]>
+  digests: Map<string, Promise<string>>
 }
 function observationContext(run: AgricultureRun): ObservationContext {
   return {
     camera: createCalibratedCamera(run.plan.config.survey.calibration, run.plan.config.survey.heldOut),
     captures: new Map(run.captures.map(c => [c.captureId, c])),
     visible: new Map(run.survey.captures.map(c => [c.id, c])),
+    digests: new Map(),
   }
 }
-async function sourceDigest(run: AgricultureRun, capture: AgricultureCapture, visible: AgricultureRun['survey']['captures'][number]): Promise<string> {
-  const visibleMetadata = Object.fromEntries(Object.entries(visible).filter(([key]) => key !== 'rgba'))
-  const header = new TextEncoder().encode(JSON.stringify({ version: 1, encoding: 'agriculture-metadata-newline-rgba-red-uint16le-nir-uint16le', visitId: run.visitId, config: run.plan.config, visible: visibleMetadata, raw: { ...capture, image: { ...capture.image, rgba: undefined, bands: capture.image.bands.map(band => Object.fromEntries(Object.entries(band).filter(([key]) => key !== 'counts'))) } } }))
-  const image = capture.image, bytes = new Uint8Array(header.length + 1 + image.rgba.length + image.width * image.height * 4)
-  bytes.set(header); bytes[header.length] = 10; bytes.set(image.rgba, header.length + 1)
-  const view = new DataView(bytes.buffer)
-  let offset = header.length + 1 + image.rgba.length
-  for (const band of image.bands) for (const count of band.counts) { view.setUint16(offset, count, true); offset += 2 }
-  return sha256HexWeb(bytes)
+async function sourceDigest(run: AgricultureRun, capture: AgricultureCapture, visible: AgricultureRun['survey']['captures'][number], cache?: Map<string, Promise<string>>): Promise<string> {
+  const existing = cache?.get(capture.captureId)
+  if (existing) return existing
+  const promise = (async () => {
+    const visibleMetadata = Object.fromEntries(Object.entries(visible).filter(([key]) => key !== 'rgba'))
+    const header = new TextEncoder().encode(JSON.stringify({ version: 1, encoding: 'agriculture-metadata-newline-rgba-red-uint16le-nir-uint16le', visitId: run.visitId, config: run.plan.config, visible: visibleMetadata, raw: { ...capture, image: { ...capture.image, rgba: undefined, bands: capture.image.bands.map(band => Object.fromEntries(Object.entries(band).filter(([key]) => key !== 'counts'))) } } }))
+    const image = capture.image, bytes = new Uint8Array(header.length + 1 + image.rgba.length + image.width * image.height * 4)
+    bytes.set(header); bytes[header.length] = 10; bytes.set(image.rgba, header.length + 1)
+    const view = new DataView(bytes.buffer)
+    let offset = header.length + 1 + image.rgba.length
+    for (const band of image.bands) for (const count of band.counts) { view.setUint16(offset, count, true); offset += 2 }
+    return sha256HexWeb(bytes)
+  })()
+  cache?.set(capture.captureId, promise)
+  return promise
 }
 async function observe(run: AgricultureRun, input: LivestockObservationInput, context = observationContext(run)): Promise<LivestockObservation> {
   const capture = context.captures.get(input.captureId), visible = context.visible.get(input.captureId)
@@ -180,7 +188,7 @@ async function observe(run: AgricultureRun, input: LivestockObservationInput, co
   if (!parcelIds.length) fail('selected animal pixel is outside a parcel')
   const distance = Math.hypot(...ray) * depth
   const positionSigmaM = visible.pose.positionSigmaM + distance * (visible.pose.attitudeSigmaRad + camera.calibration.uncertainty.rotationSigmaRad + camera.pixelRaySigma) + camera.calibration.uncertainty.modelSigmaM + camera.calibration.uncertainty.depthSigmaM
-  return { ...input, version: 1, visitId: run.visitId, selection: 'explicit-operator-selected-animal', captureSha256: await sourceDigest(run, capture, visible), positionM, geodetic: nedToGeodetic(positionM, config.origin), positionSigmaM, parcelIds, identityAuthenticated: false, physicalAnimalVerified: false }
+  return { ...input, version: 1, visitId: run.visitId, selection: 'explicit-operator-selected-animal', captureSha256: await sourceDigest(run, capture, visible, context.digests), positionM, geodetic: nedToGeodetic(positionM, config.origin), positionSigmaM, parcelIds, identityAuthenticated: false, physicalAnimalVerified: false }
 }
 /** An animal identifier is an operator label. No detector or model truth assigns species, identity or presence. */
 export async function createLivestockObservation(input: AgricultureRun, declaration: LivestockObservationInput): Promise<LivestockObservation> {

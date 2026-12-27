@@ -103,19 +103,27 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
   const [nMin, eMin, nMax, eMax] = volumeBounds(config.boundary), resolution = config.gridResolutionM
   const rows = gridExtentCount(nMin, nMax, resolution), columns = gridExtentCount(eMin, eMax, resolution)
   if (rows * columns > applicationCoverageLimits.cells) throw new RangeError('Application coverage exceeds 512 cells')
-  const cells: { report: ApplicationReport['cells'][number], rectangle: Polygon, passes: Map<string, Polygon[]>, unknown: Polygon[] }[] = []
+  const cells: { report: ApplicationReport['cells'][number], rectangle: Polygon, empty: boolean, fullyTreatable: boolean, passes: Map<string, Polygon[]>, unknown: Polygon[] }[] = []
   let fieldAreaM2 = 0, treatableAreaM2 = 0
   for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
     const [northMin, eastMin, northMax, eastMax] = gridCellBounds(nMin, eMin, nMax, eMax, resolution, row, column, rows, columns)
     const rectangle = polygon([[northMin, eastMin], [northMax, eastMin], [northMax, eastMax], [northMin, eastMax]])!, area = support(rectangle)
+    const rectArea = Math.abs(volumeSignedArea(rectangle.points))
+    const empty = area.fieldArea <= epsilon
+    const fullyTreatable = !empty && area.excludedArea <= epsilon && Math.abs(area.fieldArea - rectArea) <= epsilon
     let prescribedAmount = 0
     const prescriptionIds: string[] = []
-    for (const zone of zones) {
-      let zoneArea = 0
-      for (const triangle of zone.polygons) { const clipped = intersect(rectangle, triangle); if (clipped) zoneArea += support(clipped).treatableArea }
-      if (zoneArea > epsilon) { prescribedAmount += zoneArea * zone.zone.ratePerHa / 10000; prescriptionIds.push(zone.zone.id) }
+    if (!empty) {
+      for (const zone of zones) {
+        let zoneArea = 0
+        for (const triangle of zone.polygons) {
+          const clipped = intersect(rectangle, triangle)
+          if (clipped) zoneArea += fullyTreatable ? Math.abs(volumeSignedArea(clipped.points)) : support(clipped).treatableArea
+        }
+        if (zoneArea > epsilon) { prescribedAmount += zoneArea * zone.zone.ratePerHa / 10000; prescriptionIds.push(zone.zone.id) }
+      }
     }
-    cells.push({ rectangle, passes: new Map(), unknown: [], report: { id: `cell-${row}-${column}`, boundsM: [northMin, eastMin, northMax, eastMax], areaM2: area.fieldArea, excludedAreaM2: area.excludedArea, coveredAreaM2: 0, overlapAreaM2: 0, depositedAmount: 0, excludedAmount: 0, prescribedAmount, dosePerHa: null, prescriptionIds } })
+    cells.push({ rectangle, empty, fullyTreatable, passes: new Map(), unknown: [], report: { id: `cell-${row}-${column}`, boundsM: [northMin, eastMin, northMax, eastMax], areaM2: area.fieldArea, excludedAreaM2: area.excludedArea, coveredAreaM2: 0, overlapAreaM2: 0, depositedAmount: 0, excludedAmount: 0, prescribedAmount, dosePerHa: null, prescriptionIds } })
     fieldAreaM2 += area.fieldArea; treatableAreaM2 += area.treatableArea
   }
   let emittedAmount = 0, inFieldAmount = 0, excludedAmount = 0, outsideAmount = 0, inFlightAmount = 0
@@ -140,11 +148,17 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
     const colEnd = Math.min(columns - 1, Math.floor((kMaxE - eMin) / resolution))
     for (let row = rowStart; row <= rowEnd; row++) for (let column = colStart; column <= colEnd; column++) {
       const cell = cells[row * columns + column]!
+      if (cell.empty) continue
       const clipped = intersect(kernel, cell.rectangle)
       if (!clipped) continue
-      const landed = support(clipped)
-      cell.report.depositedAmount += density * landed.treatableArea
-      cell.report.excludedAmount += density * landed.excludedArea
+      if (cell.fullyTreatable) {
+        cell.report.depositedAmount += density * Math.abs(volumeSignedArea(clipped.points))
+      }
+      else {
+        const landed = support(clipped)
+        cell.report.depositedAmount += density * landed.treatableArea
+        cell.report.excludedAmount += density * landed.excludedArea
+      }
       if (release.taskId?.startsWith('apply-')) {
         const pass = cell.passes.get(release.taskId) ?? []
         unionAdd(pass, clipped); cell.passes.set(release.taskId, pass)
@@ -154,6 +168,7 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
   }
   let coveredAreaM2 = 0, overlapAreaM2 = 0
   for (const cell of cells) {
+    if (cell.empty) continue
     const union: Polygon[] = [], overlap: Polygon[] = []
     let cellSourcePieces = cell.unknown.length
     for (const pass of cell.passes.values()) {
@@ -164,8 +179,14 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
       for (const piece of pass) unionAdd(union, piece)
     }
     for (const piece of cell.unknown) unionAdd(union, piece)
-    for (const piece of union) cell.report.coveredAreaM2 += support(piece).treatableArea
-    for (const piece of overlap) cell.report.overlapAreaM2 += support(piece).treatableArea
+    if (cell.fullyTreatable) {
+      for (const piece of union) cell.report.coveredAreaM2 += Math.abs(volumeSignedArea(piece.points))
+      for (const piece of overlap) cell.report.overlapAreaM2 += Math.abs(volumeSignedArea(piece.points))
+    }
+    else {
+      for (const piece of union) cell.report.coveredAreaM2 += support(piece).treatableArea
+      for (const piece of overlap) cell.report.overlapAreaM2 += support(piece).treatableArea
+    }
     // Release finished cell fragments and reclaim their live piece budget.
     storedPieces = Math.max(0, storedPieces - cellSourcePieces - union.length - overlap.length)
     cell.passes.clear()

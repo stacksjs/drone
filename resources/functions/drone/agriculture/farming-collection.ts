@@ -14,7 +14,7 @@ import { parseStrictJson } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
 import { assertWellFormedUtf16, validatePlainData } from '../shared/plain-data'
 import { agricultureEvidenceLimits, parseAgricultureRecording } from './evidence'
-import { buildAgricultureDataset, preparePrecomputedAgricultureExport, writeAgricultureDataset } from './export'
+import { buildValidatedAgricultureDataset, preparePrecomputedAgricultureExport, writeAgricultureDataset } from './export'
 import { farmingProducerSourcePaths, observeFarmingProducer } from './farming-producer'
 import { createAgriculturePlan } from './planner'
 import { agricultureScenarios, simulateAgriculture } from './runtime'
@@ -374,7 +374,7 @@ export async function verifyFarmingCollection(directory: string, expectedAttempt
       || lastMs > requestedMs || (run.status === 'incomplete' && lastMs !== requestedMs)
       || JSON.stringify(run.plan.config) !== JSON.stringify(simulationConfig(request.config))) return unavailable()
 
-    const dataset = await buildAgricultureDataset(run)
+    const dataset = await buildValidatedAgricultureDataset(run)
     const record = collectionRecord(request, bytes, run, dataset.layer, producerJson, recording)
     const rebuilt = collectionAttempt(record, requestJson, producerJson, dataset.manifestJson)
     if (rebuilt.manifestJson !== marker) return unavailable()

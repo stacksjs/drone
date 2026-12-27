@@ -31,7 +31,7 @@ export function renderInspectionRange(plan: InspectionPlan, body: RigidBodyState
   if (!Number.isFinite(nowMs) || nowMs < 0 || !Number.isSafeInteger(sequence) || sequence < 0) throw new RangeError('Invalid inspection range epoch')
   const asset = plan.config.asset
   // Validate producer pose and face bounds through the same camera geometry boundary.
-  inspectionProjector(plan, body, centerM)
+  inspectionProjector(plan, body, centerM, false)
   const inverse = [body.quaternionWxyz[0], -body.quaternionWxyz[1], -body.quaternionWxyz[2], -body.quaternionWxyz[3]] as typeof body.quaternionWxyz
   const pointsBodyM = ([[-asset.widthM / 2, -asset.heightM / 2], [asset.widthM / 2, -asset.heightM / 2], [-asset.widthM / 2, asset.heightM / 2]] as [number, number][]).map(([u, v]) => inspectionRotate(inverse, [centerM[0] - body.positionM[0], centerM[1] + u - body.positionM[1], centerM[2] - v - body.positionM[2]])) as [SensorVector, SensorVector, SensorVector]
   return { version: 1, evidence: 'modeled-asset-range', assetId: asset.id, revision: asset.revision, sequence, capturedAtMs: nowMs, receivedAtMs: nowMs, rangeSigmaM: .005, clockUncertaintyMs: 1, pointsBodyM }
