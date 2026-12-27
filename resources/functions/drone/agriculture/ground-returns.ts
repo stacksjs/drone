@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { decode } from 'ts-images'
@@ -6,6 +7,7 @@ import { readBytes } from '../mapping/photo'
 import type { HerdMark, HerdSheet } from './herd-marks'
 import { readMissionFile } from '../missions/files'
 import { parseStrictJson } from '../shared/browser-files'
+import { isPlainRecord } from '../shared/plain-data'
 import { practiceDigest } from './ground-practice'
 import type { reviewTrial } from './grower-trial'
 import { herdMarks, herdSheet } from './herd-marks'
@@ -58,7 +60,7 @@ async function practiceAnimals(photo: Uint8Array, sheet: HerdSheet) {
         for (let dx = -1; dx <= 1; dx++) {
           const column = pixel % width + dx
           const next = pixel + dy * width + dx
-          if (column < 0 || column >= width || labels[next] !== 255) continue
+          if (column < 0 || column >= width || next < 0 || next >= labels.length || labels[next] !== 255) continue
           labels[next] = index + 1
           queue.push(next)
         }
@@ -90,23 +92,34 @@ export async function reviewGroundReturns(trial: ReturnType<typeof reviewTrial>,
 
 // A group uses the same validated practice materials for each set of saved answers.
 export async function prepareGroundReview(kit: string) {
+  const kitBefore = await lstat(kit)
+  if (kitBefore.isSymbolicLink() || !kitBefore.isDirectory()) throw new Error('Wrong practice input')
   const manifest = await read(kit, 'manifest.json')
   if (digest(manifest) !== practiceDigest) throw new Error('Wrong practice version')
-  const files: { path: string, sha256: string }[] = JSON.parse(manifest).files
+  const parsedManifest = parseStrictJson(manifest)
+  if (!isPlainRecord(parsedManifest) || !Array.isArray(parsedManifest.files)) throw new Error('Wrong practice input')
+  const files = parsedManifest.files.map((row) => {
+    if (!isPlainRecord(row) || typeof row.path !== 'string' || typeof row.sha256 !== 'string') throw new Error('Wrong practice input')
+    return { path: row.path, sha256: row.sha256 }
+  })
   const inputs = new Map<string, Uint8Array>()
   for (const { path, sha256 } of files) {
     const bytes = await readBytes(join(kit, path), 1024 * 1024, 1)
     if (digest(bytes) !== sha256) throw new Error('Wrong practice input')
     inputs.set(path, bytes)
   }
+  const kitAfter = await lstat(kit)
+  if (kitAfter.isSymbolicLink() || !kitAfter.isDirectory() || kitAfter.dev !== kitBefore.dev || kitAfter.ino !== kitBefore.ino) throw new Error('Wrong practice input')
   const original = (path: string) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(inputs.get(path)!)
-  const sheet = herdSheet(JSON.parse(original('herd/herd-sheet.json')))
+  const sheet = herdSheet(parseStrictJson(original('herd/herd-sheet.json')))
   const checkAnimals = await practiceAnimals(inputs.get('herd/view.png')!, sheet)
   const soil = (depthMm: number, readings: File) => openSoilWalk([
     new File([original('soil/' + depthMm + '/soil-walk.json')], 'soil-walk.json'), readings,
   ])
   return async (trial: ReturnType<typeof reviewTrial>, directory: string) => {
     if (trial.profile !== 'grower-ground-v1') throw new Error('Ground practice required')
+    const dirBefore = await lstat(directory)
+    if (dirBefore.isSymbolicLink() || !dirBefore.isDirectory()) throw new Error('Ground practice required')
     const compare = async (task: string, path: string, inspect: (text: string) => Promise<string[] | { validatedDepthMm: number }>) => {
       const observer = trial.steps.find(step => step.task === task)?.result ?? 'unattempted'
       const saved = await read(directory, path).catch((error: NodeJS.ErrnoException) => {
@@ -153,6 +166,8 @@ export async function prepareGroundReview(kit: string) {
         return isDeepStrictEqual(submitted.samples, [expected]) ? [] : ['probe-card']
       }))
     }
+    const dirAfter = await lstat(directory)
+    if (dirAfter.isSymbolicLink() || !dirAfter.isDirectory() || dirAfter.dev !== dirBefore.dev || dirAfter.ino !== dirBefore.ino) throw new Error('Ground practice directory changed during review')
     return { results, allFilesMatch: results.every(row => row.status === 'matched'), sessionLinkVerified: false,
       observerOnly: ['harvest', 'herd interpretation and corrections', 'verbal explanations'] }
   }

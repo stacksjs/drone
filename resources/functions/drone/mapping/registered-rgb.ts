@@ -9,7 +9,7 @@ import { greenSample } from '../agriculture/green'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
-import { parseJsonSafe } from '../shared/browser-files'
+import { maxSupportedUtcMs, parseJsonSafe } from '../shared/browser-files'
 import { collectGarbageIfAvailable } from '../shared/gc'
 import { isPlainRecord } from '../shared/plain-data'
 import { prepareArchivedRegistration } from './archive-registration'
@@ -323,7 +323,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
         if (ids.captureId !== t.captureId || ids.triggerId !== t.triggerId || ids.calibrationId !== calibrationId) invalid()
       }
       const triggerId = id(t.triggerId), captureId = id(t.captureId)
-      const capturedAtMs = int(t.capturedAtMs, 0, 8640000000000000)
+      const capturedAtMs = int(t.capturedAtMs, 0, maxSupportedUtcMs)
       if (triggers.has(triggerId) || frames.has(captureId) || capturedAtMs <= previousTime || typeof t.imageSha256 !== 'string') invalid()
       triggers.add(triggerId)
       frames.add(captureId)
@@ -540,10 +540,6 @@ async function verifiedCampaign(directory: string, digest: string, inspection?: 
     }
   }
   if (expected.size) invalid()
-  const rootAfter = await lstat(root)
-  const imagesAfter = await lstat(images)
-  if (rootAfter.isSymbolicLink() || !rootAfter.isDirectory() || rootAfter.dev !== rootBefore.dev || rootAfter.ino !== rootBefore.ino
-    || imagesAfter.isSymbolicLink() || !imagesAfter.isDirectory() || imagesAfter.dev !== imagesBefore.dev || imagesAfter.ino !== imagesBefore.ino) invalid()
   // Recheck the saved files in bounded chunks and read one byte beyond each expected end.
   const scratch = Buffer.alloc(128 * 1024)
   for (const file of files) {
@@ -564,6 +560,10 @@ async function verifiedCampaign(directory: string, digest: string, inspection?: 
     }
     finally { await handle.close() }
   }
+  const rootAfter = await lstat(root)
+  const imagesAfter = await lstat(images)
+  if (rootAfter.isSymbolicLink() || !rootAfter.isDirectory() || rootAfter.dev !== rootBefore.dev || rootAfter.ino !== rootBefore.ino
+    || imagesAfter.isSymbolicLink() || !imagesAfter.isDirectory() || imagesAfter.dev !== imagesBefore.dev || imagesAfter.ino !== imagesBefore.ino) invalid()
   const support = summary.reusedPixelCells ? { reusedCellsByVisit: results.map(row => row.reusedCells ?? []) } : {}
   const losses = summary.unsupportedLossCells ? { unsupportedCellsByVisit: results.map(row => row.unsupportedCells ?? []) } : {}
   const receipt = { ...summary, ...support, ...losses, manifestSha256: digest, verifiedFiles: files.length, producerAuthenticated: false }

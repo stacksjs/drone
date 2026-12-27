@@ -39,8 +39,10 @@ async function expectEntries(dir: string, required: ReadonlyMap<string, 'file' |
 // Pi-local, so use the pinned observation hashes and relative slot names.
 export async function verifySurveyBench(schedule: string, sourceDigest: string, directory: string, digest: string) {
   const root = resolve(directory)
-  check((await lstat(root)).isDirectory() && (await lstat(join(root, 'timing'))).isDirectory())
-  await expectEntries(join(root, 'timing'), new Map([['manifest.json', 'file']]))
+  const timingDir = join(root, 'timing')
+  const rootBefore = await lstat(root), timingBefore = await lstat(timingDir)
+  check(!rootBefore.isSymbolicLink() && rootBefore.isDirectory() && !timingBefore.isSymbolicLink() && timingBefore.isDirectory())
+  await expectEntries(timingDir, new Map([['manifest.json', 'file']]))
   const text = await readMissionFile(join(root, 'timing/manifest.json'), { maxBytes: 1024 * 1024, preserveBom: true })
   check(pestHash(text) === digest)
   const parsedReport = parseJsonSafe(text, invalidSurveyBench)
@@ -92,14 +94,23 @@ export async function verifySurveyBench(schedule: string, sourceDigest: string, 
     const row = observations[slot - 1]
     check(isPlainRecord(row))
     const name = slotDirectory(flight, slot)
-    await expectEntries(join(root, name), slotEntries)
-    await expectEntries(join(root, name, 'corrected'), correctedEntries)
+    const slotDir = join(root, name), slotCorrDir = join(slotDir, 'corrected')
+    const slotBefore = await lstat(slotDir), slotCorrBefore = await lstat(slotCorrDir)
+    check(!slotBefore.isSymbolicLink() && slotBefore.isDirectory() && !slotCorrBefore.isSymbolicLink() && slotCorrBefore.isDirectory())
+    await expectEntries(slotDir, slotEntries)
+    await expectEntries(slotCorrDir, correctedEntries)
     const { manifestSha256, startedMs, finishedMs } = row
     const replay = await verifyFullStill(root, { directory: name, manifestSha256: manifestSha256 as string }, lensFor)
+    const slotAfter = await lstat(slotDir), slotCorrAfter = await lstat(slotCorrDir)
+    check(!slotAfter.isSymbolicLink() && slotAfter.isDirectory() && slotAfter.dev === slotBefore.dev && slotAfter.ino === slotBefore.ino
+      && !slotCorrAfter.isSymbolicLink() && slotCorrAfter.isDirectory() && slotCorrAfter.dev === slotCorrBefore.dev && slotCorrAfter.ino === slotCorrBefore.ino)
     check(matchesScheduledSession(replay.sessionId, benchScheduleSha256, name)
       && replay.metadata.calibrationSha256 === plan.calibrationSha256
       && isDeepStrictEqual(row, { ...replay.timing, startedMs, finishedMs, slot, manifestSha256, requestId: replay.metadata.requestId }))
     collectGarbageIfAvailable()
   }
+  const rootAfter = await lstat(root), timingAfter = await lstat(timingDir)
+  check(!rootAfter.isSymbolicLink() && rootAfter.isDirectory() && rootAfter.dev === rootBefore.dev && rootAfter.ino === rootBefore.ino
+    && !timingAfter.isSymbolicLink() && timingAfter.isDirectory() && timingAfter.dev === timingBefore.dev && timingAfter.ino === timingBefore.ino)
   return { ...summary, manifestSha256: digest, replayedFrames: frames }
 }

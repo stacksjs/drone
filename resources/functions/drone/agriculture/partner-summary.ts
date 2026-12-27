@@ -24,7 +24,8 @@ function answers(text: string) {
 }
 
 export async function summarizePartnerFolder(directory: string) {
-  if (!(await lstat(directory)).isDirectory()) throw new TypeError('Expected a discussion folder')
+  const dirBefore = await lstat(directory)
+  if (dirBefore.isSymbolicLink() || !dirBefore.isDirectory()) throw new TypeError('Expected a discussion folder')
   const topics = prompts.map(prompt => ({
     scene: prompt.scene, question: prompt.ask, matches: 0, discuss: 0, unsure: 0, revisit: 0,
     example: prompt.key === 0 ? prompt.a : prompt.b, explanation: prompt.why,
@@ -32,6 +33,7 @@ export async function summarizePartnerFolder(directory: string) {
   const patterns = new Map<string, number>()
   let files = 0
   for await (const entry of await opendir(directory)) {
+    if (entry.isSymbolicLink()) throw new TypeError('Unexpected folder contents')
     if (entry.name === '.DS_Store' && entry.isFile()) continue
     if (!entry.isFile() || !entry.name.endsWith('.json') || ++files > 256) throw new TypeError('Unexpected folder contents')
     const choices = answers(await readMissionFile(join(directory, entry.name), { maxBytes: 16384, preserveBom: true }))
@@ -47,6 +49,8 @@ export async function summarizePartnerFolder(directory: string) {
       }
     }
   }
+  const dirAfter = await lstat(directory)
+  if (dirAfter.isSymbolicLink() || !dirAfter.isDirectory() || dirAfter.dev !== dirBefore.dev || dirAfter.ino !== dirBefore.ino) throw new TypeError('Discussion folder changed during read')
   if (!files) throw new TypeError('No discussions')
   const repeatedGroups = [...patterns.values()].filter(count => count > 1).sort((a, b) => b - a)
   const replay = topics.filter(topic => topic.revisit).sort((a, b) => b.revisit - a.revisit).map(topic => topic.scene)

@@ -1,5 +1,6 @@
 import { parseJsonSafe, readBoundedBytes } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
+import { isPlainRecord } from '../shared/plain-data'
 import { fenceCoverage } from './fence-coverage'
 import { fieldPlot } from './field-plot'
 import { matchPlan, savedSelection, worksheetReceipt } from './scouting-plan'
@@ -11,7 +12,7 @@ import { invalid, parseSurvey, pestChecksLimit, scoutingByteLimit } from './scou
 async function read(file: File, max: number) {
   const bytes = await readBoundedBytes(file, max, invalid)
   const sha256 = await sha256HexWeb(bytes)
-  return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), sha256 }
+  return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), sha256, bytes: bytes.byteLength }
 }
 
 // Only the baseline and the latest image supply the current loss comparison.
@@ -73,7 +74,7 @@ export async function reviewGround(files: File[], expected: string) {
   async function original(path: string, file: File, limit: number) {
     const matches = receiptFiles.filter(row => row.path === path)
     const source = await read(file, limit)
-    if (matches.length !== 1 || matches[0]!.sha256 !== source.sha256 || matches[0]!.bytes !== file.size) invalid()
+    if (matches.length !== 1 || matches[0]!.sha256 !== source.sha256 || matches[0]!.bytes !== source.bytes) invalid()
     return source
   }
   const survey = await original('survey.csv', take('survey.csv'), scoutingByteLimit)
@@ -86,9 +87,12 @@ export async function reviewGround(files: File[], expected: string) {
     || (!crop && task !== 'fence-damage') || crop !== (walk.sites[0]!.task === 'Pest inspection')
     || receiptRecord.profile !== (crop ? 'rgb-loss-v1' : 'rail-contrast-v1')) invalid()
   if (byName.size !== 5 && walk.sites.some(s => s.gaps.length)) invalid()
-  const registration = crop && byName.size === 5
-    ? parseJsonSafe((await original('registration.json', take('registration.json'), 1024 * 1024)).text, invalid) as Record<string, unknown>
-    : undefined
+  let registration: Record<string, unknown> | undefined
+  if (crop && byName.size === 5) {
+    const parsedRegistration = parseJsonSafe((await original('registration.json', take('registration.json'), 1024 * 1024)).text, invalid)
+    if (!isPlainRecord(parsedRegistration)) invalid()
+    registration = parsedRegistration
+  }
   const repeated = registration === undefined ? undefined : supportBySite(registration, observations, source, 'reuse')
   const unsupported = registration === undefined ? undefined : supportBySite(registration, observations, source, 'loss')
   const coverage = !crop && byName.size === 5

@@ -50,7 +50,10 @@ function fieldMinutes(layout: SiteLayout, move: number) {
 // Paid crew minutes can overlap. Only the survey, swaps and moves use this net window.
 export function siteShortfalls(layouts: readonly SiteLayout[], move: number, windowMinutes: string, charged: string, packSeconds = modeledPackSeconds) {
   if (!/^(0|[1-9][0-9]{0,2})$/.test(packSeconds) || Number(packSeconds) > Number(modeledPackSeconds)
-    || layouts.some(layout => !Number.isSafeInteger(layout.longestSeconds) || layout.longestSeconds < 1)
+    || layouts.some(layout => !Number.isSafeInteger(layout.longestSeconds) || layout.longestSeconds < 1
+      || !Number.isSafeInteger(layout.sites) || layout.sites < 1 || layout.sites > 1000
+      || !Number.isSafeInteger(layout.packs) || layout.packs < 2 || layout.packs > 1000
+      || !Number.isSafeInteger(layout.minutes) || layout.minutes < 1 || layout.minutes > 1440)
     || !Number.isSafeInteger(move) || move < 0 || move > 1440
     || !/^(0|[1-9][0-9]{0,3})$/.test(windowMinutes) || Number(windowMinutes) > 1440
     || !/^(0|[1-9][0-9]{0,3})$/.test(charged)) return null
@@ -130,7 +133,9 @@ export function priceMarkerLayouts(shared: string, visit: Visit | null, markers:
   const plan = visit?.prices.find(p => p.sites === sites)
   if (!visit || !plan || !validMarkerTimes(perObservation, perPosition)) return null
   const options = markers.filter(m => !m.outside || outside).map((m) => {
-    if (!Number.isSafeInteger(m.positions) || m.positions < 1) throw new RangeError('Invalid marker count')
+    if (typeof m.layout !== 'string' || m.layout.length > 64 || !/^[a-z0-9-]+$/.test(m.layout)) throw new RangeError('Invalid marker layout name')
+    if (!Number.isSafeInteger(m.observations) || m.observations < 0 || m.observations > 100000) throw new RangeError('Invalid marker observation count')
+    if (!Number.isSafeInteger(m.positions) || m.positions < 1 || m.positions > 100000) throw new RangeError('Invalid marker count')
     const placementSeconds = m.positions * Number(perPosition)
     const reviewSeconds = m.observations * Number(perObservation)
     const seconds = reviewSeconds + placementSeconds

@@ -4,6 +4,7 @@ import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { readMissionFile } from '../missions/files'
 import { parseJsonSafe } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
+import { isPlainRecord } from '../shared/plain-data'
 import { participantPages } from './workspace'
 
 type Page = { path: string, contents: string }
@@ -55,19 +56,25 @@ export async function writeVisitKit(directory: string, revision: string, partici
 }
 
 export async function verifyVisitFolder(directory: string, expected: string) {
-  check(/^[a-f0-9]{64}$/.test(expected) && (await lstat(directory)).isDirectory())
+  check(/^[a-f0-9]{64}$/.test(expected))
+  const dirBefore = await lstat(directory)
+  check(!dirBefore.isSymbolicLink() && dirBefore.isDirectory())
   const read = (name: string, maxBytes: number) => readMissionFile(join(directory, name), { maxBytes, preserveBom: true })
   const raw = await read('manifest.json', 16384)
   check(digest(raw) === expected)
   const invalid = (): never => { throw new Error('Invalid visit workspace') }
-  const { role, revision, label, files } = parseJsonSafe(raw, invalid) as { role?: unknown, revision?: unknown, label?: unknown, files?: unknown }
+  const parsed = parseJsonSafe(raw, invalid)
+  check(isPlainRecord(parsed))
+  const { role, revision, label, files } = parsed
   check((role === 'participant' || role === 'observer') && typeof revision === 'string' && /^[a-f0-9]{40}$/.test(revision)
     && typeof label === 'string' && /^[a-f0-9]{12}$/.test(label) && Array.isArray(files))
   const names = paths(role)
   const items = await readdir(directory, { withFileTypes: true })
-  check(files.length === names.length && items.length === names.length + 1 && items.every(item => item.isFile()))
+  check(files.length === names.length && items.length === names.length + 1 && items.every(item => !item.isSymbolicLink() && item.isFile()))
   const pages = []
   for (const name of names) pages.push({ path: name, contents: await read(name, 8388608) })
+  const dirAfter = await lstat(directory)
+  check(!dirAfter.isSymbolicLink() && dirAfter.isDirectory() && dirAfter.dev === dirBefore.dev && dirAfter.ino === dirBefore.ino)
   check(raw === JSON.stringify({ profile, role, revision, label, files: inventory(pages) }) + '\n')
   return { profile, role, revision, label, pages: pages.length }
 }

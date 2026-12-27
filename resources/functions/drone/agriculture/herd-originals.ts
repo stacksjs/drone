@@ -24,7 +24,9 @@ async function pixelDigest(directory: string, { photo, width, height }: Original
 }
 
 export async function auditHerdOriginals(directory: string, protocolSha256: string, originals: Original[], requiresCriteria = false) {
-  if (!directory || !(await lstat(directory)).isDirectory()) invalid()
+  if (!directory) invalid()
+  const dirBefore = await lstat(directory)
+  if (dirBefore.isSymbolicLink() || !dirBefore.isDirectory()) invalid()
   const uniqueOriginals: Original[] = []
   const byPhoto = new Map<string, Original>()
   for (const row of originals) {
@@ -38,8 +40,8 @@ export async function auditHerdOriginals(directory: string, protocolSha256: stri
   }
   const expected = new Set(uniqueOriginals.map(row => row.photo + '.jpg'))
   expected.add('protocol.txt')
-  const names = await readdir(directory)
-  if (names.length !== expected.size || names.some(name => !expected.has(name))) invalid()
+  const entries = await readdir(directory, { withFileTypes: true })
+  if (entries.length !== expected.size || entries.some(entry => entry.isSymbolicLink() || !entry.isFile() || !expected.has(entry.name))) invalid()
   const protocol = await readBytes(join(directory, 'protocol.txt'), herdByteLimit, 1)
   if (herdDigest(protocol) !== protocolSha256) invalid()
   const criteria = requiresCriteria ? readHerdCriteria(protocol) : undefined
@@ -58,6 +60,8 @@ export async function auditHerdOriginals(directory: string, protocolSha256: stri
     seen.add([original.width, original.height, digest].join(','))
     rows.push([original.photo, original.width, original.height, digest].join(','))
   }
+  const dirAfter = await lstat(directory)
+  if (dirAfter.isSymbolicLink() || !dirAfter.isDirectory() || dirAfter.dev !== dirBefore.dev || dirAfter.ino !== dirBefore.ino) invalid()
   return {
     ...(criteria && { criteria }),
     decodedFrames: rows.length, repeatedPixelFrames: rows.length - seen.size,

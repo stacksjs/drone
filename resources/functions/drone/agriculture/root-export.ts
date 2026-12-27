@@ -28,14 +28,20 @@ export async function rootWalk(planPath: string, directory: string, checks?: str
       entries.push({ path: 'blind/' + sheet.depthMm + '/soil-walk.json', contents: json(sheet) })
   }
   else {
-    if (!checks || !asOf || !/^[1-9][0-9]{0,15}$/.test(asOf) || !(await lstat(checks)).isDirectory())
+    if (!checks || !asOf || !/^[1-9][0-9]{0,15}$/.test(asOf))
+      throw new TypeError('Missing review time or checks')
+    const checksBefore = await lstat(checks)
+    if (checksBefore.isSymbolicLink() || !checksBefore.isDirectory())
       throw new TypeError('Missing review time or checks')
     const readings = new Map<number, string>()
     for await (const entry of await opendir(checks)) {
       const depth = depths.find(d => entry.name === d + '.json')
-      if (!depth || !entry.isFile()) throw new TypeError('Unexpected soil checks')
+      if (!depth || entry.isSymbolicLink() || !entry.isFile()) throw new TypeError('Unexpected soil checks')
       readings.set(depth, await readMissionFile(join(checks, entry.name), { maxBytes: canopyByteLimit, preserveBom: true }))
     }
+    const checksAfter = await lstat(checks)
+    if (checksAfter.isSymbolicLink() || !checksAfter.isDirectory() || checksAfter.dev !== checksBefore.dev || checksAfter.ino !== checksBefore.ino)
+      throw new TypeError('Unexpected soil checks')
     for (const depth of depths) {
       const contents = readings.get(depth)
       if (contents !== undefined) entries.push({ path: 'checks/' + depth + '.json', contents })

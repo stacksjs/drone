@@ -186,15 +186,20 @@ export interface PowerLineReview extends PowerLineReviewInput {
   identityAuthenticated: false
   physicalDefectVerified: false
 }
-async function captureDigest(flight: PowerLineFlight, capture: PowerLineCapture) {
-  const { rgba, thermalCentiKelvin, ...metadata } = capture
-  const header = new TextEncoder().encode(`${JSON.stringify({ version: 1, encoding: 'power-line-metadata-then-rgba-then-uint16le', visitId: flight.visitId, config: flight.config, metadata })}\n`)
-  const bytes = new Uint8Array(header.length + rgba.length + thermalCentiKelvin.length * 2)
-  bytes.set(header); bytes.set(rgba, header.length); bytes.set(thermalBytes(thermalCentiKelvin), header.length + rgba.length)
-  return sha256HexWeb(bytes)
+async function captureDigest(flight: PowerLineFlight, capture: PowerLineCapture, cache?: Map<string, Promise<string>>) {
+  const existing = cache?.get(capture.id)
+  if (existing) return existing
+  const promise = (async () => {
+    const { rgba, thermalCentiKelvin, ...metadata } = capture
+    const header = new TextEncoder().encode(`${JSON.stringify({ version: 1, encoding: 'power-line-metadata-then-rgba-then-uint16le', visitId: flight.visitId, config: flight.config, metadata })}\n`)
+    const bytes = new Uint8Array(header.length + rgba.length + thermalCentiKelvin.length * 2)
+    bytes.set(header); bytes.set(rgba, header.length); bytes.set(thermalBytes(thermalCentiKelvin), header.length + rgba.length)
+    return sha256HexWeb(bytes)
+  })()
+  cache?.set(capture.id, promise)
+  return promise
 }
-async function buildPowerLineReview(flight: PowerLineFlight, captured: Record<string, unknown>): Promise<PowerLineReview> {
-  const verifiedFlight = validatePowerLineFlight(flight)
+async function buildPowerLineReview(verifiedFlight: PowerLineFlight, captured: Record<string, unknown>, digestCache?: Map<string, Promise<string>>): Promise<PowerLineReview> {
   const named = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(v)
   const { id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel, note } = captured
   if (!named(id) || !named(reviewerId) || typeof captureId !== 'string' || captureId.length > 64 || typeof conductorId !== 'string' || conductorId.length > 64) failPowerLineFlight('review')
@@ -208,19 +213,45 @@ async function buildPowerLineReview(flight: PowerLineFlight, captured: Record<st
   const pixelCopy: [number, number] = [d0.value as number, d1.value as number]
   const match = locatePowerLinePixel(verifiedFlight, captureId, pixelCopy).find(c => c.conductorId === conductorId)
   if (!match) failPowerLineFlight('the named conductor is not at that pixel')
-  return { version: 1, id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel: pixelCopy, note, visitId: verifiedFlight.visitId, lineId: verifiedFlight.config.line.id, captureSha256: await captureDigest(verifiedFlight, verifiedFlight.captures.find(c => c.id === captureId)!), alongM: match.alongM, missM: match.missM, identityAuthenticated: false, physicalDefectVerified: false }
+  const capture = verifiedFlight.captures.find(c => c.id === captureId)!
+  return { version: 1, id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel: pixelCopy, note, visitId: verifiedFlight.visitId, lineId: verifiedFlight.config.line.id, captureSha256: await captureDigest(verifiedFlight, capture, digestCache), alongM: match.alongM, missM: match.missM, identityAuthenticated: false, physicalDefectVerified: false }
 }
 
 /** A person's own judgement about one pixel, tied to the exact image bytes. The person names the conductor. */
 export async function createPowerLineReview(flight: PowerLineFlight, input: PowerLineReviewInput): Promise<PowerLineReview> {
+  const verifiedFlight = validatePowerLineFlight(flight)
   const captured = expectPlainRecord(input, reviewInputKeyList, () => failPowerLineFlight('review'))
-  return buildPowerLineReview(flight, captured)
+  return buildPowerLineReview(verifiedFlight, captured)
+}
+
+/** Snapshot a stored review synchronously so later awaits cannot observe caller mutations. */
+export function snapshotStoredPowerLineReview(input: unknown): Record<string, unknown> {
+  const captured = expectPlainRecord(input, reviewStoredKeyList, () => failPowerLineFlight('review'))
+  const pixel = captured.pixel
+  if (!Array.isArray(pixel) || Object.getPrototypeOf(pixel) !== Array.prototype || pixel.length !== 2) failPowerLineFlight('review')
+  const d0 = Object.getOwnPropertyDescriptor(pixel, 0), d1 = Object.getOwnPropertyDescriptor(pixel, 1)
+  if (!d0 || !d1 || !Object.hasOwn(d0, 'value') || !Object.hasOwn(d1, 'value') || !Number.isInteger(d0.value) || !Number.isInteger(d1.value)) failPowerLineFlight('review')
+  return { ...captured, pixel: [d0.value as number, d1.value as number] }
+}
+
+/** Validate a batch of synchronously captured reviews against an already-verified flight, caching capture digests. */
+export async function validatePowerLineReviewsForVerifiedFlight(verifiedFlight: PowerLineFlight, snapshots: readonly Record<string, unknown>[]): Promise<PowerLineReview[]> {
+  const digestCache = new Map<string, Promise<string>>()
+  const reviews: PowerLineReview[] = []
+  for (const captured of snapshots) {
+    const review = await buildPowerLineReview(verifiedFlight, captured, digestCache)
+    if (Object.entries(review).some(([key, value]) => !same(value, captured[key]))) failPowerLineFlight('review does not belong to this recording')
+    if (reviews.some(r => r.id === review.id)) throw new TypeError('Duplicate power-line review identity')
+    reviews.push(review)
+  }
+  return reviews
 }
 
 /** Accept a retained review only if this recording still produces it exactly. */
 export async function validatePowerLineReview(flight: PowerLineFlight, input: unknown): Promise<PowerLineReview> {
-  const captured = expectPlainRecord(input, reviewStoredKeyList, () => failPowerLineFlight('review'))
-  const review = await buildPowerLineReview(flight, captured)
+  const verifiedFlight = validatePowerLineFlight(flight)
+  const captured = snapshotStoredPowerLineReview(input)
+  const review = await buildPowerLineReview(verifiedFlight, captured)
   if (Object.entries(review).some(([key, value]) => !same(value, captured[key]))) failPowerLineFlight('review does not belong to this recording')
   return review
 }

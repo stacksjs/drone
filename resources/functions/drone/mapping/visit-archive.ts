@@ -77,7 +77,8 @@ async function publishVisit({ summary, manifest, plan, files }: Awaited<ReturnTy
 // from the pinned plan and reject any missing, extra or linked member.
 export async function verifiedVisitIndex(directory: string, digest: string) {
   const root = resolve(directory)
-  check((await lstat(root)).isDirectory())
+  const rootBefore = await lstat(root)
+  check(!rootBefore.isSymbolicLink() && rootBefore.isDirectory())
   const saved = await readMissionFile(join(root, 'manifest.json'), { maxBytes: 2 * 1024 * 1024, preserveBom: true })
   check(pestHash(saved) === digest)
   const parsedSaved = parseJsonSafe(saved, invalidArchive)
@@ -87,10 +88,12 @@ export async function verifiedVisitIndex(directory: string, digest: string) {
   const expected = new Set(['manifest.json', 'plan.json', ...files.map(f => f.path)])
   const dirs = new Set([''])
   for (const file of files) dirs.add(dirname(file.path))
+  const seenDirs: Array<{ dirPath: string, dev: number, ino: number }> = []
   for (const parent of dirs) {
     const dirPath = join(root, parent)
     const dirStat = await lstat(dirPath)
     check(dirStat.isDirectory() && !dirStat.isSymbolicLink())
+    seenDirs.push({ dirPath, dev: dirStat.dev, ino: dirStat.ino })
     for await (const entry of await opendir(dirPath)) {
       if (entry.isSymbolicLink()) check(false)
       const key = parent ? parent + '/' + entry.name : entry.name
@@ -99,6 +102,12 @@ export async function verifiedVisitIndex(directory: string, digest: string) {
     }
   }
   check(!expected.size)
+  const rootAfter = await lstat(root)
+  check(!rootAfter.isSymbolicLink() && rootAfter.isDirectory() && rootAfter.dev === rootBefore.dev && rootAfter.ino === rootBefore.ino)
+  for (const { dirPath, dev, ino } of seenDirs) {
+    const afterStat = await lstat(dirPath)
+    check(!afterStat.isSymbolicLink() && afterStat.isDirectory() && afterStat.dev === dev && afterStat.ino === ino)
+  }
   return { receipt: { ...summary, manifestSha256: digest }, frames }
 }
 

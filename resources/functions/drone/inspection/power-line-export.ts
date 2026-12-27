@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { sha256Hex } from '../shared/digest'
-import { powerLineRecordingBytes, powerLineRecordingJson, validatePowerLineFlight, validatePowerLineReview } from './power-line-evidence'
+import { powerLineRecordingBytes, powerLineRecordingJson, snapshotStoredPowerLineReview, validatePowerLineFlight, validatePowerLineReviewsForVerifiedFlight } from './power-line-evidence'
 
 const sha256 = sha256Hex
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
@@ -14,15 +14,11 @@ export async function writePowerLineDataset(directory: string, input: PowerLineF
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid power-line export directory')
   if (!Array.isArray(declarations)) throw new TypeError('Power-line reviews must be an array')
   if (declarations.length > 64) throw new RangeError('A power-line dataset holds at most 64 reviews')
+  const reviewSnapshots = declarations.map(rawReview => snapshotStoredPowerLineReview(rawReview))
   const flight = validatePowerLineFlight(input)
   const recording = powerLineRecordingJson(flight)
   if (Buffer.byteLength(recording, 'utf8') > powerLineRecordingBytes) throw new RangeError('Power-line recording exceeds 8 MiB')
-  const reviews: PowerLineReview[] = []
-  for (const rawReview of declarations) {
-    const validated = await validatePowerLineReview(flight, rawReview)
-    if (reviews.some(r => r.id === validated.id)) throw new TypeError('Duplicate power-line review identity')
-    reviews.push(validated)
-  }
+  const reviews = await validatePowerLineReviewsForVerifiedFlight(flight, reviewSnapshots)
   const entries: { path: string, contents: string | Uint8Array }[] = [{ path: 'recording.json', contents: recording }, { path: 'reviews.json', contents: json(reviews) }]
   for (const capture of flight.captures) {
     const image = createImageData(capture.width, capture.height, { hasAlpha: true, bitDepth: 8 })

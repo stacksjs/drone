@@ -50,8 +50,10 @@ export interface CheckedFrame {
 /** Local, unsigned bench data. Require the externally retained index digest. */
 export async function verifyBenchSeries(directory: string, digest: string, reproduceImages = false) {
   requireMatch(!!directory && /^[a-f0-9]{64}$/.test(digest))
-  requireMatch((await lstat(directory)).isDirectory() && (await lstat(join(directory, 'index'))).isDirectory())
-  await expectEntries(join(directory, 'index'), new Map([['manifest.json', 'file']]))
+  const indexDir = join(directory, 'index')
+  const dirBefore = await lstat(directory), indexBefore = await lstat(indexDir)
+  requireMatch(!dirBefore.isSymbolicLink() && dirBefore.isDirectory() && !indexBefore.isSymbolicLink() && indexBefore.isDirectory())
+  await expectEntries(indexDir, new Map([['manifest.json', 'file']]))
   const frames: CheckedFrame[] = []
   let correction: ReturnType<typeof prepareStillCorrection> | undefined
   const source = await read(join(directory, 'index/manifest.json'), 1024 * 1024)
@@ -83,7 +85,8 @@ export async function verifyBenchSeries(directory: string, digest: string, repro
     const name = 'frame-' + String(sequence).padStart(3, '0')
     requireMatch(isPlainRecord(row) && row.name === name && row.sequence === sequence)
     const root = join(directory, name)
-    requireMatch((await lstat(root)).isDirectory())
+    const frameBefore = await lstat(root)
+    requireMatch(!frameBefore.isSymbolicLink() && frameBefore.isDirectory())
     await expectEntries(root, frameAllowed)
     const metadata = await read(join(root, 'manifest.json'), 65536)
     requireMatch(row.manifestSha256 === pestHash(metadata))
@@ -93,6 +96,8 @@ export async function verifyBenchSeries(directory: string, digest: string, repro
     const calibration = await read(join(root, 'calibration.json'), 512 * 1024)
     const jpeg = await readBytes(join(root, 'capture.jpg'), payloadLimits.maxImageBytes, 16)
     const png = await readBytes(join(root, 'image.png'), storage.frameBytes, 33)
+    const frameAfter = await lstat(root)
+    requireMatch(!frameAfter.isSymbolicLink() && frameAfter.isDirectory() && frameAfter.dev === frameBefore.dev && frameAfter.ino === frameBefore.ino)
     const bytes = jpeg.length + png.length + Buffer.byteLength(raw) + Buffer.byteLength(metadata) + Buffer.byteLength(calibration)
     requireMatch(row.bytes === bytes && bytes <= storage.frameBytes && manifest.profile === 'brown5-nearest-v1'
       && manifest.width === 640 && manifest.height === 480 && manifest.georeferenced === false && manifest.physicalAccuracyVerified === false
@@ -145,6 +150,9 @@ export async function verifyBenchSeries(directory: string, digest: string, repro
     last = capture
     if (reproduceImages || sequence % 16 === 0) collectGarbageIfAvailable()
   }
+  const dirAfter = await lstat(directory), indexAfter = await lstat(indexDir)
+  requireMatch(!dirAfter.isSymbolicLink() && dirAfter.isDirectory() && dirAfter.dev === dirBefore.dev && dirAfter.ino === dirBefore.ino
+    && !indexAfter.isSymbolicLink() && indexAfter.isDirectory() && indexAfter.dev === indexBefore.dev && indexAfter.ino === indexBefore.ino)
   requireMatch(index.frameTotal === frameTotal && index.maxCycleMs === maxCycleMs && index.maxExposureGapMs === maxExposureGapMs)
   const health = index.piHealth as ReturnType<ReturnType<typeof piSeriesMonitor>['finish']> | undefined
   verifySeriesHealth(health, count)

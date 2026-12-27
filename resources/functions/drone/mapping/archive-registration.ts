@@ -54,7 +54,8 @@ export async function prepareArchivedRegistration(path: string, base: string, in
   }
   const log = readFieldLog(crs, tables[0]!.contents, tables[1]!.contents, tables[2]!.contents, 'full')
   const folder = join(base, 'visits')
-  check((await lstat(folder)).isDirectory())
+  const folderBefore = await lstat(folder)
+  check(!folderBefore.isSymbolicLink() && folderBefore.isDirectory())
   const sources = new Map<string, Source>()
   const visits = []
   let calibration: string | undefined, lastUtc = 0, sourceBytes = 0
@@ -120,7 +121,8 @@ export async function prepareArchivedRegistration(path: string, base: string, in
   async function recheck() {
     cached = undefined
     collectGarbageIfAvailable()
-    check((await lstat(folder)).isDirectory())
+    const folderAfter = await lstat(folder)
+    check(!folderAfter.isSymbolicLink() && folderAfter.isDirectory() && folderAfter.dev === folderBefore.dev && folderAfter.ino === folderBefore.ino)
     for (const { visitId, archiveSha256 } of archives)
       await verifiedVisitIndex(join(folder, visitId), archiveSha256)
   }

@@ -233,18 +233,32 @@ export function piSeriesMonitor(model: string, read: () => SeriesReading, now: (
 export async function piBenchMonitorAsync(model: string, bootPower: ReturnType<typeof piBootPower>, read: () => Promise<BenchReading>, now: () => number) {
   const start = now()
   const samples: Array<BenchReading & { phase: Phase, elapsedMs: number }> = []
+  let busy = false
+  let stopped = false
   async function sample(phase: Phase) {
-    if (phase !== phases[samples.length]) invalid()
-    const reading = await read()
-    const elapsedMs = now() - start
-    if (!Number.isFinite(elapsedMs) || elapsedMs < (samples.at(-1)?.elapsedMs ?? 0)) invalid()
-    samples.push({ phase, elapsedMs, ...reading })
+    if (busy || stopped || phase !== phases[samples.length]) invalid()
+    busy = true
+    try {
+      const reading = await read()
+      const elapsedMs = now() - start
+      if (!Number.isFinite(elapsedMs) || elapsedMs < (samples.at(-1)?.elapsedMs ?? 0)) invalid()
+      samples.push({ phase, elapsedMs, ...reading })
+    }
+    catch (error) {
+      stopped = true
+      throw error
+    }
+    finally {
+      busy = false
+    }
   }
   await sample('before')
   return {
     mapped: () => sample('mapped'),
     async finish() {
+      if (busy || stopped) invalid()
       await sample('after')
+      stopped = true
       if (samples.length !== phases.length) invalid()
       let lowestObservedVolts = Infinity, highestObservedCelsius = -Infinity, reviewRequired = false
       for (const s of samples) {

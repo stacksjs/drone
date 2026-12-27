@@ -51,7 +51,8 @@ export function utmPoint(crs: string, east: number, north: number): [number, num
   // Match utmCoordinates' +-6 degree central-meridian zone-width accuracy guard.
   if (Math.abs(deltaLambda) > 6 / degrees) throw new RangeError('Location is outside the UTM zone')
   const longitude = meridian + deltaLambda * degrees
-  return [Number((((longitude + 540) % 360) - 180).toFixed(9)), Number(latitude.toFixed(9))]
+  const wrappedLongitude = longitude >= -180 && longitude <= 180 ? longitude : (((longitude + 540) % 360) - 180)
+  return [Number(wrappedLongitude.toFixed(9)), Number(latitude.toFixed(9))]
 }
 
 /** Reusable WGS84-to-UTM projector that validates the CRS once and writes scalar coordinates without allocations. */

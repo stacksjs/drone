@@ -2,6 +2,7 @@ import { readMissionFile } from '../missions/files'
 import { parseJsonSafe } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
 import { expectPlainRecord } from '../shared/plain-data'
+import { utf8ByteLengthWithin } from '../shared/utf8'
 import { validateSurfaceReference } from '../volumes/validation'
 import { checkHeldOutTargets } from './field-checks'
 import type { SurveyTarget } from './field-checks'
@@ -19,7 +20,10 @@ const hash = sha256Hex
 
 /** Compare all declared checks against a single alignment fitted on controls only. */
 export function photoChecks(cameras: string, images: string, survey: string) {
-  if (Buffer.byteLength(survey) > photoLimits.survey) invalid()
+  if (typeof cameras !== 'string' || typeof images !== 'string' || typeof survey !== 'string'
+    || !utf8ByteLengthWithin(cameras, photoLimits.cameras)
+    || !utf8ByteLengthWithin(images, photoLimits.images)
+    || !utf8ByteLengthWithin(survey, photoLimits.survey)) invalid()
   const input = record(parseJsonSafe(survey, invalid), 'version evidence independence camerasSha256 imagesSha256 reference limits targets')
   if (input.version !== 1 || input.independence !== 'declared-held-out'
     || typeof input.evidence !== 'string' || !['synthetic', 'benchmark', 'operator-imported'].includes(input.evidence)

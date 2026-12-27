@@ -64,13 +64,15 @@ function vector(v: unknown, name: string): asserts v is SensorVector {
 export function powerLineCatenary(spanM: number, heightAM: number, heightBM: number, parameterM: number) {
   bounded(spanM, 1, 2000, 'span'); bounded(heightAM, -1e4, 1e4, 'attachment height A'); bounded(heightBM, -1e4, 1e4, 'attachment height B'); bounded(parameterM, 10, 1e6, 'catenary parameter')
   if (spanM / (2 * parameterM) > 10) fail('catenary steepness')
+  const coshMinus1 = (u: number) => 2 * Math.sinh(u / 2) ** 2
   const lowestAlongM = spanM / 2 - parameterM * Math.asinh((heightBM - heightAM) / (2 * parameterM * Math.sinh(spanM / (2 * parameterM))))
-  const lowestHeightM = heightAM - parameterM * (Math.cosh(lowestAlongM / parameterM) - 1)
-  const heightAt = (x: number) => lowestHeightM + parameterM * (Math.cosh((x - lowestAlongM) / parameterM) - 1)
+  const lowestHeightM = heightAM - parameterM * coshMinus1(lowestAlongM / parameterM)
+  const heightAt = (x: number) => lowestHeightM + parameterM * coshMinus1((x - lowestAlongM) / parameterM)
   // Sag is measured vertically below the straight chord between the attachments.
-  const sagBelowChordAt = (x: number) => heightAM + (heightBM - heightAM) * x / spanM - heightAt(x)
-  let maximumSagM = 0
-  for (let i = 0; i <= 400; i++) maximumSagM = Math.max(maximumSagM, sagBelowChordAt(spanM * i / 400))
+  const sagBelowChordAt = (x: number) => Math.max(0, heightAM + (heightBM - heightAM) * x / spanM - heightAt(x))
+  // Exact extremum where d/dx [chord(x) - heightAt(x)] = 0, clamped to [0, spanM].
+  const xStar = Math.max(0, Math.min(spanM, lowestAlongM + parameterM * Math.asinh((heightBM - heightAM) / spanM)))
+  const maximumSagM = sagBelowChordAt(xStar)
   return { parameterM, lowestAlongM, lowestHeightM, heightAt, sagBelowChordAt, maximumSagM }
 }
 
@@ -280,13 +282,10 @@ export function powerLineStandOffWindow(input: PowerLineInspectionConfig) {
   if (clears(0)) {
     bracketHi = 0
   }
-  else if (clears(searchMax)) {
-    bracketHi = searchMax
-  }
   else {
-    // Coarsely sample (0, searchMax) to bracket the first clearing interval even if far stand-offs fail clearance.
+    // Coarsely scan (0, searchMax] first so earlier clearing intervals on non-monotonic profiles are never skipped.
     const steps = 16
-    for (let i = 1; i < steps; i++) {
+    for (let i = 1; i <= steps; i++) {
       const candidate = (searchMax * i) / steps
       if (clears(candidate)) {
         bracketLo = (searchMax * (i - 1)) / steps
@@ -294,9 +293,15 @@ export function powerLineStandOffWindow(input: PowerLineInspectionConfig) {
         break
       }
     }
-    if (bracketHi === null && searchMax < 100 && clears(100)) {
-      bracketLo = searchMax
-      bracketHi = 100
+    if (bracketHi === null && searchMax < 100) {
+      for (let i = 1; i <= steps; i++) {
+        const candidate = searchMax + ((100 - searchMax) * i) / steps
+        if (clears(candidate)) {
+          bracketLo = searchMax + ((100 - searchMax) * (i - 1)) / steps
+          bracketHi = candidate
+          break
+        }
+      }
     }
   }
   if (bracketHi !== null) {

@@ -132,8 +132,13 @@ export function compilePowerLineMission(config: PowerLineFlightConfig, plan: Pow
     from = s.positionM
   })
   const homeM = route.at(-2)!, ground = route.at(-1)!
-  // Both ways home stop low over the launch point first, so the aircraft touches down slowly.
-  const approachM: SensorVector = [ground[0], ground[1], ground[2] - 1.5], divertM: SensorVector = [...approachM]
+  const geometry = createPowerLineGeometry(plan.config)
+  const launchFrac = Math.max(0, Math.min(1, geometry.toSpan(ground).x / plan.spanM))
+  const launchGroundDown = plan.config.towers[0].baseM[2] + (plan.config.towers[1].baseM[2] - plan.config.towers[0].baseM[2]) * launchFrac
+  const groundMargin = plan.config.clearance.bodyRadiusM + plan.config.clearance.positionBoundM
+  // Both ways home stop low over the launch point first while preserving ground clearance.
+  const divertDown = Math.max(homeM[2], Math.min(ground[2] - 1.5, launchGroundDown - groundMargin))
+  const approachM: SensorVector = [ground[0], ground[1], divertDown], divertM: SensorVector = [...approachM]
   tasks.push({ id: 'home', kind: 'waypoint', positionM: [...homeM], ...spatial, timeoutMs: timeoutMs(from, homeM), next: 'approach' }, { id: 'approach', kind: 'waypoint', positionM: approachM, ...spatial, timeoutMs: timeoutMs(homeM, approachM), next: 'land' }, { id: 'land', kind: 'land', positionM: [ground[0], ground[1], 0], ...spatial, timeoutMs: timeoutMs(approachM, ground) },
     { id: 'divert', kind: 'waypoint', positionM: divertM, ...spatial, timeoutMs: Math.max(...plan.stations.map(s => timeoutMs(s.positionM, divertM))), next: 'divert-land' }, { id: 'divert-land', kind: 'land', positionM: [ground[0], ground[1], 0], ...spatial, timeoutMs: timeoutMs(divertM, ground) })
   for (const t of tasks) headings.set(t.id, plan.stations[0]!.headingRad)

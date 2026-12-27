@@ -1,6 +1,6 @@
 import { minimumLossColumns } from './fence-sampling'
 import { isWgs84UtmCrs } from '../mapping/utm'
-import { parseJsonSafe } from '../shared/browser-files'
+import { maxSupportedUtcMs, parseJsonSafe } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
 import { id, int, isCanonicalBase64, record } from './patrol-input'
 import { scoutingWorksheet } from './scouting'
@@ -90,7 +90,7 @@ function patrol(text: string, plan: Route, captures: Set<string>) {
       || bytes.subarray(segment.width * 9).some(mask => mask > 1)) invalid()
     captures.add(captureId)
     views.set(key, {
-      captureId, capturedAtMs: int(v.capturedAtMs, 0, 8640000000000000), calibrationId: id(v.calibrationId), alignmentId: id(v.alignmentId),
+      captureId, capturedAtMs: int(v.capturedAtMs, 0, maxSupportedUtcMs), calibrationId: id(v.calibrationId), alignmentId: id(v.alignmentId),
       registrationMilliPx: int(v.registrationMilliPx, 0, 1000000), errorDn: int(v.errorDn, 0, 255), sha256, bytes,
     })
   }
@@ -130,7 +130,7 @@ function metadata(view?: View) {
 }
 
 export function compareFence(routeText: string, earlier: string, later: string, asOfMs: number) {
-  int(asOfMs, 0, 8640000000000000)
+  int(asOfMs, 0, maxSupportedUtcMs)
   const plan = fenceRoute(routeText), captures = new Set<string>()
   const reference = patrol(earlier, plan, captures), current = patrol(later, plan, captures)
   if (reference.visitId === current.visitId) invalid()
@@ -205,6 +205,6 @@ export function fenceDecisions(text: string | undefined, report: ReturnType<type
     if (seen.has(segment) || !report.segments.some(s => s.segment === segment)
       || (decision !== 'visit' && decision !== 'recapture' && decision !== 'defer')) invalid()
     seen.add(segment)
-    return { segment, reviewer: id(d.reviewer), reviewedAtMs: int(d.reviewedAtMs, report.asOfMs, 8640000000000000), decision }
+    return { segment, reviewer: id(d.reviewer), reviewedAtMs: int(d.reviewedAtMs, report.asOfMs, maxSupportedUtcMs), decision }
   })
 }

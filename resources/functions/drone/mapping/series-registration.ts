@@ -67,12 +67,15 @@ export async function prepareSeriesRegistration(path: string, input: unknown, ro
     || !Array.isArray(form.visits) || !form.visits.length || form.visits.length > 64) invalid()
   const toleranceMm = int(form.toleranceMm, 1, 1000000), maxVisitSpanMs = int(form.maxVisitSpanMs, 0, 86400000)
   const log = bulk ? await loadFieldLog(dirname(path), crs) : undefined
-  const paths = new Map<string, string>(), requests = new Set<string>(), indices = new Set<string>()
+  const paths = new Map<string, string>(), requests = new Set<string>(), indices = new Set<string>(), seenVisits = new Set<string>()
   const visits = []
-  let calibration: string | undefined, lastUtc = 0
+  let calibration: string | undefined, lastUtc = 0, previousSequence = -1
   for (const item of form.visits) {
     const visit = record(item, 'visitId sequence series')
     const visitId = id(visit.visitId), sequence = int(visit.sequence, 0, 1000000)
+    if (seenVisits.has(visitId) || (previousSequence < 0 ? sequence !== 0 : sequence <= previousSequence)) invalid()
+    seenVisits.add(visitId)
+    previousSequence = sequence
     if (!Array.isArray(visit.series) || !visit.series.length) invalid()
     const triggers = [], images = []
     for (const segment of visit.series) {

@@ -42,7 +42,8 @@ export function fullStillLens() {
 // Read the pinned acquisition without decoding or regenerating the image.
 export async function readFullStill(root: string, frame: { directory: string, manifestSha256: string }, lens = fullStillLens()) {
   const directory = join(root, id(frame.directory)), corrected = join(directory, 'corrected')
-  check((await lstat(directory)).isDirectory() && (await lstat(corrected)).isDirectory())
+  const dirBefore = await lstat(directory), corrBefore = await lstat(corrected)
+  check(!dirBefore.isSymbolicLink() && dirBefore.isDirectory() && !corrBefore.isSymbolicLink() && corrBefore.isDirectory())
   const summary = await textFile(join(corrected, 'manifest.json'))
   check(pestHash(summary) === frame.manifestSha256)
   const saved = checkClosedRecord(parseJsonSafe(summary, invalidFullStill), savedManifestKeys)
@@ -62,6 +63,9 @@ export async function readFullStill(root: string, frame: { directory: string, ma
   correction.check(camera)
   const jpeg = await readBytes(join(directory, 'capture.jpg'), fullStill.maxImageBytes, 16)
   const png = await readBytes(join(corrected, 'image.png'), photoArchiveLimits.single, 57)
+  const dirAfter = await lstat(directory), corrAfter = await lstat(corrected)
+  check(!dirAfter.isSymbolicLink() && dirAfter.isDirectory() && dirAfter.dev === dirBefore.dev && dirAfter.ino === dirBefore.ino
+    && !corrAfter.isSymbolicLink() && corrAfter.isDirectory() && corrAfter.dev === corrBefore.dev && corrAfter.ino === corrBefore.ino)
   const pngHash = pestHash(png)
   check(capture.byteLength === jpeg.length && capture.sha256 === pestHash(jpeg) && saved.imageSha256 === pngHash)
   validateCaptureCommand(command, camera, command.issuedAtMs)
