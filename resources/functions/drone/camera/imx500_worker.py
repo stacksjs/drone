@@ -85,7 +85,7 @@ def payload_timestamp(metadata, boot_ns, mono_before_ns, mono_after_ns, not_befo
     uncertainty_ms = (mono_after_ns - mono_before_ns) / 2000000
     if uncertainty_ms > 5:
         raise ValueError("Capture clock sampling uncertainty too large")
-    captured_ms = (sensor_ns - boot_ns + mono_before_ns + (mono_after_ns - mono_before_ns) / 2) / 1000000
+    captured_ms = ((sensor_ns - boot_ns + mono_before_ns) * 2 + (mono_after_ns - mono_before_ns)) / 2000000
     # SensorTimestamp is start-of-exposure of the first row; reject pre-trigger exposure.
     if captured_ms - uncertainty_ms < not_before_ms:
         return None
@@ -284,7 +284,7 @@ def _parse_expected_parent_pid(argv):
     if idx + 1 >= len(argv):
         raise ValueError("Missing value for --parent-pid")
     raw = argv[idx + 1]
-    if not raw.isdigit():
+    if not (raw.isascii() and raw.isdigit()):
         raise ValueError("Invalid --parent-pid")
     pid = int(raw)
     if pid <= 1:

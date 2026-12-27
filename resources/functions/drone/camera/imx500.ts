@@ -46,9 +46,9 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
     clockClosed = true
     clock.close()
   }
-  function terminate() {
+  function terminate(keepStderr = false) {
     if (activeReader) { void activeReader.cancel().catch(() => {}) }
-    if (stderrReader) { void stderrReader.cancel().catch(() => {}) }
+    if (!keepStderr && stderrReader) { void stderrReader.cancel().catch(() => {}) }
     if (exited) return
     try { child.kill() } catch { /* already exited */ }
     if (!termination) {
@@ -125,10 +125,12 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
     }
     catch (error) {
       failing = true
-      terminate()
+      terminate(true)
       await Promise.race([stderrDone, Bun.sleep(100)])
+      if (stderrReader) { void stderrReader.cancel().catch(() => {}) }
+      const stderrDetail = sanitizeWorkerStderr(stderrTail)
       const messageDetail = error instanceof Error ? sanitizeWorkerStderr(error.message) : null
-      const detail = messageDetail ?? sanitizeWorkerStderr(stderrTail)
+      const detail = stderrDetail && (!messageDetail || error instanceof SyntaxError) ? stderrDetail : (messageDetail ?? stderrDetail)
       fail(detail
         ? `Camera worker failed or supplied invalid/stale inference (${detail}); restart explicitly`
         : 'Camera worker failed or supplied invalid/stale inference; restart explicitly')

@@ -356,7 +356,7 @@ export function formatX500UdevRules(): string {
 }
 
 function escapeSystemdWorkingDirectory(raw: string, isDefault: boolean): string {
-  if (/[\x00-\x1f\x7f]/.test(raw) || raw.length === 0 || raw.trim() !== raw || raw.endsWith('\\')) {
+  if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(raw) || raw.length === 0 || raw.trim() !== raw || raw.endsWith('\\')) {
     throw new RangeError('Invalid systemd workdir: must be a single non-empty line without control characters, surrounding whitespace or trailing backslash')
   }
   if (isDefault) return raw
@@ -367,8 +367,8 @@ function escapeSystemdWorkingDirectory(raw: string, isDefault: boolean): string 
 }
 
 function escapeSystemdExecPath(raw: string, label: string, isDefault: boolean): string {
-  if (/[\x00-\x1f\x7f]/.test(raw) || raw.length === 0 || raw.endsWith('\\')) {
-    throw new RangeError(`Invalid systemd ${label}: must be a single non-empty line without control characters or trailing backslash`)
+  if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(raw) || raw.length === 0 || raw.trim() !== raw || raw.endsWith('\\')) {
+    throw new RangeError(`Invalid systemd ${label}: must be a single non-empty line without control characters, surrounding whitespace or trailing backslash`)
   }
   if (!isDefault && !raw.startsWith('/')) {
     throw new RangeError(`Invalid systemd ${label}: must be an absolute path starting with /`)

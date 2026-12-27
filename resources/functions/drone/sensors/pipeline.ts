@@ -99,7 +99,7 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
       catch { return reject(null, 'invalid-wire-frame') }
       const state = states[packet.kind]
       if (packet.bootId !== anchor.bootId) invalidAnchor = 'board-boot-changed'
-      if (receivedAtMs - anchor.localMs > 5000) invalidAnchor = 'clock-anchor-expired'
+      if (!invalidAnchor && receivedAtMs - anchor.localMs > 5000) invalidAnchor = 'clock-anchor-expired'
       if (invalidAnchor) return reject(null, invalidAnchor)
       const delta = Number(packet.capturedUs - anchor.boardUs)
       if (!Number.isSafeInteger(delta)) return reject(packet.kind, 'timestamp-range')
@@ -185,8 +185,8 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
         if (!state.observation || !state.packet) return { kind, healthy: false, quality: [state.fault ?? 'missing'], observation: null }
         const observation = structuredClone(state.observation)
         Object.assign(observation, age(observation, state.packet, nowMs))
-        if (nowMs - anchor.localMs > 5000) observation.quality.push('clock-anchor-expired')
-        if (invalidAnchor) observation.quality.push(invalidAnchor)
+        if (nowMs - anchor.localMs > 5000 && !observation.quality.includes('clock-anchor-expired')) observation.quality.push('clock-anchor-expired')
+        if (invalidAnchor && !observation.quality.includes(invalidAnchor)) observation.quality.push(invalidAnchor)
         if (observation.transportAgeUpperMs > sensorLimits[kind].maxAgeMs || (observation.measurementAgeUpperMs !== null && observation.measurementAgeUpperMs > sensorLimits[kind].maxAgeMs)) observation.quality.push('dropout-or-stale')
         const faults = ['uncalibrated', 'covariance-unknown', 'field-calibration-missing', 'stuck-suspected', 'temperature-outside-calibration', 'measurement-epoch-unaligned', 'timing-unvalidated', 'dropout-or-stale', 'clock-anchor-expired', 'stream-overrun']
         observation.healthy = !invalidAnchor && !observation.quality.some(q => faults.includes(q))

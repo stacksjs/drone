@@ -2,7 +2,7 @@ import type { ImuCalibration, ImuMeasurement, PressureCalibration, PressureMeasu
 
 const vector = (v: unknown): v is SensorVector => Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e6)
 function base(cal: { id: string, provenance: string, minC: number, maxC: number, referenceC: number }) {
-  if (typeof cal.id !== 'string' || cal.id.length < 1 || cal.id.length > 80 || !['fixture', 'measured'].includes(cal.provenance)
+  if (typeof cal.id !== 'string' || cal.id.length < 1 || cal.id.length > 80 || /[\x00-\x1F\x7F]/.test(cal.id) || !['fixture', 'measured'].includes(cal.provenance)
     || ![cal.minC, cal.maxC, cal.referenceC].every(Number.isFinite) || cal.minC < -40 || cal.maxC > 85 || cal.minC >= cal.maxC || cal.referenceC < cal.minC || cal.referenceC > cal.maxC) throw new TypeError('Invalid calibration identity or temperature range')
 }
 export function validateSensorCalibrations(input: SensorCalibrationSet): SensorCalibrationSet {

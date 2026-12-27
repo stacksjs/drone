@@ -55,6 +55,7 @@ export function createSensorReplay(input: unknown, options: { onUpdate?: (snapsh
     snapshot,
     advanceTo(nowMs: number) {
       if (!Number.isFinite(nowMs) || nowMs < now) throw new RangeError('Replay clock must advance monotonically')
+      let emittedAtTarget = false
       while (true) {
         const item = dataset.records[cursor], refresh = dataset.anchors?.[anchorCursor]
         const recordAt = item ? item.receivedAtMs - offsetMs : Infinity
@@ -64,15 +65,17 @@ export function createSensorReplay(input: unknown, options: { onUpdate?: (snapsh
           const next = restoreAnchor(refresh.anchor, dataset.anchor.source)
           pipeline.reanchor({ ...next, localMs: next.localMs - offsetMs }, anchorAt); anchorCursor++; now = anchorAt
           options.onUpdate?.(pipeline.snapshot(anchorAt))
+          if (anchorAt === nowMs) emittedAtTarget = true
         }
         else if (item) {
           if (pipeline.ingest(Uint8Array.fromHex(item.hex), recordAt).accepted) accepted++
           cursor++; now = recordAt
           options.onUpdate?.(pipeline.snapshot(recordAt))
+          if (recordAt === nowMs) emittedAtTarget = true
         }
       }
       now = nowMs
-      options.onUpdate?.(pipeline.snapshot(now))
+      if (!emittedAtTarget) options.onUpdate?.(pipeline.snapshot(now))
       return snapshot()
     },
   }

@@ -163,7 +163,7 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
     if (telemetrySeconds > 0) {
       const controller = fullDoctor.usb.uniqueController
       const matchedController = options.serialDevice
-        ? fullDoctor.usb.controllers.find(c =>
+        ? fullDoctor.usb.devices.find(c =>
             options.serialDevice === c.preferredPath
             || options.serialDevice === c.devPath
             || c.byIdPaths.includes(options.serialDevice!)

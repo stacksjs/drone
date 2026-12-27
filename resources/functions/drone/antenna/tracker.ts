@@ -38,7 +38,7 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
   const c = validateAntennaConfig(input)
   let at = now()
   if (!finite(at) || at < 0) throw new RangeError('Invalid antenna monotonic clock')
-  let tickAt = at, mode: AntennaMode = 'disabled', reason: AntennaStopReason | null = 'disabled'
+  let tickAt = at, mode: AntennaMode = 'disabled', reason: AntennaStopReason | null = 'disabled', clockFaulted = false
   let selection: AntennaSelection | null = null, latest: (AntennaTelemetry & { receivedAtMs: number }) | null = null
   let position: AntennaAngles = { panDeg: c.initialPanDeg, tiltDeg: c.initialTiltDeg }
   let velocity = { panDegPerSecond: 0, tiltDegPerSecond: 0 }, goal: AntennaAngles | null = null
@@ -51,8 +51,9 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
     velocity = { panDegPerSecond: 0, tiltDegPerSecond: 0 }; goal = null; pointing = null; uncertainty = null
   }
   function clock(): boolean {
+    if (clockFaulted) { halt('clock'); return false }
     const value = now()
-    if (!finite(value) || value < at) { halt('clock'); return false }
+    if (!finite(value) || value < at) { clockFaulted = true; halt('clock'); return false }
     at = value; return true
   }
   function qualify(): AntennaStopReason | null {
@@ -127,8 +128,10 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
         if (at - tickAt > c.maxTickGapMs) { halt('tick-gap'); return false }
         if (at >= manualUntil) { halt('manual-expired'); return false }
       }
+      else if (mode === 'tracking') {
+        if (at - tickAt > c.maxTickGapMs) { halt('tick-gap'); return false }
+      }
       else {
-        if (mode === 'tracking' && at - tickAt > c.maxTickGapMs) { halt('tick-gap'); return false }
         velocity = { panDegPerSecond: 0, tiltDegPerSecond: 0 }
         tickAt = at
       }

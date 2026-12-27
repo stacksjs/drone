@@ -106,6 +106,10 @@ export function reviewSerialReceipt(input: string | Record<string, unknown>): Se
   const longestGapMs = nonNegNum(jf.longestRecoveredGapMs)
   const maxLagGrowthMs = nullableNum(pt.maxLagGrowthMs)
 
+  if (durationMs > 0 && (freshMs > durationMs + 1 || (firstFreshMs !== null && firstFreshMs > durationMs + 1))) {
+    throw new Error('Serial receipt joint freshness timing exceeds session duration')
+  }
+
   const clampPercent = (value: number) => Math.min(100, Math.max(0, Number(value.toFixed(1))))
   const overallPercent = durationMs > 0 ? clampPercent((freshMs / durationMs) * 100) : 0
   const postStartupMs = firstFreshMs !== null && durationMs > firstFreshMs ? durationMs - firstFreshMs : 0
@@ -212,11 +216,18 @@ export function reviewSerialReceipt(input: string | Record<string, unknown>): Se
           : 'Check USB hub congestion, Pi CPU load, and PX4 stream rates.',
       })
     }
-    if (knownBatteries > 0 && positions > 0 && firstFreshMs === null) {
+    if (knownBatteries > 0 && positions > 0 && (firstFreshMs === null || freshMs === 0)) {
       findings.push({
         severity: 'warn',
         message: 'Heartbeats, battery and local position arrived, but never overlapped inside the joint freshness window (0% jointly fresh).',
         action: 'Check PX4 stream rates (USB_MAV_MODE = 2) and serial link latency so all three messages stay within 1,000 ms of each other.',
+      })
+    }
+    else if (knownBatteries > 0 && positions > 0 && firstFreshMs !== null && firstFreshMs > windowMs * 3 && overallPercent < 80) {
+      findings.push({
+        severity: 'warn',
+        message: `Joint telemetry freshness took ${Math.round(firstFreshMs)} ms to establish (${overallPercent}% overall fresh).`,
+        action: 'Check startup stream cadence and GPS/battery acquisition latency before relying on the link.',
       })
     }
     if (terminalGapMs !== null && terminalGapMs > windowMs) {

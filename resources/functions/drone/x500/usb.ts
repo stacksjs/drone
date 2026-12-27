@@ -416,17 +416,32 @@ export function discoverSerialControllers(adapters: UsbScanAdapters = createLinu
     if (bucket) bucket.push(device)
     else groupedControllers.set(key, [device])
   }
+  const parseInterfaceHex = (device: DiscoveredSerialDevice): number => {
+    const raw = device.interfaceNumber ?? (device.preferredPath.includes('-if00') ? '00' : 'ff')
+    const parsed = Number.parseInt(raw, 16)
+    return Number.isFinite(parsed) ? parsed : 0xFF
+  }
   const controllers = [...groupedControllers.values()].map((group) => {
     if (group.length === 1) return group[0]!
     return [...group].sort((a, b) => {
-      const ia = a.interfaceNumber ?? (a.preferredPath.includes('-if00') ? '00' : '99')
-      const ib = b.interfaceNumber ?? (b.preferredPath.includes('-if00') ? '00' : '99')
-      return ia.localeCompare(ib) || a.ttyName.localeCompare(b.ttyName, undefined, { numeric: true })
+      return (parseInterfaceHex(a) - parseInterfaceHex(b)) || a.ttyName.localeCompare(b.ttyName, undefined, { numeric: true })
     })[0]!
   })
   const usbUartAdapters = devices.filter(d => d.recognized?.kind === 'usb-uart')
-  const serialZeroControllers = controllers.filter(d => d.serial === '0')
-  const duplicateSerialZero = serialZeroControllers.length > 1
+  const serialCounts = new Map<string, number>()
+  for (const controller of controllers) {
+    if (!controller.serial) continue
+    const key = /^0+$/.test(controller.serial) ? '0' : controller.serial
+    serialCounts.set(key, (serialCounts.get(key) ?? 0) + 1)
+  }
+  const duplicateSerialZero = (serialCounts.get('0') ?? 0) > 1
+  for (const device of devices) {
+    if (!device.serial) continue
+    const key = /^0+$/.test(device.serial) ? '0' : device.serial
+    if ((serialCounts.get(key) ?? 0) > 1) {
+      device.preferredPath = device.byPathPaths[0] ?? device.devPath
+    }
+  }
   const ambiguous = controllers.length > 1
   const uniqueController = controllers.length === 1 && !ambiguous ? controllers[0]! : null
   const modemManagerActive = adapters.isModemManagerActive()

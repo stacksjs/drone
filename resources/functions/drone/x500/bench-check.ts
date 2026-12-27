@@ -275,11 +275,11 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
     const fileName = basename(resolved)
     let item: BenchCheckItem
     let mode: 'params-file' | 'single-file' = 'single-file'
-    if (/sensors_status_imu.*\.csv$/i.test(fileName) || /px4-imu.*\.csv$/i.test(fileName)) item = await checkImuFile(resolved)
-    else if (/sensor_mag.*\.csv$/i.test(fileName) || /px4-compass.*\.csv$/i.test(fileName)) item = await checkCompassFile(resolved, compassSku)
-    else if (/battery_status.*\.csv$/i.test(fileName) || /px4-current.*\.csv$/i.test(fileName)) item = await checkCurrentFile(resolved, currentGapLimitUs)
-    else if (/vehicle_local_position.*\.csv$/i.test(fileName) || /px4-position.*\.csv$/i.test(fileName)) item = await checkPositionFile(resolved, positionLimitUs)
-    else if (/vehicle_gps_position.*\.csv$/i.test(fileName)) {
+    if (/(?:^|_)sensors_status_imu(?:_\d+)?\.csv$/i.test(fileName) || /px4-imu.*\.csv$/i.test(fileName)) item = await checkImuFile(resolved)
+    else if (/(?:^|_)sensor_mag(?:_\d+)?\.csv$/i.test(fileName) || /px4-compass.*\.csv$/i.test(fileName)) item = await checkCompassFile(resolved, compassSku)
+    else if (/(?:^|_)battery_status(?:_\d+)?\.csv$/i.test(fileName) || /px4-current.*\.csv$/i.test(fileName)) item = await checkCurrentFile(resolved, currentGapLimitUs)
+    else if (/(?:^|_)vehicle_local_position(?:_\d+)?\.csv$/i.test(fileName) || /px4-position.*\.csv$/i.test(fileName)) item = await checkPositionFile(resolved, positionLimitUs)
+    else if (/(?:^|_)vehicle_gps_position(?:_\d+)?\.csv$/i.test(fileName)) {
       item = {
         id: 'px4-position',
         title: 'Unpaired GPS position CSV',
@@ -320,11 +320,11 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
 
   const pickUnion = (...patterns: RegExp[]) => [...new Set(patterns.flatMap(pattern => pickAll(pattern)))].sort()
   const paramsFiles = pickAll(/\.params$/i)
-  const imuFiles = pickUnion(/sensors_status_imu.*\.csv$/i, /px4-imu.*\.csv$/i)
-  const magFiles = pickUnion(/sensor_mag.*\.csv$/i, /px4-compass.*\.csv$/i)
-  const currentFiles = pickUnion(/battery_status.*\.csv$/i, /px4-current.*\.csv$/i)
-  const posFiles = pickUnion(/vehicle_local_position.*\.csv$/i, /px4-position.*\.csv$/i)
-  const gpsFiles = pickAll(/vehicle_gps_position.*\.csv$/i)
+  const imuFiles = pickUnion(/(?:^|_)sensors_status_imu(?:_\d+)?\.csv$/i, /px4-imu.*\.csv$/i)
+  const magFiles = pickUnion(/(?:^|_)sensor_mag(?:_\d+)?\.csv$/i, /px4-compass.*\.csv$/i)
+  const currentFiles = pickUnion(/(?:^|_)battery_status(?:_\d+)?\.csv$/i, /px4-current.*\.csv$/i)
+  const posFiles = pickUnion(/(?:^|_)vehicle_local_position(?:_\d+)?\.csv$/i, /px4-position.*\.csv$/i)
+  const gpsFiles = pickAll(/(?:^|_)vehicle_gps_position(?:_\d+)?\.csv$/i)
   const massFiles = pickAll(/installed[-_]mass.*\.csv$/i)
   const receiptFiles = pickAll(/(serial[-_]?receipt|telemetry[-_]?receipt|connected).*\.(json|jsonl)$/i)
 
@@ -408,9 +408,8 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
   const posItems: BenchCheckItem[] = posFiles.length > 0
     ? await mapSequential(bounded(posFiles), file => checkPositionFile(file, positionLimitUs, matchGpsFile(file), gpsLimitUs))
     : [{ id: 'px4-position', title: 'Local position timing and validity', file: null, status: 'missing', summary: 'No vehicle_local_position CSV found (optional: ulog2csv -m vehicle_local_position).', concerns: [] }]
-  const unmatchedGpsItems: BenchCheckItem[] = gpsFiles
+  const unmatchedGpsItems: BenchCheckItem[] = bounded(gpsFiles)
     .filter(file => !matchedGps.has(file))
-    .slice(0, maxCategoryFiles)
     .map(file => ({
       id: 'px4-position',
       title: 'Unpaired GPS position CSV',

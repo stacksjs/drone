@@ -148,13 +148,17 @@ function cachedFileSha256(path: string, readBytes: () => Uint8Array | null, useD
   try {
     const realPath = realpathSync(path)
     const stat = statSync(realPath)
+    if (!stat.isFile() || stat.size < 0 || stat.size > maxImx500ModelBytes) return null
     if (cachedModelDigest && cachedModelDigest.path === path && cachedModelDigest.realPath === realPath && cachedModelDigest.dev === stat.dev && cachedModelDigest.ino === stat.ino && cachedModelDigest.size === stat.size && cachedModelDigest.mtimeMs === stat.mtimeMs && cachedModelDigest.ctimeMs === stat.ctimeMs) {
       return cachedModelDigest.sha256
     }
     const bytes = readBytes()
     if (!bytes) return null
     const sha256 = createHash('sha256').update(bytes).digest('hex')
-    cachedModelDigest = { path, realPath, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, sha256 }
+    const after = statSync(realPath)
+    if (after.isFile() && bytes.byteLength === stat.size && after.dev === stat.dev && after.ino === stat.ino && after.size === stat.size && after.mtimeMs === stat.mtimeMs && after.ctimeMs === stat.ctimeMs) {
+      cachedModelDigest = { path, realPath, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, sha256 }
+    }
     return sha256
   }
   catch {
@@ -739,6 +743,8 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
             { vid: '2dae', pid: null },
             { vid: '26ac', pid: null },
             { vid: '1209', pid: '5740' },
+            { vid: '1209', pid: '5741' },
+            { vid: '0483', pid: '5740' },
           ]
       const activeUdevLines = udevRule
         ? udevRule
@@ -749,7 +755,8 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
       const udevIgnoresPixhawk = targetPairs.every(({ vid, pid }) =>
         activeUdevLines.some((line) => {
           if (!/ENV\{ID_MM_DEVICE_IGNORE\}\s*=\s*(?:"1"|'1')/.test(line)) return false
-          if (!/SUBSYSTEM\s*==\s*(?:"(?:tty|usb)"|'(?:tty|usb)')/i.test(line)) return false
+          // ModemManager evaluates ID_MM_DEVICE_IGNORE on the USB device node; tty-only rules are insufficient.
+          if (!/SUBSYSTEM\s*==\s*(?:"usb"|'usb')/i.test(line)) return false
           const lower = line.toLowerCase()
           const matchesVendor = new RegExp(`attrs?\\{idvendor\\}\\s*==\\s*["']${vid}["']`).test(lower)
           if (!matchesVendor) return false

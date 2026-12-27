@@ -10,6 +10,6 @@ export async function openPiAiCameraPayload(options: { project?: string, fullRes
   let python: string
   try { python = resolveCameraPython() }
   catch (error) { throw new PayloadCaptureError('invalid', error instanceof Error ? error.message : 'DRONE_CAMERA_PYTHON must be an absolute path') }
-  return openCameraPayloadProcess({ command: [python, '-u', worker, '--payload',
+  return openCameraPayloadProcess({ command: [python, '-u', worker, '--payload', '--parent-pid', String(process.pid),
     ...(options.fullResolution ? ['--full-still'] : [])], evidence: 'hardware', sessionId: options.sessionId, fullResolution: options.fullResolution })
 }
