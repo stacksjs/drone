@@ -43,6 +43,12 @@ test('a carrier that fails after a spoiled receipt keeps that transfer uncertain
   }
 }, 120000)
 
+test('a source that fails after it has finished does not undo the handover', () => {
+  const run = simulateCargoFleetFaults({ failures: [{ carrier: 'source', kind: 'kill', atMs: 26000 }], receipt: { transfer: 'delivery', kind: 'late', delayMs: 100 } })
+  expect([run.status, run.source.runtime.status, run.ownership.owner]).toEqual(['completed', 'completed', 'final-parcel-actor'])
+  expect(run.source.runtime.trace.rows.at(-1)!.observation.nowMs).toBeLessThan(26000)
+}, 30000)
+
 test('a combination needs something to go wrong, and each thing only once', () => {
   const kill = { carrier: 'source', kind: 'kill', atMs: 4000 }, receipt = { transfer: 'intake', kind: 'foreign', delayMs: 0 }
   for (const input of [null, {}, { failures: [], receipt: null }, { failures: [kill] }, { failures: kill, receipt: null }, { failures: [kill, { ...kill, atMs: 8000 }], receipt: null }, { failures: [kill], receipt: null, extra: 1 }, { failures: [kill], get receipt() { return null } }, { failures: Array.from({ length: 3 }, () => kill), receipt: null }])

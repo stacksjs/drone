@@ -31,6 +31,7 @@ The [single-carrier guide](cargo-delivery.md) retains the wider operations evide
 ./buddy cargo:fleet --scenario intake-receipt-loss --inspect
 ./buddy cargo:fleet --fail source:kill:12500 --inspect
 ./buddy cargo:fleet --receipt delivery:late:400 --inspect
+./buddy cargo:fleet --fail source:kill:12500,receiver:host-loss:20000 --receipt station:foreign --inspect
 ```
 
 The command emits one JSON line, at most 16 KiB. Exit 0 means the modeled routes and
@@ -187,7 +188,8 @@ tag and inspector are modeled and nobody's identity is checked.
 
 `--fail <carrier:kind:ms>` runs the nominal handover and fails one carrier for good at the chosen time. The
 carrier is `source` or `receiver`, and the time is in milliseconds, in steps of 4. In code this is
-`simulateCargoFleetFailure({ carrier, kind, atMs })`. It cannot be combined with another scenario or saved halfway.
+`simulateCargoFleetFailure({ carrier, kind, atMs })`. It cannot be combined with
+another `--scenario` or saved halfway.
 
 | Kind | What stops |
 | --- | --- |
@@ -217,8 +219,8 @@ carrier falls where it is: this model has no parachute, no gliding descent and n
 
 `--receipt <transfer:kind[:ms]>` runs the nominal handover and spoils the receipt of one transfer: `station`,
 `intake` or `delivery`. The parcel itself moves as usual. In code this is
-`simulateCargoFleetReceipt({ transfer, kind, delayMs })`. Only one of `--receipt`, `--fail` and another
-scenario can be used at a time.
+`simulateCargoFleetReceipt({ transfer, kind, delayMs })`. It cannot be combined with
+another `--scenario` or saved halfway either.
 
 | Kind | What the carrier sees | Result |
 | --- | --- | --- |
@@ -231,6 +233,17 @@ receiver waits about 0.16 s for its intake receipt. A receipt after that changes
 `uncertain`, the carrier lands at its alternate and an inspection finds the parcel. While the station
 receipt is uncertain, the station does not move the parcel and the receiver never takes it.
 `tests/unit/cargo-fleet-receipts.test.ts` covers each kind at each transfer.
+
+## Two things at once
+
+`--fail` takes two failures separated by a comma, and `--receipt` can be added to either form. In code this is
+`simulateCargoFleetFaults({ failures, receipt })`, with up to two failures and one receipt or `null`.
+
+The rules above still hold: mass is conserved, no record claims a parcel that did not arrive, and an inspection
+finds the parcel or names a failed carrier that is still moving. A carrier that has not failed itself lands with
+its motors off. If both carriers fail, neither has to land in a chosen place. A failure set for after a carrier has
+finished changes nothing: the source is done about 23 s into the nominal handover.
+`tests/unit/cargo-fleet-double-failures.test.ts` covers pairs of failures, and failures after a spoiled receipt.
 
 ## Retained world and explicit transport decisions
 
@@ -336,13 +349,13 @@ backup continuation, both-link braking, the host/grant gap and uncertain loaded 
 `tests/unit/cargo-fleet-cli.test.ts` executes the native Buddy command and its bounded wire.
 `tests/unit/cargo-fleet-operator.test.ts` exercises same-session recovery, braking,
 foreign/stale/replayed decisions, close reentry, retained output observations and the
-grant/execution gap. `tests/unit/cargo-fleet-failures.test.ts` fails either carrier at each stage, and `tests/unit/cargo-fleet-receipts.test.ts` spoils each receipt. `tests/unit/cargo-fleet-control-cli.test.ts` exercises native command
+grant/execution gap. `tests/unit/cargo-fleet-failures.test.ts` fails either carrier at each stage, `tests/unit/cargo-fleet-receipts.test.ts` spoils each receipt, and `tests/unit/cargo-fleet-double-failures.test.ts` combines them. `tests/unit/cargo-fleet-control-cli.test.ts` exercises native command
 exits and bounded reports. `tests/unit/cargo-fleet-checkpoint.test.ts` stops and restores runs at five phases and
 with operator decisions. `scripts/qualify-cargo-fleet-cli.ts` exercises all sixteen scenarios (one nominal, eleven fault or
 degraded cases, and four cases with a slow or blocking source), four operator cases, four inspections and two stopped runs through a copied standalone binary outside the
 checkout and retains output hashes and factual outcomes.
 
-These cases do not cover a complete fleet fault envelope. Two failures at once, manual
+These cases do not cover a complete fleet fault envelope. Three or more failures, manual
 intervention at every phase, broader navigation degradation and containment campaigns,
 general rendezvous and richer fleet planning
 remain open under [#25](https://github.com/stacksjs/drone/issues/25) and its dependencies.
