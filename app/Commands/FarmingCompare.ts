@@ -3,6 +3,7 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { reviewFenceWalk } from '../../resources/functions/drone/agriculture/fence-walk'
 import { compareScouting, pestChecksLimit, scoutingByteLimit } from '../../resources/functions/drone/agriculture/scouting'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'farming:compare <survey> <checks>',
@@ -13,9 +14,11 @@ export default defineCommand({
   },
   async handle(options, survey, checks) {
     try {
-      const plan = options.drawPlan === undefined ? undefined : await readMissionFile(options.drawPlan, { maxBytes: 1024, preserveBom: true })
-      if (options.fenceManifestSha256 !== undefined) {
-        const report = await reviewFenceWalk(survey, checks, options.fenceManifestSha256, plan)
+      const drawPlanPath = optionalStringOption(options.drawPlan, 'Invalid --draw-plan')
+      const fenceManifestSha256 = optionalStringOption(options.fenceManifestSha256, 'Invalid --fence-manifest-sha256')
+      const plan = drawPlanPath === undefined ? undefined : await readMissionFile(drawPlanPath, { maxBytes: 1024, preserveBom: true })
+      if (fenceManifestSha256 !== undefined) {
+        const report = await reviewFenceWalk(survey, checks, fenceManifestSha256, plan)
         await printAsync(JSON.stringify(report))
         const spans = report.wholeSpans
         process.exitCode = spans.bothGroupsChecked && !spans.unchecked && !spans.unknownCoverage

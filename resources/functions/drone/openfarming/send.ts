@@ -1,4 +1,5 @@
 import type { Answer, OpenFarmingClient } from './client'
+import { LocalPictureError } from './client'
 import { constants } from 'node:fs'
 import { access, open, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
@@ -38,16 +39,26 @@ function outcome(answer: Answer): Outcome {
  * each once it has arrived. It can be stopped and started at any time: what
  * was sent is marked, and sending something twice changes nothing.
  */
+const localPictureCodes = new Set(['ENOENT', 'ELOOP', 'ENOTDIR', 'EISDIR', 'EACCES'])
+function isLocalPictureError(error: unknown): boolean {
+  if (error instanceof LocalPictureError || error instanceof RangeError) return true
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  return typeof code === 'string' && localPictureCodes.has(code)
+}
+
 export async function sendRecordings(root: string, client: OpenFarmingClient, options: { now?: () => number, wait?: (ms: number) => Promise<unknown> } = {}): Promise<SendReport> {
   const now = options.now ?? Date.now
   const wait = options.wait ?? delay
   const report: SendReport = { sent: [], waiting: [], dropped: [], pictures: 0, stopped: null }
 
-  async function attempt(request: () => Promise<Answer>): Promise<Outcome> {
+  async function attempt(request: () => Promise<Answer>, treatLocalErrorsAsRefused = false): Promise<Outcome> {
     for (let waits = 0; ; waits++) {
       let answer: Answer
       try { answer = await request() }
-      catch { return { stop: 'No connection to Open Farming' } }
+      catch (error) {
+        if (treatLocalErrorsAsRefused && isLocalPictureError(error)) return 'refused'
+        return { stop: 'No connection to Open Farming' }
+      }
       if (answer.status !== 429 || waits >= maximumWaits) return outcome(answer)
       const waitSeconds = typeof answer.retryAfterSeconds === 'number' && Number.isFinite(answer.retryAfterSeconds) && answer.retryAfterSeconds > 0
         ? Math.min(60, answer.retryAfterSeconds)
@@ -102,7 +113,7 @@ export async function sendRecordings(root: string, client: OpenFarmingClient, op
     for (const [index, picture] of flight.pictures.entries()) {
       // Marked, not deleted: the number of every other picture depends on this one.
       if (await exists(`${picture.file}.sent`)) continue
-      const step = await attempt(() => client.sendPicture(id, index + 1, picture))
+      const step = await attempt(() => client.sendPicture(id, index + 1, picture), true)
       if (typeof step === 'object') { report.stopped = step.stop; break }
       if (step === 'later') { report.stopped = `Flight ${id} is no longer known`; break }
       await writeMarker(`${picture.file}.sent`)

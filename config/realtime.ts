@@ -31,25 +31,30 @@ function parseEnvInt(value: unknown, fallback: number, min: number, max: number)
   return parsed
 }
 
+function parseEnvEnum<const T extends readonly string[]>(value: unknown, allowed: T, fallback: T[number]): T[number] {
+  const normalized = String(value ?? '').trim()
+  return (allowed as readonly string[]).includes(normalized) ? normalized as T[number] : fallback
+}
+
 // Helper variables for union literal types
-const realtimeMode = String(env.REALTIME_MODE || 'server')
-const broadcastDriver = String(env.BROADCAST_DRIVER || 'bun')
-const broadcastScheme = String(env.BROADCAST_SCHEME || 'ws')
+const realtimeMode = parseEnvEnum(env.REALTIME_MODE, ['server', 'serverless'] as const, 'server')
+const broadcastDriver = parseEnvEnum(env.BROADCAST_DRIVER, ['socket', 'pusher', 'bun', 'reverb', 'ably'] as const, 'bun')
+const broadcastScheme = parseEnvEnum(env.BROADCAST_SCHEME, ['ws', 'wss'] as const, 'ws')
 
 export default {
   enabled: false,
 
   // Deployment mode: 'server' (ts-broadcasting) or 'serverless' (API Gateway)
-  mode: realtimeMode as 'serverless' | 'server',
+  mode: realtimeMode,
 
   // Legacy driver option (for backward compatibility)
-  driver: broadcastDriver as 'socket' | 'pusher' | 'bun' | 'reverb' | 'ably',
+  driver: broadcastDriver,
 
   // Server mode configuration (ts-broadcasting)
   server: {
-    host: String(env.BROADCAST_HOST || '0.0.0.0'),
+    host: String(env.BROADCAST_HOST || '127.0.0.1'),
     port: parseEnvInt(env.BROADCAST_PORT, 6001, 1, 65535),
-    scheme: broadcastScheme as 'ws' | 'wss',
+    scheme: broadcastScheme,
     driver: 'bun',
 
     // Redis adapter for horizontal scaling

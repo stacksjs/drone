@@ -5,7 +5,7 @@ import { bootstrapDroneEnv } from '../../resources/functions/drone/x500/env'
 import { formatPiSystemdUnit, formatX500UdevRules } from '../../resources/functions/drone/x500/px4-profile'
 import type { X500RegionId } from '../../resources/functions/drone/x500/regions'
 import { formatX500RegionGuide } from '../../resources/functions/drone/x500/regions'
-import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
+import { optionalBooleanOption, optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'x500:setup',
@@ -21,6 +21,15 @@ export default defineCommand({
   async handle(options) {
     try {
       const regionOption = optionalStringOption(options.region, 'Select --region us or eu-de (eu/de aliases accepted)')
+      const printUdev = optionalBooleanOption(options.printUdev, 'Invalid --print-udev flag') ?? false
+      const printService = optionalBooleanOption(options.printService, 'Invalid --print-service flag') ?? false
+      const rotateCameraToken = optionalBooleanOption(options.rotateCameraToken, 'Invalid --rotate-camera-token flag') ?? false
+      const showCameraToken = optionalBooleanOption(options.showCameraToken, 'Invalid --show-camera-token flag') ?? false
+      const json = optionalBooleanOption(options.json, 'Invalid --json flag') ?? false
+      const infoModes = Number(Boolean(regionOption)) + Number(printUdev) + Number(printService)
+      if (infoModes > 1 || (infoModes > 0 && (rotateCameraToken || showCameraToken))) {
+        throw new TypeError('Do not combine --region, --print-udev, or --print-service with each other or with token flags')
+      }
       if (regionOption) {
         const normalized = regionOption === 'eu' || regionOption === 'de' ? 'eu-de' : regionOption
         if (normalized !== 'us' && normalized !== 'eu-de') {
@@ -29,20 +38,20 @@ export default defineCommand({
         await printAsync(formatX500RegionGuide(normalized as X500RegionId))
         return
       }
-      if (options.printUdev) {
+      if (printUdev) {
         await printAsync(formatX500UdevRules().trimEnd())
         return
       }
-      if (options.printService) {
+      if (printService) {
         const bunPath = process.execPath.startsWith('/') ? process.execPath : undefined
         await printAsync(formatPiSystemdUnit({ workdir: process.cwd(), bunPath }).trimEnd())
         return
       }
 
-      const envResult = bootstrapDroneEnv({ rotateCameraToken: Boolean(options.rotateCameraToken) })
+      const envResult = bootstrapDroneEnv({ rotateCameraToken })
       const doctor = runX500Doctor()
 
-      if (options.json) {
+      if (json) {
         await printAsync(JSON.stringify({
           kind: 'x500-setup-v1',
           env: {
@@ -67,7 +76,7 @@ export default defineCommand({
         `  APP_KEY:      ${envResult.generatedAppKey ? 'generated' : 'already set'}`,
         `  Camera token: ${envResult.generatedCameraToken ? 'generated (64 hex chars in .env)' : 'already set'}`,
       ]
-      if (options.showCameraToken && envResult.newlyGeneratedCameraToken) {
+      if (showCameraToken && envResult.newlyGeneratedCameraToken) {
         lines.push(`  New token:    ${envResult.newlyGeneratedCameraToken}`)
       }
       else if (envResult.generatedCameraToken) {

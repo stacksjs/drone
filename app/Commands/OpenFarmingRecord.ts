@@ -3,7 +3,7 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { startImx500 } from '../../resources/functions/drone/camera/imx500'
 import { recordFlight } from '../../resources/functions/drone/openfarming/record'
 import { openSerialTelemetry } from '../../resources/functions/drone/serial'
-import { optionalStringOption, parseStrictPositiveInt, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
+import { optionalBooleanOption, optionalStringOption, parseStrictNonNegativeInt, parseStrictPositiveInt, requirePathArg, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 import { createUdpAdapter } from '../../resources/functions/drone/udp'
 
 export default defineCommand({
@@ -21,6 +21,7 @@ export default defineCommand({
     const interrupt = () => { stop.abort() }
     let link: { read: () => ReturnType<ReturnType<typeof openSerialTelemetry>['read']>, close: () => void } | undefined
     try {
+      const recordingsPath = requirePathArg(recordings, 'Supply a valid recordings directory path')
       const driver = optionalStringOption(options.driver, 'Select px4 or ardupilot') ?? 'px4'
       if (driver !== 'px4' && driver !== 'ardupilot') throw new Error('Select px4 or ardupilot')
       const parsedMissionId = parseStrictPositiveInt(missionId, 'Name the flight by its number')
@@ -33,24 +34,25 @@ export default defineCommand({
       }
       const serial = optionalStringOption(options.serial, 'Select either a serial device or a loopback UDP port')
       const portOption = optionalStringOption(options.port, 'Select either a serial device or a loopback UDP port')
-      const port = portOption ?? '14551'
-      if (serial !== undefined && portOption !== undefined || !/^\d{1,5}$/.test(port) || Number(port) > 65535) throw new Error('Select either a serial device or a loopback UDP port')
+      const useCamera = optionalBooleanOption(options.camera, 'Invalid --no-camera flag') ?? true
+      if (serial !== undefined && portOption !== undefined) throw new Error('Select either a serial device or a loopback UDP port')
+      const parsedPort = parseStrictNonNegativeInt(portOption ?? '14551', 'Select either a serial device or a loopback UDP port', 65535)
       process.once('SIGINT', interrupt)
       process.once('SIGTERM', interrupt)
       if (serial === undefined) {
-        const udp = await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: Number(port) })
+        const udp = await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: parsedPort })
         link = udp
-        if (Number(port) === 0) await printAsync(`Receive-only ${driver} telemetry on 127.0.0.1:${udp.localPort}`)
+        if (parsedPort === 0) await printAsync(`Receive-only ${driver} telemetry on 127.0.0.1:${udp.localPort}`)
       }
       else {
         link = openSerialTelemetry({ device: serial, driver })
       }
       const result = await recordFlight({
-        root: recordings,
+        root: recordingsPath,
         missionId: parsedMissionId,
         origin: { latitudeDeg, longitudeDeg, ellipsoidHeightM: 0 },
         read: link.read,
-        ...(options.camera === false ? {} : { camera: startImx500 }),
+        ...(useCamera ? { camera: startImx500 } : {}),
         signal: stop.signal,
       })
       await printAsync(JSON.stringify(result ?? { recorded: false }))

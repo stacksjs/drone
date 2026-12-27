@@ -2,6 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseOwnedMissionTrace, resumeOwnedMission } from '../../resources/functions/drone/missions/recording'
 import { readMissionFile, writeMissionTrace } from '../../resources/functions/drone/missions/files'
+import { parseStrictJson } from '../../resources/functions/drone/shared/browser-files'
 import { requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
@@ -14,7 +15,7 @@ export default defineCommand({
       const source = await readMissionFile(checkpoint, { maxBytes: 16 * 1024 * 1024 }), trace = parseOwnedMissionTrace(source)
       const text = await readMissionFile(observation)
       let fresh: unknown
-      try { fresh = JSON.parse(text) }
+      try { fresh = parseStrictJson(text) }
       catch { throw new TypeError('Invalid mission observation JSON') }
       const engine = resumeOwnedMission(trace, fresh)
       const resumed = engine.trace()

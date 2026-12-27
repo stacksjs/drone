@@ -4,6 +4,7 @@ import { parseIntOption } from '@stacksjs/cli/parse'
 import type { AirEnergyControl } from '../../resources/functions/drone/vehicles/air'
 import { airEnergyControls, airScenarios, createAirProfile } from '../../resources/functions/drone/vehicles/air'
 import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
+import { requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 export default defineCommand({
   name: 'air:simulate',
   description: 'Exercise our aerodynamic fixed-wing trainer on the owned sensor, estimator, mission and authority runtime',
@@ -14,10 +15,12 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const result = runVehicleSimulation(createAirProfile(options.scenario, { energyControl: options.energyControl as AirEnergyControl }), { scenario: options.scenario, seconds: parseIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 }) })
+      const scenario = requireStringOption(options.scenario ?? 'nominal', 'Select a single valid air scenario')
+      const energyControl = requireStringOption(options.energyControl ?? 'bounded-energy-v1', 'Select a single valid energy control') as AirEnergyControl
+      const result = runVehicleSimulation(createAirProfile(scenario, { energyControl }), { scenario, seconds: parseIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 }) })
       const { trace, path, ...report } = result
       await printAsync(JSON.stringify({ ...report, recordedMissionRows: trace.rows.length, evaluatedPathRows: path.length }, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
-      const expected = ['nominal', 'crosswind'].includes(options.scenario) ? 'completed' : options.scenario === 'host-loss' ? 'host-lost' : 'blocked'
+      const expected = ['nominal', 'crosswind'].includes(scenario) ? 'completed' : scenario === 'host-loss' ? 'host-lost' : 'blocked'
       if (result.status !== expected) process.exitCode = 1
     }
     catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }

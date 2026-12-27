@@ -4,6 +4,7 @@ import { herdByteLimit } from '../../resources/functions/drone/agriculture/herd'
 import { reviewHerdOriginals, reviewHerdSplit, scoreHerdBoxes } from '../../resources/functions/drone/agriculture/herd-boxes'
 import { assessHerdTrial } from '../../resources/functions/drone/agriculture/herd-trial'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'farming:herd-split <inventory>',
@@ -19,7 +20,12 @@ export default defineCommand({
   async handle(options, inventory) {
     try {
       const read = (path: string) => readMissionFile(path, { maxBytes: herdByteLimit, preserveBom: true })
-      const { predictions, inventorySha256, labels, predictionsSha256, evidence, pixelsSha256 } = options
+      const predictions = optionalStringOption(options.predictions, 'Invalid --predictions')
+      const inventorySha256 = optionalStringOption(options.inventorySha256, 'Invalid --inventory-sha256')
+      const labels = optionalStringOption(options.labels, 'Invalid --labels')
+      const predictionsSha256 = optionalStringOption(options.predictionsSha256, 'Invalid --predictions-sha256')
+      const evidence = optionalStringOption(options.evidence, 'Invalid --evidence')
+      const pixelsSha256 = optionalStringOption(options.pixelsSha256, 'Invalid --pixels-sha256')
       if ((labels === undefined) !== (predictionsSha256 === undefined)) throw new TypeError()
       if ((evidence !== undefined && predictions !== undefined) !== (pixelsSha256 !== undefined)) throw new TypeError()
       const csvInventory = await read(inventory)

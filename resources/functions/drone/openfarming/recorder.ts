@@ -68,9 +68,16 @@ export function startFlightRecording(options: {
   mkdirSync(root, { recursive: true, mode: 0o700 })
   if (existsSync(directory)) throw new Error(`Flight ${missionId} already has a recording`)
   mkdirSync(directory, { mode: 0o700 })
-  makeRoom(root, directory)
-  const startMs = (options.nowMs ?? (() => performance.now()))()
-  writeFileSync(join(directory, 'flight.json'), JSON.stringify({ version: 1, missionId, startedAt: (options.wallClock ?? (() => new Date()))().toISOString() }), { mode: 0o600 })
+  let startMs: number
+  try {
+    makeRoom(root, directory)
+    startMs = (options.nowMs ?? (() => performance.now()))()
+    writeFileSync(join(directory, 'flight.json'), JSON.stringify({ version: 1, missionId, startedAt: (options.wallClock ?? (() => new Date()))().toISOString() }), { mode: 0o600 })
+  }
+  catch (error) {
+    rmSync(directory, { recursive: true, force: true })
+    throw error
+  }
 
   /** The newest position, for pictures. The track keeps one a second of them. */
   let latest: { atMs: number, point: TrackPoint } | undefined
@@ -190,21 +197,25 @@ async function fileExistsAsync(filePath: string): Promise<boolean> {
 /** Directories of recorded flights, the oldest first. */
 export function recordedFlights(root: string): string[] {
   if (!existsSync(root)) return []
-  return readdirSync(root, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && flightDirectory.test(entry.name))
-    .map(entry => {
-      const fullPath = join(root, entry.name)
-      const info = statSync(fullPath)
-      let about: { startedAt?: unknown } | undefined
-      try { about = parseJson(readBoundedUtf8Sync(join(fullPath, 'flight.json'), maxSidecarBytes)) as { startedAt?: unknown } | undefined }
-      catch { about = undefined }
-      const started = typeof about?.startedAt === 'string' ? Date.parse(about.startedAt) : Number.NaN
-      const at = Number.isFinite(started) ? started : (info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs)
-      const numeric = Number(entry.name.replace(/^flight-/, ''))
-      return { path: fullPath, at, numeric: Number.isSafeInteger(numeric) ? numeric : Number.MAX_SAFE_INTEGER }
-    })
-    .sort((a, b) => a.at - b.at || a.numeric - b.numeric || a.path.localeCompare(b.path))
-    .map(entry => entry.path)
+  const rows: { path: string, at: number, numeric: number }[] = []
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !flightDirectory.test(entry.name)) continue
+    const fullPath = join(root, entry.name)
+    let info: ReturnType<typeof statSync>
+    try { info = statSync(fullPath) }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+      throw error
+    }
+    let about: { startedAt?: unknown } | undefined
+    try { about = parseJson(readBoundedUtf8Sync(join(fullPath, 'flight.json'), maxSidecarBytes)) as { startedAt?: unknown } | undefined }
+    catch { about = undefined }
+    const started = typeof about?.startedAt === 'string' ? Date.parse(about.startedAt) : Number.NaN
+    const at = Number.isFinite(started) ? started : (info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs)
+    const numeric = Number(entry.name.replace(/^flight-/, ''))
+    rows.push({ path: fullPath, at, numeric: Number.isSafeInteger(numeric) ? numeric : Number.MAX_SAFE_INTEGER })
+  }
+  return rows.sort((a, b) => a.at - b.at || a.numeric - b.numeric || a.path.localeCompare(b.path)).map(entry => entry.path)
 }
 
 /** Async version of `recordedFlights` for upload loops. */
@@ -219,7 +230,12 @@ export async function recordedFlightsAsync(root: string): Promise<string[]> {
   for (const entry of entries) {
     if (!entry.isDirectory() || !flightDirectory.test(entry.name)) continue
     const fullPath = join(root, entry.name)
-    const info = await stat(fullPath)
+    let info: Awaited<ReturnType<typeof stat>>
+    try { info = await stat(fullPath) }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+      throw error
+    }
     let about: { startedAt?: unknown } | undefined
     try { about = parseJson(await readBoundedUtf8Async(join(fullPath, 'flight.json'), maxSidecarBytes)) as { startedAt?: unknown } | undefined }
     catch { about = undefined }

@@ -1,6 +1,7 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { rootWalk } from '../../resources/functions/drone/agriculture/root-export'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'farming:roots <plan> <directory>',
@@ -8,7 +9,9 @@ export default defineCommand({
   options: { '--checks <path>': 'Private folder of readings named by depth in mm', '--as-of <ms>': 'Review time in UTC milliseconds' },
   async handle(options, plan, directory) {
     try {
-      const report = await rootWalk(plan, directory, options.checks, options.asOf)
+      const checks = optionalStringOption(options.checks, 'Invalid --checks')
+      const asOf = optionalStringOption(options.asOf, 'Invalid --as-of')
+      const report = await rootWalk(plan, directory, checks, asOf)
       await printAsync(JSON.stringify(report))
       process.exitCode = report.status === 'partial' ? 2 : 0
     }

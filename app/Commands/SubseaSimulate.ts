@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
-import { parseNumberOption } from '@stacksjs/cli/parse'
+import { parseIntOption, parseNumberOption } from '@stacksjs/cli/parse'
 import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 import { createSubseaProfile, reduceSubseaInspection, subseaScenarios } from '../../resources/functions/drone/vehicles/subsea/index'
@@ -21,7 +21,7 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const seconds = parseNumberOption(options.seconds, { name: 'seconds', min: 2, max: 180 })
+      const seconds = parseIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 })
       const scenario = requireStringOption(options.scenario ?? 'nominal', 'Select a single valid subsea scenario') as SubseaScenario
       const inspectionPath = optionalStringOption(options.inspection, 'Supply a single --inspection file path')
       const uncertainty = {

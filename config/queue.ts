@@ -39,15 +39,21 @@ function parseEnvInt(value: unknown, fallback: number, min: number, max: number)
   return parsed
 }
 
+function parseEnvEnum<const T extends readonly string[]>(value: unknown, allowed: T, fallback: T[number]): T[number] {
+  const normalized = String(value ?? '').trim()
+  return (allowed as readonly string[]).includes(normalized) ? normalized as T[number] : fallback
+}
+
 // Helper to extract the queue driver with correct union type
-const queueDriver = String(env.QUEUE_DRIVER || 'sync')
-const failedDriver = String(env.QUEUE_FAILED_DRIVER || 'database')
+const queueDriver = parseEnvEnum(env.QUEUE_DRIVER, ['sync', 'database', 'redis', 'sqs', 'memory'] as const, 'sync')
+const failedDriver = parseEnvEnum(env.QUEUE_FAILED_DRIVER, ['database', 'redis'] as const, 'database')
+const queueLogLevel = parseEnvEnum(env.QUEUE_LOG_LEVEL, ['debug', 'info', 'warn', 'error', 'silent'] as const, 'info')
 
 export default {
   enabled: false,
 
   // Default queue driver: 'sync' | 'database' | 'redis' | 'sqs' | 'memory'
-  default: queueDriver as 'sync' | 'database' | 'redis' | 'sqs' | 'memory',
+  default: queueDriver,
 
   connections: {
     // Sync driver - executes jobs immediately (good for development)
@@ -79,7 +85,7 @@ export default {
       // Worker concurrency (number of jobs processed simultaneously)
       concurrency: parseEnvInt(env.QUEUE_CONCURRENCY, 5, 1, 1024),
       // Log level for queue operations
-      logLevel: String(env.QUEUE_LOG_LEVEL || 'info') as 'debug' | 'info' | 'warn' | 'error' | 'silent',
+      logLevel: queueLogLevel,
       // Enable distributed locking for job processing
       distributedLock: true,
       // Stalled job check interval (ms)
@@ -144,7 +150,7 @@ export default {
 
   // Failed jobs configuration
   failed: {
-    driver: failedDriver as 'database' | 'redis',
+    driver: failedDriver,
     table: 'failed_jobs',
     prefix: 'stacks:failed',
   },

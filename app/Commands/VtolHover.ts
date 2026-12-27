@@ -3,6 +3,7 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseIntOption } from '@stacksjs/cli/parse'
 import { createVtolHoverProfile, vtolHoverScenarios } from '../../resources/functions/drone/vehicles/vtol'
 import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
+import { optionalBooleanOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'vtol:hover',
@@ -14,9 +15,11 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const result = runVehicleSimulation(createVtolHoverProfile(options.scenario, { electrical: options.electrical }), { scenario: options.scenario, seconds: parseIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 }) })
+      const scenario = requireStringOption(options.scenario ?? 'hover', 'Select a single valid VTOL hover scenario')
+      const electrical = optionalBooleanOption(options.electrical, 'Invalid --electrical flag') ?? false
+      const result = runVehicleSimulation(createVtolHoverProfile(scenario, { electrical }), { scenario, seconds: parseIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 }) })
       const { trace, path, ...report } = result
-      const expectedStatus = options.scenario === 'hover' ? 'completed' : options.scenario === 'host-loss' ? 'host-lost' : 'blocked'
+      const expectedStatus = scenario === 'hover' ? 'completed' : scenario === 'host-loss' ? 'host-lost' : 'blocked'
       const observedFlight = path.some(row => row.truthPositionM[2] < -1 && row.actuators.slice(0, 4).some(n => n > 0))
       const boardNeutral = result.board.actuators.every(n => n === 0) && result.board.expiresAtMs === null
       const hoverOnly = path.every(row => row.actuators.slice(4).every(n => n === 0))

@@ -45,7 +45,14 @@ export async function recordFlight(options: {
           try {
             source = options.camera?.({
               onFrame(frame, image) {
-                if (image) active.picture(new Uint8Array(Buffer.from(image.slice(image.indexOf(',') + 1), 'base64')), frame.capturedAtMs)
+                if (!image || camera === 'failed') return
+                try {
+                  active.picture(new Uint8Array(Buffer.from(image.slice(image.indexOf(',') + 1), 'base64')), frame.capturedAtMs)
+                }
+                catch {
+                  camera = 'failed'
+                  try { source?.close() } catch {}
+                }
               },
               onError() { camera = 'failed' },
             })

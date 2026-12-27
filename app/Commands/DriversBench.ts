@@ -2,6 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
 import { runDriverProtocolBench } from '../../resources/functions/drone/drivers/bench'
+import { optionalBooleanOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 export default defineCommand({
   name: 'drivers:bench',
   description: 'Exercise acknowledged commands, parameters and missions against a scripted local protocol peer',
@@ -13,7 +14,11 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const result = await runDriverProtocolBench({ driver: options.driver as AutopilotDriverId, transport: options.transport as 'udp' | 'tcp', signed: options.signed, dropFirstAck: options.dropFirstAck })
+      const driver = requireStringOption(options.driver ?? 'ardupilot', 'Select --driver ardupilot or px4')
+      const transport = requireStringOption(options.transport ?? 'udp', 'Select --transport udp or tcp')
+      const signed = optionalBooleanOption(options.signed, 'Invalid --signed flag')
+      const dropFirstAck = optionalBooleanOption(options.dropFirstAck, 'Invalid --drop-first-ack flag')
+      const result = await runDriverProtocolBench({ driver: driver as AutopilotDriverId, transport: transport as 'udp' | 'tcp', signed, dropFirstAck })
       // eslint-disable-next-line
       await printAsync(JSON.stringify(result, (key, value) => typeof value === 'bigint' ? String(value) : value, 2))
     }

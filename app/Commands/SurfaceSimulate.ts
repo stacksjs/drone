@@ -1,8 +1,8 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
-import { parseNumberOption, parseOptionalNumberOption } from '@stacksjs/cli/parse'
+import { parseIntOption, parseNumberOption, parseOptionalNumberOption } from '@stacksjs/cli/parse'
 import { writePrivateFile } from '@stacksjs/storage/private-file'
-import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
+import { optionalBooleanOption, optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 import { createSurfaceProfile, reduceSurfaceSurvey, surfaceScenarios } from '../../resources/functions/drone/vehicles/surface/index'
 import type { SurfaceScenario } from '../../resources/functions/drone/vehicles/surface/index'
 import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
@@ -21,19 +21,20 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const seconds = parseNumberOption(options.seconds, { name: 'seconds', min: 2, max: 180 })
+      const seconds = parseIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 })
       const scenario = requireStringOption(options.scenario ?? 'nominal', 'Select a single valid surface scenario') as SurfaceScenario
       const surveyPath = optionalStringOption(options.survey, 'Supply a single --survey file path')
+      const skipTiltedPings = optionalBooleanOption(options.skipTiltedPings, 'Invalid --skip-tilted-pings flag') ?? false
       const run = runVehicleSimulation(createSurfaceProfile(scenario), { scenario, seconds })
       let exportedSoundings = 0
       if (surveyPath) {
         const uncertainty = {
           positionSigmaM: parseNumberOption(options.positionSigma, { name: 'position-sigma', min: 0, max: 10 }),
-          timeSigmaMs: parseNumberOption(options.clockSigma, { name: 'clock-sigma', min: 0, max: 100 }),
+          timeSigmaMs: parseNumberOption(options.clockSigma, { name: 'clock-sigma', min: 1, max: 100 }),
           attitudeSigmaRad: parseNumberOption(options.attitudeSigma, { name: 'attitude-sigma', min: 0, max: 0.1 }),
         }
         const heaveSigmaM = parseOptionalNumberOption(options.heaveSigma, { name: 'heave-sigma', min: 0, max: 1 })
-        const survey = reduceSurfaceSurvey(run.path, uncertainty, { ...(options.skipTiltedPings ? { tiltedPings: 'skip' as const } : {}), ...(heaveSigmaM === undefined ? {} : { heave: { source: 'estimated-position' as const, sigmaM: heaveSigmaM } }) })
+        const survey = reduceSurfaceSurvey(run.path, uncertainty, { ...(skipTiltedPings ? { tiltedPings: 'skip' as const } : {}), ...(heaveSigmaM === undefined ? {} : { heave: { source: 'estimated-position' as const, sigmaM: heaveSigmaM } }) })
         await writePrivateFile(surveyPath, `${JSON.stringify(survey, null, 2)}\n`, { exclusive: true, syncDir: true })
         exportedSoundings = survey.soundings.length
       }

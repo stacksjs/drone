@@ -3,6 +3,7 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseEnumOption, parseIntOption, parseOptionalIntOption, parseOptionalNumberOption } from '@stacksjs/cli/parse'
 import type { ReferenceDrive, ReferencePlant } from '../../resources/functions/drone/controls/reference-plant'
 import { controlScenarios, simulateMultirotor } from '../../resources/functions/drone/controls/simulation'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 export default defineCommand({
   name: 'controls:simulate',
   description: 'Run the owned estimator and multirotor controller in a bounded rigid-body simulation',
@@ -17,7 +18,9 @@ export default defineCommand({
   async handle(options) {
     try {
       const scenario = parseEnumOption(options.scenario, controlScenarios, { name: 'scenario' })
-      const result = simulateMultirotor({ scenario, seconds: parseIntOption(options.seconds, { name: 'seconds', min: 2, max: 60 }), sensorDelayMs: parseOptionalIntOption(options.sensorDelayMs, { name: 'sensor-delay-ms', min: 0, max: 200 }), plant: options.plant as ReferencePlant | undefined, drive: options.drive as ReferenceDrive | undefined, openCircuitV: parseOptionalNumberOption(options.batteryV, { name: 'battery-v', min: 13.2, max: 16.8 }) })
+      const plant = optionalStringOption(options.plant, 'Supply a single --plant value') as ReferencePlant | undefined
+      const drive = optionalStringOption(options.drive, 'Supply a single --drive value') as ReferenceDrive | undefined
+      const result = simulateMultirotor({ scenario, seconds: parseIntOption(options.seconds, { name: 'seconds', min: 2, max: 60 }), sensorDelayMs: parseOptionalIntOption(options.sensorDelayMs, { name: 'sensor-delay-ms', min: 0, max: 200 }), plant, drive, openCircuitV: parseOptionalNumberOption(options.batteryV, { name: 'battery-v', min: 13.2, max: 16.8 }) })
       // eslint-disable-next-line
       await printAsync(JSON.stringify(result, (key, value) => typeof value === 'bigint' ? String(value) : value, 2))
     }

@@ -2,6 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { PiPowerOption } from '../../resources/functions/drone/x500/budget'
 import { estimateX500Budget, formatX500BudgetEstimate } from '../../resources/functions/drone/x500/budget'
+import { optionalBooleanOption, optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 function optNum(value: unknown): number | undefined {
   if (value === undefined) return undefined
@@ -30,10 +31,12 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const piPower = (options.piPower ?? 'pololu-gpio') as PiPowerOption
-      if (!['pololu-gpio', 'usb-pd-5v5a', 'bench-27w'].includes(piPower)) {
+      const rawPiPower = optionalStringOption(options.piPower, 'Select --pi-power pololu-gpio, usb-pd-5v5a, or bench-27w') ?? 'pololu-gpio'
+      const json = optionalBooleanOption(options.json, 'Invalid --json flag') ?? false
+      if (!['pololu-gpio', 'usb-pd-5v5a', 'bench-27w'].includes(rawPiPower)) {
         throw new TypeError('Select --pi-power pololu-gpio, usb-pd-5v5a, or bench-27w')
       }
+      const piPower = rawPiPower as PiPowerOption
       const estimate = estimateX500Budget({
         airframeGrams: optNum(options.airframeG),
         batteryGrams: optNum(options.batteryG),
@@ -45,7 +48,7 @@ export default defineCommand({
         companionWatts: optNum(options.piWatts),
         piPower,
       })
-      if (options.json) await printAsync(JSON.stringify(estimate, null, 2))
+      if (json) await printAsync(JSON.stringify(estimate, null, 2))
       else await printAsync(formatX500BudgetEstimate(estimate))
       if (estimate.status === 'over-limit') process.exitCode = 2
     }

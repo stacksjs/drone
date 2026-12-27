@@ -2,6 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseOptionalIntOption } from '@stacksjs/cli/parse'
 import { runVtolSimulation, vtolSimulationPhases, vtolSimulationScenarios } from '../../resources/functions/drone/vehicles/vtol/simulation'
+import { optionalBooleanOption, optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'vtol:simulate',
@@ -14,7 +15,10 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const report = runVtolSimulation(options.scenario, { seconds: parseOptionalIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 }), electrical: options.electrical, phase: options.phase })
+      const scenario = requireStringOption(options.scenario ?? 'nominal', 'Select a single valid VTOL scenario')
+      const phase = optionalStringOption(options.phase, 'Select a single valid VTOL phase')
+      const electrical = optionalBooleanOption(options.electrical, 'Invalid --electrical flag') ?? false
+      const report = runVtolSimulation(scenario, { seconds: parseOptionalIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 }), electrical, phase })
       await printAsync(JSON.stringify(report, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
       if (!report.demonstrationMatched) process.exitCode = 1
     }

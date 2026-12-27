@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseJsonText } from '@stacksjs/router/json'
 import { compareFarmCosts, farmCostsByteLimit } from '../../resources/functions/drone/agriculture/costs'
 import { airframeByteLimit } from '../../resources/functions/drone/agriculture/airframe-costs'
 import { analyzeFarmCosts } from '../../resources/functions/drone/agriculture/cost-ledger'
@@ -7,6 +8,7 @@ import { crewByteLimit } from '../../resources/functions/drone/agriculture/crew-
 import { linkSurveyCosts } from '../../resources/functions/drone/agriculture/survey-cost-link'
 import { importSurveyField } from '../../resources/functions/drone/mapping/field'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'farming:costs <ledger>',
@@ -22,14 +24,20 @@ export default defineCommand({
   },
   async handle(options, ledger) {
     try {
-      const crew = options.crew === undefined ? undefined : await readMissionFile(options.crew, { maxBytes: crewByteLimit, preserveBom: true })
-      const quotes = options.airframes === undefined ? undefined : await readMissionFile(options.airframes, { maxBytes: airframeByteLimit, preserveBom: true })
+      const crewPath = optionalStringOption(options.crew, 'Supply a single --crew file')
+      const airframesPath = optionalStringOption(options.airframes, 'Supply a single --airframes file')
+      const config = optionalStringOption(options.survey, 'Supply a single --survey file')
+      const surveyOption = optionalStringOption(options.surveyOption, 'Supply a single --survey-option name')
+      const surveyPacks = optionalStringOption(options.surveyPacks, 'Supply a single --survey-packs file')
+      const surveyField = optionalStringOption(options.surveyField, 'Supply a single --survey-field file')
+      const surveySeries = optionalStringOption(options.surveySeries, 'Supply a single --survey-series file')
+      const crew = crewPath === undefined ? undefined : await readMissionFile(crewPath, { maxBytes: crewByteLimit, preserveBom: true })
+      const quotes = airframesPath === undefined ? undefined : await readMissionFile(airframesPath, { maxBytes: airframeByteLimit, preserveBom: true })
       const text = await readMissionFile(ledger, { maxBytes: farmCostsByteLimit, preserveBom: true })
       const report = compareFarmCosts(text, crew, quotes)
-      const { survey: config, surveyOption, surveyPacks, surveyField, surveySeries } = options
       if ([surveyOption, surveyPacks, surveyField, surveySeries].some(value => value !== undefined) || config !== undefined) {
         if (!config || !surveyOption || !surveyPacks) throw new TypeError('Incomplete survey link')
-        const read = async (path: string) => JSON.parse(await readMissionFile(path))
+        const read = async (path: string) => parseJsonText(await readMissionFile(path), { rejectDuplicateKeys: true })
         const input = surveyField === undefined ? await read(config)
           : importSurveyField(await read(config), await readMissionFile(surveyField, { maxBytes: 262144, preserveBom: true }), 'campaign')
         const survey = linkSurveyCosts(analyzeFarmCosts(text), { option: surveyOption, config: input, packs: await read(surveyPacks), series: surveySeries === undefined ? undefined : await read(surveySeries) })

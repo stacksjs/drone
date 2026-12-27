@@ -10,7 +10,7 @@ import { readMissionFile } from '../../resources/functions/drone/missions/files'
 import { captureStillSeries } from '../../resources/functions/drone/payloads/series'
 import { prepareStillCorrection } from '../../resources/functions/drone/payloads/rectify'
 import { parseStrictJson } from '../../resources/functions/drone/shared/browser-files'
-import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
+import { optionalBooleanOption, optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'payloads:capture',
@@ -33,13 +33,15 @@ export default defineCommand({
       const rectifyPath = optionalStringOption(options.rectify, 'Supply a single --rectify file path')
       const framesRaw = optionalStringOption(options.frames, 'Supply a single --frames count')
       const projectPath = optionalStringOption(options.project, 'Supply a single --project directory path')
+      const fullStill = optionalBooleanOption(options.fullStill, 'Invalid --full-still flag') ?? false
+      const piHealth = optionalBooleanOption(options.piHealth, 'Invalid --pi-health flag') ?? false
       if (!['replay', 'imx500'].includes(driver)) throw new TypeError('Supply --output and a replay or imx500 driver')
-      if (options.fullStill && (driver !== 'imx500' || seriesPath !== undefined))
+      if (fullStill && (driver !== 'imx500' || seriesPath !== undefined))
         throw new TypeError('Full still requires one IMX500 exposure without a series')
       if ((seriesPath === undefined) !== (framesRaw === undefined)
         || seriesPath !== undefined && (driver !== 'imx500' || !rectifyPath || !/^[1-9][0-9]{0,2}$/.test(framesRaw!)))
         throw new TypeError('Series requires imx500, --rectify and an explicit --frames count')
-      if (options.piHealth && seriesPath === undefined) throw new TypeError('Pi health requires an IMX500 series')
+      if (piHealth && seriesPath === undefined) throw new TypeError('Pi health requires an IMX500 series')
       if (driver === 'replay') {
         if (rectifyPath !== undefined) throw new TypeError('Lens correction requires imx500')
         const result = await runPayloadBench()
@@ -48,13 +50,14 @@ export default defineCommand({
       }
       else {
         const correction = rectifyPath === undefined ? null
-          : prepareStillCorrection(await readMissionFile(rectifyPath, { preserveBom: true, maxBytes: 512 * 1024 }), options.fullStill)
+          : prepareStillCorrection(await readMissionFile(rectifyPath, { preserveBom: true, maxBytes: 512 * 1024 }), fullStill)
         const series: unknown = seriesPath === undefined ? undefined : parseStrictJson(await readMissionFile(seriesPath, { maxBytes: 4096 }))
-        const monitor = options.piHealth ? await startPiSeriesHealthAsync() : undefined
-        const adapter = await openPiAiCameraPayload({ project: projectPath, fullResolution: options.fullStill })
-        // This standalone acquisition command has no live owned sensor connection. Never invent a vehicle pose.
-        const session = createPayloadCaptureSession({ adapter, poses: createPayloadPoseTimeline() })
+        const monitor = piHealth ? await startPiSeriesHealthAsync() : undefined
+        const adapter = await openPiAiCameraPayload({ project: projectPath, fullResolution: fullStill })
+        let session: ReturnType<typeof createPayloadCaptureSession> | undefined
         try {
+          // This standalone acquisition command has no live owned sensor connection. Never invent a vehicle pose.
+          session = createPayloadCaptureSession({ adapter, poses: createPayloadPoseTimeline() })
           if (series !== undefined && correction) {
             const result = await captureStillSeries(session, correction, output, series, Number(framesRaw), monitor)
             await printAsync(payloadJson(result))
@@ -63,7 +66,10 @@ export default defineCommand({
           }
           await printAsync(payloadJson((await captureSingleStill(session, output, correction)).files))
         }
-        finally { session.close() }
+        finally {
+          if (session) session.close()
+          else adapter.close()
+        }
       }
     }
     catch (error) {

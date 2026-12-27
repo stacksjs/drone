@@ -1,9 +1,18 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { closeSync, constants, fstatSync, openSync, readSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, fsyncSync, openSync, readSync, writeSync } from 'node:fs'
 import { open } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import type { FlightRecording } from './recorder'
 import { withTimeoutSignal } from '../shared/browser-files'
 import { recordingLimits } from './recorder'
+
+/** Raised when a local recorded picture cannot be read or violates local upload limits. */
+export class LocalPictureError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'LocalPictureError'
+  }
+}
 
 /** What the vehicle carries, in the words Open Farming uses. */
 export const payloads = ['rgb', 'multispectral', 'thermal', 'lidar', 'hopper', 'speaker'] as const
@@ -58,6 +67,7 @@ export function createOpenFarmingClient(options: { url: string, key: string, fet
   const base = new URL(options.url)
   const local = base.hostname === 'localhost' || base.hostname === '127.0.0.1' || base.hostname === '[::1]'
   if (base.protocol !== 'https:' && !(local && base.protocol === 'http:')) throw new Error('Open Farming needs an https address')
+  if (base.username || base.password || base.search || base.hash) throw new Error('Open Farming URL must not include credentials, query, or fragment')
   if (!/^[\w-]{32,256}$/.test(options.key)) throw new Error('Invalid drone key')
   const send = options.fetch ?? fetch
 
@@ -79,8 +89,23 @@ export function createOpenFarmingClient(options: { url: string, key: string, fet
     finally { cleanup() }
     const message = [answer?.message, answer?.error].find(value => typeof value === 'string') as string | undefined
     const rawRetry = response.headers.get('retry-after')
-    const wait = rawRetry !== null && rawRetry.trim() !== '' ? Number(rawRetry) : Number.NaN
+    let wait = Number.NaN
+    if (rawRetry !== null && rawRetry.trim() !== '') {
+      const trimmed = rawRetry.trim()
+      const numeric = Number(trimmed)
+      if (Number.isFinite(numeric)) {
+        wait = numeric
+      }
+      else {
+        const retryAt = Date.parse(trimmed)
+        if (Number.isFinite(retryAt)) wait = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
+      }
+    }
     return { status: response.status, body: answer, message: message ?? null, retryAfterSeconds: Number.isFinite(wait) && wait >= 0 ? wait : null }
+  }
+
+  const assertMissionId = (missionId: number) => {
+    if (!Number.isSafeInteger(missionId) || missionId < 1) throw new RangeError('Invalid Open Farming mission ID')
   }
 
   return {
@@ -93,23 +118,34 @@ export function createOpenFarmingClient(options: { url: string, key: string, fet
       battery_percent: report.batteryPercent,
       ...(report.missionId ? { mission_id: report.missionId } : {}),
     }),
-    sendTrack: flight => post(`/api/drones/flights/${flight.missionId}/track`, { started_at: flight.startedAt, points: flight.points }),
+    sendTrack: (flight) => {
+      assertMissionId(flight.missionId)
+      return post(`/api/drones/flights/${flight.missionId}/track`, { started_at: flight.startedAt, points: flight.points })
+    },
     sendPicture: async (missionId, sequence, picture) => {
-      const handle = await open(picture.file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+      assertMissionId(missionId)
+      if (!Number.isSafeInteger(sequence) || sequence < 1) throw new RangeError('Invalid picture sequence')
       let bytes: Buffer
       try {
-        const stat = await handle.stat()
-        if (!stat.isFile() || stat.size > recordingLimits.pictureBytes) throw new RangeError('Picture exceeds Open Farming upload size limit')
-        bytes = Buffer.alloc(stat.size)
-        let offset = 0
-        while (offset < stat.size) {
-          const { bytesRead } = await handle.read(bytes, offset, stat.size - offset, null)
-          if (bytesRead <= 0) break
-          offset += bytesRead
+        const handle = await open(picture.file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+        try {
+          const stat = await handle.stat()
+          if (!stat.isFile() || stat.size > recordingLimits.pictureBytes) throw new LocalPictureError('Picture exceeds Open Farming upload size limit')
+          bytes = Buffer.alloc(stat.size)
+          let offset = 0
+          while (offset < stat.size) {
+            const { bytesRead } = await handle.read(bytes, offset, stat.size - offset, null)
+            if (bytesRead <= 0) break
+            offset += bytesRead
+          }
+          bytes = bytes.subarray(0, offset)
         }
-        bytes = bytes.subarray(0, offset)
+        finally { await handle.close() }
       }
-      finally { await handle.close() }
+      catch (error) {
+        if (error instanceof LocalPictureError) throw error
+        throw new LocalPictureError(error instanceof Error ? error.message : 'Unable to read local picture')
+      }
       return post(`/api/drones/flights/${missionId}/frames`, {
         sequence,
         offset_seconds: picture.offsetSeconds,
@@ -124,11 +160,32 @@ export function createOpenFarmingClient(options: { url: string, key: string, fet
 
 /** The secret this drone made on its first start. Whoever has it can speak as this drone. */
 export function droneKey(path: string): string {
+  const generated = Buffer.from(`${randomBytes(36).toString('base64url')}\n`, 'utf8')
+  let created = false
   try {
-    writeFileSync(path, `${randomBytes(36).toString('base64url')}\n`, { mode: 0o600, flag: 'wx' })
+    const wfd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
+    try {
+      let written = 0
+      while (written < generated.length) {
+        const n = writeSync(wfd, generated, written, generated.length - written)
+        if (n <= 0) throw new Error('Short write creating drone key')
+        written += n
+      }
+      fsyncSync(wfd)
+      created = true
+    }
+    finally { closeSync(wfd) }
   }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+  if (created && process.platform !== 'win32') {
+    try {
+      const dirFd = openSync(dirname(path), constants.O_RDONLY)
+      try { fsyncSync(dirFd) }
+      finally { closeSync(dirFd) }
+    }
+    catch {}
   }
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
@@ -139,8 +196,15 @@ export function droneKey(path: string): string {
       if ((stat.mode & 0o077) !== 0) throw new Error('Drone key file permissions must restrict group and world access (0600)')
     }
     const buf = Buffer.alloc(stat.size)
-    const read = readSync(fd, buf, 0, stat.size, 0)
-    return buf.subarray(0, read).toString('utf8').trim()
+    let offset = 0
+    while (offset < stat.size) {
+      const n = readSync(fd, buf, offset, stat.size - offset, offset)
+      if (n <= 0) break
+      offset += n
+    }
+    const key = buf.subarray(0, offset).toString('utf8').trim()
+    if (!/^[\w-]{32,256}$/.test(key)) throw new RangeError('Invalid drone key format')
+    return key
   }
   finally { closeSync(fd) }
 }

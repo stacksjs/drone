@@ -7,8 +7,19 @@ import { env } from '@stacksjs/env'
  * you may hover any of the options below and the definitions will be provided. In case
  * you have any questions, feel free to reach out via Discord or GitHub Discussions.
  */
+const validDbConnections = ['sqlite', 'mysql', 'postgres', 'dynamodb', 'singlestore', 'vitess', 'turso'] as const
+const dbConnection = validDbConnections.includes(env.DB_CONNECTION as typeof validDbConnections[number])
+  ? env.DB_CONNECTION as DatabaseConfig['default']
+  : 'sqlite'
+
+function envNumberOr(value: unknown, fallback: number): number {
+  if (value === undefined || value === null || value === '') return fallback
+  const n = Number(value)
+  return Number.isFinite(n) && n >= 0 ? n : fallback
+}
+
 export default {
-  default: (env.DB_CONNECTION || 'sqlite') as DatabaseConfig['default'],
+  default: dbConnection,
 
   /**
    * Where `buddy db:backup` copies each dump.
@@ -49,9 +60,9 @@ export default {
        * Connection pool. Omit any knob to leave the driver on its default.
        */
       pool: {
-        max: env.DB_POOL_MAX || 10,
-        idleTimeoutMs: env.DB_POOL_IDLE_TIMEOUT_MS || 30_000,
-        acquireTimeoutMs: env.DB_POOL_ACQUIRE_TIMEOUT_MS || 10_000,
+        max: envNumberOr(env.DB_POOL_MAX, 10),
+        idleTimeoutMs: envNumberOr(env.DB_POOL_IDLE_TIMEOUT_MS, 30_000),
+        acquireTimeoutMs: envNumberOr(env.DB_POOL_ACQUIRE_TIMEOUT_MS, 10_000),
       },
 
       /**
@@ -61,7 +72,7 @@ export default {
        * below is enabled.
        */
       replicas: env.DB_READ_HOSTS
-        ? env.DB_READ_HOSTS.split(',').map((host: string) => ({ host: host.trim() }))
+        ? env.DB_READ_HOSTS.split(',').map((host: string) => host.trim()).filter(Boolean).map((host: string) => ({ host }))
         : [],
     },
 
@@ -317,17 +328,17 @@ export default {
     /**
      * The threshold in milliseconds to mark a query as slow
      */
-    slowThreshold: env.DB_QUERY_LOGGING_SLOW_THRESHOLD || 100,
+    slowThreshold: envNumberOr(env.DB_QUERY_LOGGING_SLOW_THRESHOLD, 100),
 
     /**
      * How many days to keep query logs
      */
-    retention: env.DB_QUERY_LOGGING_RETENTION_DAYS || 7,
+    retention: envNumberOr(env.DB_QUERY_LOGGING_RETENTION_DAYS, 7),
 
     /**
      * How often to run the pruning job in hours
      */
-    pruneFrequency: env.DB_QUERY_LOGGING_PRUNE_FREQUENCY || 24,
+    pruneFrequency: envNumberOr(env.DB_QUERY_LOGGING_PRUNE_FREQUENCY, 24),
 
     /**
      * Patterns to exclude from logging

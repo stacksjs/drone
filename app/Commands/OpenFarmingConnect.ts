@@ -1,7 +1,7 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { createOpenFarmingClient, createSetupCode, droneKey, payloads } from '../../resources/functions/drone/openfarming/client'
-import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
+import { optionalStringOption, requirePathArg, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'openfarming:connect <keyFile>',
@@ -28,9 +28,12 @@ export default defineCommand({
         ? Number(rawBattery.trim())
         : Number.NaN
       if (!(batteryPercent >= 0 && batteryPercent <= 100)) throw new Error('Give the charge of the battery with --battery, from 0 to 100')
+      const keyPath = requirePathArg(keyFile, 'Supply a valid key file path')
       const url = optionalStringOption(options.url, 'Supply a single --url value') ?? 'https://openfarm.ing'
-      const client = createOpenFarmingClient({ url, key: droneKey(keyFile) })
-      const setupCode = optionalStringOption(options.code, 'Supply a single --code value') ?? createSetupCode()
+      const client = createOpenFarmingClient({ url, key: droneKey(keyPath) })
+      const rawCode = optionalStringOption(options.code, 'Supply a single --code value')
+      if (rawCode !== undefined && !/^[0-9A-HJKMNP-TV-Z]{8}$/.test(rawCode)) throw new RangeError('Invalid setup code format')
+      const setupCode = rawCode ?? createSetupCode()
       // In maintenance it is never handed a flight. This application records flights and flies none.
       const answer = await client.checkIn({ setupCode, serial, model, payload, batteryPercent, state: 'maintenance' })
       if (answer.status !== 200) throw new Error(answer.message ?? `Open Farming answered ${answer.status}`)

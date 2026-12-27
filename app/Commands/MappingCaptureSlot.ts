@@ -1,6 +1,7 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { captureSlot } from '../../resources/functions/drone/mapping/scheduled-capture'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'mapping:capture-slot <schedule> <sha256> <flight> <slot>',
@@ -10,7 +11,8 @@ export default defineCommand({
   },
   async handle(options, schedule, sha256, flight, slot) {
     try {
-      await printAsync(JSON.stringify(await captureSlot(schedule, sha256, flight, slot, options.project)))
+      const project = optionalStringOption(options.project, 'Supply a single --project path')
+      await printAsync(JSON.stringify(await captureSlot(schedule, sha256, flight, slot, project)))
       process.exitCode = 0
     }
     catch {
