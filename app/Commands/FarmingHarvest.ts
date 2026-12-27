@@ -53,7 +53,7 @@ export default defineCommand({
           await writePrivateFile(surveyPath, survey, { exclusive: true, syncDir: true })
         }
         catch (error) {
-          if (bundle?.directory) await rm(bundle.directory, { recursive: true, force: true }).catch(() => {})
+          if (bundle && fieldPath) await rm(fieldPath, { recursive: true, force: true }).catch(() => {})
           throw error
         }
       }

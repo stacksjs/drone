@@ -33,7 +33,7 @@ describe('Wave 8 Chunk 3: firmware, MAVLink, drivers and transports', () => {
 
     // W8-3.11: provisionSigning rejects before discovery without creating candidate signer
     const badKey = new Uint8Array(32).fill(0x5A)
-    await expect(protocol.provisionSigning({ key: badKey })).rejects.toMatchObject({ code: 'unavailable' })
+    await expect(protocol.provisionSigning({ key: badKey, linkId: 1, timestamp: () => 1n })).rejects.toMatchObject({ code: 'unavailable' })
 
     heartbeat()
     const discovered = protocol.discover()

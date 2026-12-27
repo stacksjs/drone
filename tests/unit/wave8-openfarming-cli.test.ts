@@ -12,9 +12,9 @@ describe('Wave 8 Chunk 11: OpenFarming, antenna tracker, CLI and config hardenin
     const client = createOpenFarmingClient({
       url: 'http://127.0.0.1:9999',
       key: 'a'.repeat(40),
-      fetch: async () => new Response(oversized, { status: 200 }),
+      fetch: (async () => new Response(oversized, { status: 200 })) as unknown as typeof fetch,
     })
-    const res = await client.checkIn({ serial: 's1', model: 'm1', payload: 'p1', state: 'idle', batteryPercent: 90 })
+    const res = await client.checkIn({ serial: 's1', model: 'm1', payload: 'rgb', state: 'docked', batteryPercent: 90 })
     expect(res.status).toBe(200)
     expect(res.body).toBeNull()
 

@@ -206,7 +206,7 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
         }
       }
     }
-    let owned: { artifact: ArtifactRow, event: EventRow }
+    let owned: { artifact: { version: number } }
     try {
       owned = await runPreFsTx(markFsTouched => transaction(async tx => {
         const access = await locked(tx, key, 'create'), current = await findArtifact(tx, access, artifactKey)

@@ -20,7 +20,14 @@ export const flowQualityPolicy = Object.freeze({
   maximumImageFlowRadS: 7,
   recoverSamples: 5,
 })
-export type FlowQualityPolicy = typeof flowQualityPolicy & { readonly maximumEpochGapMs?: number }
+export interface FlowQualityPolicy {
+  readonly maximumQuality: number
+  readonly minimumQuality: number
+  readonly qualityExponent: number
+  readonly maximumImageFlowRadS: number
+  readonly recoverSamples: number
+  readonly maximumEpochGapMs?: number
+}
 
 export interface FlowQualityReport {
   atMs: number

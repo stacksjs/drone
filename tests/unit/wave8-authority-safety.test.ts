@@ -12,14 +12,14 @@ import { createVehicleMeasurementQualifier } from '../../resources/functions/dro
 
 describe('Wave 8 Chunk 1 authority, safety, measurements and runtime guards', () => {
   test('output watchdog revoke advances minimum accepted epoch and rejects same-epoch frames', () => {
-    const watchdog = createOutputWatchdogKernel({
+    const base = { version: 1 as const, bootId: 55n, sessionId: 123n, epoch: 2, issuedAtMs: 100, expiresAtMs: 160, values: [5, 5] }
+    const watchdog = createOutputWatchdogKernel<typeof base & { sequence: number }>({
       bootId: 55n,
       sessionId: 123n,
       neutral: [0, 0],
       valid: () => true,
-      values: (f: { values: number[] }) => f.values,
+      values: f => f.values,
     })
-    const base = { version: 1 as const, bootId: 55n, sessionId: 123n, epoch: 2, issuedAtMs: 100, expiresAtMs: 160, values: [5, 5] }
     expect(watchdog.accept({ ...base, sequence: 1 }, 100)).toBe(true)
     expect(watchdog.snapshot().values).toEqual([5, 5])
     watchdog.revoke()

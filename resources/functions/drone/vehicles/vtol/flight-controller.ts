@@ -218,7 +218,7 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
           if (Math.hypot(...motion.windMps!) + motion.sampleRadiusMps! > vtolBackCaptureModel.maximumWindMps || Math.hypot(...motion.windMps!.map((n, i) => n - backForecast!.windMps![i]!)) + motion.sampleRadiusMps! > backForecast.windSampleRadiusMps!) invalid ||= 'forecast-wind-changed'
           lastPlanningSource = motion.sourceCapturedAtMs; lastPlanningFreshAt = c.nowMs
         }
-        else if (c.nowMs - (lastPlanningFreshAt ?? backForecast.atMs) > 120) invalid ||= 'capture-motion-stale'
+        else if (c.nowMs - (lastPlanningFreshAt ?? backForecast.observedAtMs) > 120) invalid ||= 'capture-motion-stale'
         invalid ||= resources.reason
         if (invalid) {
           backForecast = { ...backForecast, status: 'uncertain', reason: invalid, monitor: { observedAtMs: c.nowMs, sourceCapturedAtMs: motion.sourceCapturedAtMs, windMps: motion.windMps, windSampleRadiusMps: motion.sampleRadiusMps, battery: resources.battery, requiredWh: resources.requiredWh } }

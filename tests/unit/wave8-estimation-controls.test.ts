@@ -27,7 +27,7 @@ describe('Wave 8 Chunk 5: estimation and controls', () => {
       sigmaGauss: 0.01,
     })
     expect(res.accepted).toBe(false)
-    expect(res.reason).toBe('magnetic-disturbance')
+    if (!res.accepted) expect(res.reason).toBe('magnetic-disturbance')
 
     const saved = ekf.state()
     expect(() => ekf.restore({ ...saved, headingAtUs: saved.atUs + 1 })).toThrow(TypeError)

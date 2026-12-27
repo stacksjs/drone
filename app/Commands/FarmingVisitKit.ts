@@ -14,7 +14,7 @@ async function sourceRevision(): Promise<string> {
       stderrBytes: 65536,
       label: 'Visit kit source inspection',
     })
-    if (result.timedOut || result.exitCode !== 0) throw new Error('Git inspection failed for visit kit.')
+    if (result.exitCode !== 0) throw new Error('Git inspection failed for visit kit.')
     return result.stdout.trim()
   }
   const top = await git('rev-parse', '--show-toplevel')

@@ -43,8 +43,8 @@ describe('Wave 8 Chunk 14b: security-sensitive helper unit coverage', () => {
     expect(modeRequest('px4', 'guided')).toBeNull()
     expect(modeRequest('px4', 'takeoff')).toEqual({ params: [1, 4, 2], customMode: 4 * 0x10000 + 2 * 0x1000000 })
 
-    expect(parseLandedState({ version: 2, sequence: 1, systemId: 1, componentId: 1, messageId: 245, payload: new Uint8Array([0, 1]) })).toBe('on-ground')
-    expect(() => parseLandedState({ version: 2, sequence: 1, systemId: 1, componentId: 1, messageId: 245, payload: new Uint8Array([0, 99]) })).toThrow('Invalid landed state')
+    expect(parseLandedState({ version: 2, sequence: 1, systemId: 1, componentId: 1, id: 245, signed: false, payload: new Uint8Array([0, 1]) })).toBe('on-ground')
+    expect(() => parseLandedState({ version: 2, sequence: 1, systemId: 1, componentId: 1, id: 245, signed: false, payload: new Uint8Array([0, 99]) })).toThrow('Invalid landed state')
 
     expect(unsafeCommand('ardupilot', 400, [1, 21196])).toContain('Forced arming')
     expect(unsafeCommand('px4', 400, [0, 2989])).toContain('Forced arming')
@@ -55,9 +55,9 @@ describe('Wave 8 Chunk 14b: security-sensitive helper unit coverage', () => {
   it('W8-14.13: drivers/route-fence regionsBrokenAt detects inclusion and exclusion violations', () => {
     const regions = [
       { kind: 'circle' as const, rule: 'stay-inside' as const, center: { latitudeDeg: 37, longitudeDeg: -122 }, radiusM: 50 },
-      { kind: 'circle' as const, rule: 'stay-out' as const, center: { latitudeDeg: 37, longitudeDeg: -122 }, radiusM: 10 },
+      { kind: 'circle' as const, rule: 'stay-outside' as const, center: { latitudeDeg: 37, longitudeDeg: -122 }, radiusM: 10 },
     ]
-    // Inside stay-out circle (at center) -> breaks region 1
+    // Inside stay-outside circle (at center) -> breaks region 1
     expect(regionsBrokenAt({ latitudeDeg: 37, longitudeDeg: -122 }, regions)).toEqual([1])
     // Between 10 m and 50 m -> breaks neither
     expect(regionsBrokenAt({ latitudeDeg: 37.00025, longitudeDeg: -122 }, regions)).toEqual([])
@@ -103,12 +103,7 @@ describe('Wave 8 Chunk 14b: security-sensitive helper unit coverage', () => {
     expect(typeof adapters.isDialoutMember).toBe('function')
 
     const report = await runX500DoctorAsync({
-      platform: 'darwin',
-      arch: 'arm64',
-      cwd: process.cwd(),
-      readText: () => null,
-      exists: () => false,
-      runCommand: async () => ({ ok: false, stdout: '', stderr: '' }),
+      rootDir: process.cwd(),
     })
     expect(report.physicalFlightEnabled).toBe(false)
     expect(Array.isArray(report.checks)).toBe(true)

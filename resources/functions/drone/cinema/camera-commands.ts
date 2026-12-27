@@ -23,7 +23,13 @@ export const cameraCommandPolicy = Object.freeze({
    */
   minimumDriftSpanMs: 60000,
 })
-export type CameraCommandPolicy = typeof cameraCommandPolicy
+export interface CameraCommandPolicy {
+  readonly ackDeadlineMs: number
+  readonly maxAttempts: number
+  readonly clockSamples: number
+  readonly clockFastFraction: number
+  readonly minimumDriftSpanMs: number
+}
 
 /** `time-sync` does nothing at the camera; its acknowledgement only feeds the clock map. */
 export type CameraCommandKind = 'start-recording' | 'stop-recording' | 'trigger-still' | 'time-sync'
