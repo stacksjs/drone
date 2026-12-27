@@ -17,7 +17,7 @@ import { multirotorModel } from '../controls/model'
 import { createRigidBody } from '../controls/physics'
 import { createMultirotorPlant, createMultirotorProfile, createMultirotorSession } from '../vehicles/multirotor/profile'
 import { runVehicleSimulation } from '../vehicles/runtime'
-import { expectPlainRecord, validatePlainData } from '../shared/plain-data'
+import { expectPlainRecord, expectPlainRecordAsGiven, validatePlainData } from '../shared/plain-data'
 import { conductorBlowoutRad, createPowerLineGeometry, planPowerLineInspection } from './power-line'
 
 export const powerLineRaster = Object.freeze({ width: 256, height: 192 })
@@ -99,22 +99,22 @@ export function validatePowerLineFlightConfig(input: unknown): { config: PowerLi
   if (line.speedMps > 3) failPowerLineFlight('speed above 3 m/s')
   const exposureTimeUs = raw.exposureTimeUs
   if (!(typeof exposureTimeUs === 'number' && Number.isInteger(exposureTimeUs) && exposureTimeUs >= 10 && exposureTimeUs <= 10000)) failPowerLineFlight('exposure')
-  const rawPower = expectPlainRecord(raw.power, ['availableWh', 'reservePercent'], () => failPowerLineFlight('power'))
+  const rawPower = expectPlainRecordAsGiven(raw.power, ['availableWh', 'reservePercent'], () => failPowerLineFlight('power'))
   const availableWh = rawPower.availableWh, reservePercent = rawPower.reservePercent
   if (!(typeof availableWh === 'number' && Number.isFinite(availableWh) && availableWh >= 1 && availableWh <= 1000) || !(typeof reservePercent === 'number' && Number.isFinite(reservePercent) && reservePercent >= 26 && reservePercent <= 80)) failPowerLineFlight('power')
   if (!Array.isArray(raw.joints) || raw.joints.length > 16) failPowerLineFlight('joints')
   const ids = new Set<string>()
   const joints: PowerLineJoint[] = []
   for (const rawJoint of raw.joints) {
-    const j = expectPlainRecord(rawJoint, ['id', 'conductorId', 'alongM', 'halfLengthM', 'centiKelvin'], () => failPowerLineFlight('joint'))
+    const j = expectPlainRecordAsGiven(rawJoint, ['id', 'conductorId', 'alongM', 'halfLengthM', 'centiKelvin'], () => failPowerLineFlight('joint'))
     if (typeof j.id !== 'string' || !/^[a-z][a-z0-9-]{0,23}$/.test(j.id) || ids.has(j.id) || typeof j.conductorId !== 'string' || !line.conductors.some(k => k.id === j.conductorId)) failPowerLineFlight('joint identity')
     ids.add(j.id)
     if (!(typeof j.alongM === 'number' && Number.isFinite(j.alongM) && j.alongM >= 0 && j.alongM <= plan.spanM)
       || !(typeof j.halfLengthM === 'number' && Number.isFinite(j.halfLengthM) && j.halfLengthM > 0 && j.halfLengthM <= 2)
       || !(typeof j.centiKelvin === 'number' && Number.isInteger(j.centiKelvin) && j.centiKelvin >= 25000 && j.centiKelvin <= 50000)) failPowerLineFlight('joint')
-    joints.push({ id: j.id, conductorId: j.conductorId, alongM: j.alongM, halfLengthM: j.halfLengthM, centiKelvin: j.centiKelvin })
+    joints.push({ ...j } as unknown as PowerLineJoint)
   }
-  return { config: { version: 1, line, joints, exposureTimeUs, power: { availableWh, reservePercent } }, plan }
+  return { config: { version: 1, line, joints, exposureTimeUs, power: { ...rawPower } as unknown as PowerLineFlightConfig['power'] }, plan }
 }
 
 /** The mission the runtime flies: every station, home, and one landing route if a photo is not confirmed. */

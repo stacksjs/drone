@@ -4,12 +4,12 @@ import type { MissionPlan, MissionTask } from '../missions/plan'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { geodeticToEcef } from '../estimation/frames'
 import { validateMission } from '../missions/plan'
-import { expectPlainRecord } from '../shared/plain-data'
+import { expectPlainRecordAsGiven } from '../shared/plain-data'
 import { inspectionAssetPoint, inspectionSegmentSeparation } from './geometry'
 
 function fail(reason: string): never { throw new RangeError(`Invalid inspection: ${reason}`) }
 function record(v: unknown, keys: string[], name: string): Record<string, unknown> {
-  return expectPlainRecord(v, keys, () => fail(`${name} fields`))
+  return expectPlainRecordAsGiven(v, keys, () => fail(`${name} fields`))
 }
 function bounded(v: unknown, min: number, max: number, name: string): asserts v is number {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) fail(name)
@@ -30,7 +30,7 @@ export function createInspectionPlan(input: unknown): InspectionPlan {
   const centerM = a.centerM.map((n) => { bounded(n, -8, 8, 'asset center'); return n }) as SensorVector
   bounded(a.widthM, .2, 6, 'asset width'); bounded(a.heightM, .2, 5, 'asset height'); bounded(a.registrationSigmaM, .001, .1, 'registration uncertainty')
   if (centerM[2] + a.heightM / 2 > 0 || centerM[2] - a.heightM / 2 < -4.5) fail('asset vertical extent')
-  const asset: InspectionConfig['asset'] = { version: 1, id: a.id, revision: a.revision, kind: 'bridge-face', frame: 'LOCAL_NED', axes: 'EAST_UP_SOUTH', origin: { latitudeDeg: origin.latitudeDeg, longitudeDeg: origin.longitudeDeg, ellipsoidHeightM: origin.ellipsoidHeightM }, centerM, widthM: a.widthM, heightM: a.heightM, registrationSigmaM: a.registrationSigmaM }
+  const asset: InspectionConfig['asset'] = { ...a, origin: { ...origin }, centerM }
   bounded(c.standOffM, .8, 5, 'stand-off'); bounded(c.speedMps, .05, .6, 'speed')
   const cl = record(c.clearance, ['minSeparationM', 'bodyRadiusM', 'positionBoundM', 'assetMotionBoundM', 'brakingAccelerationMps2', 'reactionMs'], 'clearance') as unknown as InspectionConfig['clearance']
   bounded(cl.minSeparationM, .2, 2, 'minimum separation'); bounded(cl.bodyRadiusM, .22, 1, 'body radius'); bounded(cl.positionBoundM, .05, .5, 'position bound'); bounded(cl.assetMotionBoundM, .05, .5, 'asset motion bound'); bounded(cl.brakingAccelerationMps2, .1, 2, 'braking acceleration'); bounded(cl.reactionMs, 80, 500, 'reaction time')
@@ -54,9 +54,9 @@ export function createInspectionPlan(input: unknown): InspectionPlan {
     id(s.id)
     if (ids.has(s.id)) fail('duplicate station'); ids.add(s.id)
     bounded(s.uM, -asset.widthM / 2, asset.widthM / 2, 'station U'); bounded(s.vM, -asset.heightM / 2, asset.heightM / 2, 'station V')
-    stationInputs.push({ id: s.id, uM: s.uM, vM: s.vM })
+    stationInputs.push({ ...s })
     const assetPointM = inspectionAssetPoint(asset, s.uM, s.vM)
-    return { id: s.id, uM: s.uM, vM: s.vM, assetPointM, vehiclePositionM: [assetPointM[0] - c.standOffM, assetPointM[1], assetPointM[2]] as SensorVector }
+    return { ...s, assetPointM, vehiclePositionM: [assetPointM[0] - c.standOffM, assetPointM[1], assetPointM[2]] as SensorVector }
   })
   const rallyM: SensorVector = [0, 0, stations[0]!.vehiclePositionM[2]]
   const tasks: MissionTask[] = [{ id: 'takeoff', kind: 'takeoff', positionM: rallyM, timeoutMs: 15000, next: `station-${stations[0]!.id}` }]
@@ -66,7 +66,7 @@ export function createInspectionPlan(input: unknown): InspectionPlan {
     tasks.push({ id: `capture-${s.id}`, kind: 'loiter', positionM: s.vehiclePositionM, durationMs: 1000, timeoutMs: 5000, next: i + 1 < stations.length ? `station-${stations[i + 1]!.id}` : 'return' })
   }
   tasks.push({ id: 'return', kind: 'return', timeoutMs: 15000, next: 'land' }, { id: 'land', kind: 'land', positionM: [0, 0, 0], timeoutMs: 15000 })
-  const mission: MissionPlan = { version: 1, id: c.id, frame: 'LOCAL_NED', altitude: 'ORIGIN_RELATIVE_DOWN', terrain: 'FLAT_ORIGIN_PLANE', origin: { ...asset.origin }, fence: { radiusM: 12, minDownM: -4.5 }, rallyM, power: { availableWh: power.availableWh, hoverW: power.hoverW, reservePercent: power.reservePercent }, start: 'takeoff', speedMps: c.speedMps, tasks }
+  const mission: MissionPlan = { version: 1, id: c.id, frame: 'LOCAL_NED', altitude: 'ORIGIN_RELATIVE_DOWN', terrain: 'FLAT_ORIGIN_PLANE', origin: { ...asset.origin }, fence: { radiusM: 12, minDownM: -4.5 }, rallyM, power: { ...power }, start: 'takeoff', speedMps: c.speedMps, tasks }
   const validated = validateMission(mission)
   const inflatedClearanceM = cl.minSeparationM + cl.bodyRadiusM + cl.positionBoundM + cl.assetMotionBoundM + c.speedMps * cl.reactionMs / 1000 + c.speedMps ** 2 / (2 * cl.brakingAccelerationMps2)
   let previous: SensorVector = [0, 0, 0], minimumPlannedSeparationM = Infinity
@@ -79,13 +79,8 @@ export function createInspectionPlan(input: unknown): InspectionPlan {
   }
   if (minimumPlannedSeparationM < inflatedClearanceM) fail('route clearance including launch, return and landing')
   const config: InspectionConfig = {
-    version: 1, id: c.id, asset, stations: stationInputs, standOffM: c.standOffM, speedMps: c.speedMps,
-    clearance: { minSeparationM: cl.minSeparationM, bodyRadiusM: cl.bodyRadiusM, positionBoundM: cl.positionBoundM, assetMotionBoundM: cl.assetMotionBoundM, brakingAccelerationMps2: cl.brakingAccelerationMps2, reactionMs: cl.reactionMs },
-    quality: { maxGsdM: q.maxGsdM, maxBlurPx: q.maxBlurPx, minAssetFraction: q.minAssetFraction, maxPoseSigmaM: q.maxPoseSigmaM, maxAttitudeSigmaRad: q.maxAttitudeSigmaRad, maxStationOffsetM: q.maxStationOffsetM },
-    exposureTimeUs: c.exposureTimeUs,
-    power: { availableWh: power.availableWh, hoverW: power.hoverW, reservePercent: power.reservePercent },
-    calibration: structuredClone(calibration),
-    heldOut: structuredClone(c.heldOut),
+    ...c, asset, stations: stationInputs, clearance: { ...cl }, quality: { ...q }, power: { ...power },
+    calibration: structuredClone(calibration), heldOut: structuredClone(c.heldOut),
   }
   return { version: 1, config, stations, inflatedClearanceM, minimumPlannedSeparationM, mission: validated.plan, assumptions: ['Synthetic or operator-declared registration, never authenticated physical asset geometry.', 'Fixed south-facing rectangular bridge face, east/up face axes and fixed WGS84 LOCAL_NED origin.', 'Clearance applies to every straight planned segment with body radius, declared position/motion envelopes, reaction and braking.', 'Camera uses held-out calibration; physical camera, thermal radiometry and field inspection accuracy remain unverified.', 'Power reserve uses bounded mission timeout budget; abort inhibits modeled outputs without a controlled emergency landing.'] }
 }

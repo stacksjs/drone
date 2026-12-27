@@ -6,8 +6,8 @@ import type { SensorVector } from '../sensors/types'
 import type { SurveyConfig, SurveyLane, SurveyPlan, SurveyPoint } from './types'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { geodeticToEcef } from '../estimation/frames'
-import { expectPlainRecord } from '../shared/plain-data'
-import { volumeCross2D, volumeGeometryEpsilon, volumeOnSegment, volumeSegmentsTouch, volumeSignedArea } from '../volumes/geometry'
+import { expectPlainRecordAsGiven } from '../shared/plain-data'
+import { volumeCross2D, volumeGeometryEpsilon, volumeOnSegment, volumeSegmentsTouch } from '../volumes/geometry'
 
 // Untagged v1 plans budgeted diagonal transfers. Preserve both historical
 // arithmetic profiles only when rechecking the complete archived plan.
@@ -24,7 +24,7 @@ export function routeDistance(model: SurveyModel): DistanceModel {
 
 function fail(reason: string): never { throw new RangeError(`Invalid survey: ${reason}`) }
 function record(value: unknown, fields: string[], label: string): Record<string, unknown> {
-  return expectPlainRecord(value, fields, () => fail(`${label} fields`))
+  return expectPlainRecordAsGiven(value, fields, () => fail(`${label} fields`))
 }
 function bounded(value: unknown, min: number, max: number, label: string): asserts value is number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) fail(label)
@@ -32,7 +32,8 @@ function bounded(value: unknown, min: number, max: number, label: string): asser
 const cross = (a: SurveyPoint, b: SurveyPoint, c: SurveyPoint): number => volumeCross2D(a, b, c)
 const on = (a: SurveyPoint, b: SurveyPoint, p: SurveyPoint): boolean => volumeOnSegment(p, a, b)
 const intersects = (a: SurveyPoint, b: SurveyPoint, c: SurveyPoint, d: SurveyPoint): boolean => volumeSegmentsTouch(a, b, c, d)
-const area = (ring: SurveyPoint[]): number => Math.abs(volumeSignedArea(ring))
+// Archived plans are checked by planning again and comparing digests, so this sum must keep its exact rounding.
+function area(ring: SurveyPoint[]): number { return Math.abs(ring.reduce((sum, p, i) => { const q = ring[(i + 1) % ring.length]!; return sum + p[0] * q[1] - q[0] * p[1] }, 0)) / 2 }
 function inside(point: SurveyPoint, ring: SurveyPoint[]): boolean {
   let result = false
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -180,12 +181,12 @@ function surveyGeometry(input: unknown, model: DistanceModel, projection: 'recor
   bounded(power.availableWh, .1, 10000, 'available power'); bounded(power.hoverW, 100, 2000, 'hover power'); bounded(power.reservePercent, 25, 80, 'reserve')
   const c: SurveyConfig = {
     ...(raw as unknown as SurveyConfig),
-    origin: { latitudeDeg: origin.latitudeDeg, longitudeDeg: origin.longitudeDeg, ellipsoidHeightM: origin.ellipsoidHeightM },
+    origin: { ...origin },
     boundary,
     holes,
-    overlap: { front: overlap.front, side: overlap.side },
-    terrain: { downAtOriginM: terrain.downAtOriginM, gradient },
-    power: { availableWh: power.availableWh, hoverW: power.hoverW, reservePercent: power.reservePercent },
+    overlap: { ...overlap },
+    terrain: { ...terrain, gradient },
+    power: { ...power },
   }
   if (c.version !== 1 || typeof c.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(c.id)) fail('version or identifier')
   bounded(c.altitudeAglM, .5, 100, 'altitude'); bounded(c.maxGsdM, .001, 10, 'maximum GSD')

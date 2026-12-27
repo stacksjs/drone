@@ -19,6 +19,11 @@ const field = await Bun.file('examples/field-simulation.geojson').text()
 const config = importSurveyField(settings, field)
 const output = settings.calibration.output
 
+test('a plan keeps the exact area that archived surveys recorded', () => {
+  // Checking an archive plans again and compares digests, so the last digit counts.
+  expect(createSurveyCampaign(config).areaM2).toBe(12.000136088233173)
+})
+
 test('VGA midpoint images preserve every calibrated ray across motion and acknowledge on the modeled clock', () => {
   const plan = createSurveySortie(config, 1)
   const camera = createSurveyCamera(plan)

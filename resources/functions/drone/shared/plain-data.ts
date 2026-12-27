@@ -51,6 +51,16 @@ export function expectPlainRecord(value: unknown, keys: readonly string[], onErr
   return result
 }
 
+/**
+ * The same check, but the copy keeps the order the fields came in. Use it where a recorded digest covers the copy as
+ * JSON: another key order would make an older recording fail its own check.
+ */
+export function expectPlainRecordAsGiven(value: unknown, keys: readonly string[], onError: (reason?: string) => never): Record<string, unknown> {
+  const given = isPlainRecord(value) ? Object.keys(value) : []
+  const exact = given.length === keys.length && given.every(key => keys.includes(key))
+  return expectPlainRecord(value, exact ? given : keys, onError)
+}
+
 /** Reject lone UTF-16 surrogates before UTF-8 encoding. */
 export function assertWellFormedUtf16(text: string, onError: () => never): void {
   for (let index = 0; index < text.length; index++) {
