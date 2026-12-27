@@ -237,7 +237,6 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   function download<Item, Plan>(kind: PlanKind, parse: (frame: MavlinkFrame) => Item, build: (items: Item[]) => Plan, operationOptions: DriverOperationOptions, preservePlan = false) {
     const type = planTypes[kind]
     return run<Plan>(kind, operationOptions, o => {
-      pending!.keys.clear()
       if (kind === 'mission' && !preservePlan) { plan = null; planItems = null }
       completedDownload = null
       let count: number | null = null, id: number | null = null
@@ -305,11 +304,11 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   /** Asks for one message. The answer and its acknowledgement can arrive in either order. `parse` returns null for another device. */
   function requestMessage<T>(id: number, parse: (frame: MavlinkFrame) => T | null, operationOptions: DriverOperationOptions, { streamed = false, denied, lockToken }: { streamed?: boolean, denied?: T, lockToken?: symbol } = {}) {
     return run<T>('command:512', operationOptions, o => {
-      pending!.keys.clear()
       let acked = false, denials = 0, answer: T | null = null
       const finish = () => { if (acked && answer !== null) o.success(answer) }
       commandStage(o, 512, long(512, [id]), () => { acked = true; finish() })
       if (!pending) return
+      pending.keys.clear()
       const ackHandler = pending.receive
       o.receive(frame => {
         if (frame.id === id) { answer = parse(frame) ?? answer; finish() }
@@ -565,11 +564,11 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     async readMessageInterval(messageId: number, operationOptions: DriverOperationOptions = {}) {
       if (!Number.isInteger(messageId) || messageId < 0 || messageId > 0xFFFF) throw new RangeError('Message interval requires an ID that fits its 16-bit reply')
       return run<DriverMessageInterval>('command:510', operationOptions, o => {
-        pending!.keys.clear()
         let acked = false, interval: DriverMessageInterval | null = null
         const finish = () => { if (acked && interval) o.success(interval) }
         commandStage(o, 510, long(510, [messageId]), () => { acked = true; finish() })
         if (!pending) return
+        pending.keys.clear()
         const ackHandler = pending.receive
         o.receive(frame => {
           if (frame.id !== 244) return ackHandler(frame)
@@ -584,11 +583,11 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     /** Asks where the vehicle keeps the files that describe it. Use `readParameterCatalog` to read them. */
     async readComponentMetadata(operationOptions: DriverOperationOptions = {}) {
       return run<ComponentMetadataSource>('command:512', operationOptions, o => {
-        pending!.keys.clear()
         let acked = false, source: ComponentMetadataSource | null = null
         const finish = () => { if (acked && source) o.success(source) }
         commandStage(o, 512, long(512, [397]), () => { acked = true; finish() })
         if (!pending) return
+        pending.keys.clear()
         const ackHandler = pending.receive
         o.receive(frame => { if (frame.id === 397) { source = parseComponentMetadata(frame); finish() } else ackHandler(frame) })
       })
