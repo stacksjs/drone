@@ -51,7 +51,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 77340,
+      "endedAtMs": 77620,
       "consistent": true
     },
     {
@@ -64,7 +64,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 77840,
+      "endedAtMs": 78000,
       "consistent": true
     },
     {
@@ -77,7 +77,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 77780,
+      "endedAtMs": 77960,
       "consistent": true
     },
     {
@@ -142,7 +142,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 77580,
+      "endedAtMs": 77600,
       "consistent": true
     },
     {
@@ -181,7 +181,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 75160,
+      "endedAtMs": 75380,
       "consistent": true
     },
     {
@@ -194,7 +194,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 75900,
+      "endedAtMs": 75660,
       "consistent": true
     },
     {
@@ -207,7 +207,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 75940,
+      "endedAtMs": 75960,
       "consistent": true
     },
     {
@@ -233,7 +233,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61440,
       "windBeginsAtMs": 61444,
-      "endedAtMs": 75580,
+      "endedAtMs": 75740,
       "consistent": true
     },
     {
@@ -246,7 +246,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 72340,
+      "endedAtMs": 72360,
       "consistent": true
     },
     {
@@ -259,7 +259,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 72760,
+      "endedAtMs": 72740,
       "consistent": true
     },
     {
@@ -272,7 +272,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 72820,
+      "endedAtMs": 72740,
       "consistent": true
     },
     {
@@ -298,7 +298,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61440,
       "windBeginsAtMs": 61444,
-      "endedAtMs": 75020,
+      "endedAtMs": 75040,
       "consistent": true
     },
     {
@@ -324,7 +324,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 72080,
+      "endedAtMs": 70760,
       "consistent": true
     },
     {
@@ -337,7 +337,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 71860,
+      "endedAtMs": 71880,
       "consistent": true
     },
     {
@@ -389,7 +389,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 72760,
+      "endedAtMs": 72740,
       "consistent": true
     },
     {
@@ -402,7 +402,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 72820,
+      "endedAtMs": 72740,
       "consistent": true
     },
     {
@@ -428,7 +428,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61440,
       "windBeginsAtMs": 61444,
-      "endedAtMs": 75020,
+      "endedAtMs": 75040,
       "consistent": true
     },
     {
@@ -441,7 +441,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 75360,
+      "endedAtMs": 75160,
       "consistent": true
     },
     {
@@ -454,7 +454,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 75880,
+      "endedAtMs": 75660,
       "consistent": true
     },
     {
@@ -493,7 +493,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61440,
       "windBeginsAtMs": 61444,
-      "endedAtMs": 75580,
+      "endedAtMs": 75740,
       "consistent": true
     },
     {
@@ -571,7 +571,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 79160,
+      "endedAtMs": 79140,
       "consistent": true
     },
     {
@@ -584,7 +584,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 79440,
+      "endedAtMs": 79460,
       "consistent": true
     },
     {
@@ -610,7 +610,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 27280,
       "windBeginsAtMs": 27284,
-      "endedAtMs": 73940,
+      "endedAtMs": 73920,
       "consistent": true
     },
     {
@@ -636,7 +636,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 81300,
+      "endedAtMs": 81280,
       "consistent": true
     },
     {
@@ -649,7 +649,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 79080,
+      "endedAtMs": 79060,
       "consistent": true
     },
     {
@@ -662,7 +662,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 78980,
+      "endedAtMs": 79580,
       "consistent": true
     },
     {
@@ -675,7 +675,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 27280,
       "windBeginsAtMs": 27284,
-      "endedAtMs": 72920,
+      "endedAtMs": 74380,
       "consistent": true
     },
     {
@@ -753,7 +753,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61440,
       "windBeginsAtMs": 61444,
-      "endedAtMs": 75660,
+      "endedAtMs": 75680,
       "consistent": true
     },
     {
@@ -779,7 +779,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 71500,
+      "endedAtMs": 71480,
       "consistent": true
     },
     {
@@ -792,7 +792,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 71360,
+      "endedAtMs": 71380,
       "consistent": true
     },
     {
@@ -818,7 +818,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61440,
       "windBeginsAtMs": 61444,
-      "endedAtMs": 74840,
+      "endedAtMs": 74880,
       "consistent": true
     },
     {
@@ -831,7 +831,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 70940,
+      "endedAtMs": 70920,
       "consistent": true
     },
     {
@@ -883,7 +883,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61440,
       "windBeginsAtMs": 61444,
-      "endedAtMs": 75980,
+      "endedAtMs": 76000,
       "consistent": true
     },
     {
@@ -922,7 +922,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 71360,
+      "endedAtMs": 71380,
       "consistent": true
     },
     {
@@ -948,7 +948,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61440,
       "windBeginsAtMs": 61444,
-      "endedAtMs": 74840,
+      "endedAtMs": 74880,
       "consistent": true
     },
     {
@@ -1013,7 +1013,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61440,
       "windBeginsAtMs": 61444,
-      "endedAtMs": 75660,
+      "endedAtMs": 75680,
       "consistent": true
     },
     {
@@ -1039,7 +1039,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 79080,
+      "endedAtMs": 79060,
       "consistent": true
     },
     {
@@ -1052,7 +1052,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 79380,
+      "endedAtMs": 79580,
       "consistent": true
     },
     {
@@ -1065,7 +1065,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 27280,
       "windBeginsAtMs": 27284,
-      "endedAtMs": 72920,
+      "endedAtMs": 74380,
       "consistent": true
     },
     {
@@ -1130,7 +1130,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 27280,
       "windBeginsAtMs": 27284,
-      "endedAtMs": 69800,
+      "endedAtMs": 69820,
       "consistent": true
     },
     {
@@ -1611,7 +1611,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 75960,
+      "endedAtMs": 77340,
       "consistent": true
     },
     {
@@ -1624,7 +1624,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 77920,
+      "endedAtMs": 77940,
       "consistent": true
     },
     {
@@ -1637,7 +1637,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 77880,
+      "endedAtMs": 78140,
       "consistent": true
     },
     {
@@ -1650,7 +1650,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 27280,
       "windBeginsAtMs": 27284,
-      "endedAtMs": 74740,
+      "endedAtMs": 73160,
       "consistent": true
     },
     {
@@ -1689,7 +1689,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 77120,
+      "endedAtMs": 77220,
       "consistent": true
     },
     {
@@ -1806,7 +1806,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 77440,
+      "endedAtMs": 77460,
       "consistent": true
     },
     {
@@ -1819,7 +1819,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 77840,
+      "endedAtMs": 77820,
       "consistent": true
     },
     {
@@ -1832,7 +1832,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 77760,
+      "endedAtMs": 77840,
       "consistent": true
     },
     {
@@ -1845,7 +1845,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 27280,
       "windBeginsAtMs": 27284,
-      "endedAtMs": 79720,
+      "endedAtMs": 79820,
       "consistent": true
     },
     {
@@ -1884,7 +1884,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 72080,
+      "endedAtMs": 70760,
       "consistent": true
     },
     {
@@ -1897,7 +1897,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 71860,
+      "endedAtMs": 71880,
       "consistent": true
     },
     {
@@ -1936,7 +1936,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 77440,
+      "endedAtMs": 77460,
       "consistent": true
     },
     {
@@ -1949,7 +1949,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 77840,
+      "endedAtMs": 77820,
       "consistent": true
     },
     {
@@ -1962,7 +1962,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 77760,
+      "endedAtMs": 77840,
       "consistent": true
     },
     {
@@ -1975,7 +1975,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 27280,
       "windBeginsAtMs": 27284,
-      "endedAtMs": 79720,
+      "endedAtMs": 79820,
       "consistent": true
     },
     {
@@ -2079,7 +2079,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 77120,
+      "endedAtMs": 77220,
       "consistent": true
     },
     {
@@ -2131,7 +2131,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 79260,
+      "endedAtMs": 79240,
       "consistent": true
     },
     {
@@ -2222,7 +2222,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 80840,
+      "endedAtMs": 80820,
       "consistent": true
     },
     {
@@ -2248,7 +2248,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61400,
       "windBeginsAtMs": 61404,
-      "endedAtMs": 76980,
+      "endedAtMs": 77060,
       "consistent": true
     },
     {
@@ -2339,7 +2339,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 76260,
+      "endedAtMs": 76300,
       "consistent": true
     },
     {
@@ -2391,7 +2391,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": null,
       "windBeginsAtMs": 1000,
-      "endedAtMs": 70940,
+      "endedAtMs": 70920,
       "consistent": true
     },
     {
@@ -2443,7 +2443,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61440,
       "windBeginsAtMs": 61444,
-      "endedAtMs": 75980,
+      "endedAtMs": 76000,
       "consistent": true
     },
     {
@@ -2469,7 +2469,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 76260,
+      "endedAtMs": 76300,
       "consistent": true
     },
     {
@@ -2612,7 +2612,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 16980,
       "windBeginsAtMs": 16984,
-      "endedAtMs": 80840,
+      "endedAtMs": 80820,
       "consistent": true
     },
     {
@@ -2638,7 +2638,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 61400,
       "windBeginsAtMs": 61404,
-      "endedAtMs": 76980,
+      "endedAtMs": 77060,
       "consistent": true
     },
     {
@@ -2690,7 +2690,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 27280,
       "windBeginsAtMs": 27284,
-      "endedAtMs": 70020,
+      "endedAtMs": 70140,
       "consistent": true
     },
     {
@@ -2729,7 +2729,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 81200,
+      "endedAtMs": 81100,
       "consistent": true
     },
     {
@@ -3119,7 +3119,7 @@
       "boardNeutral": true,
       "phaseEnteredAtMs": 11220,
       "windBeginsAtMs": 11224,
-      "endedAtMs": 81200,
+      "endedAtMs": 81100,
       "consistent": true
     },
     {

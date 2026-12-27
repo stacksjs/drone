@@ -22,11 +22,12 @@ describe('Wave 7 Chunk 6 vehicle controllers, allocation, coverage and charge ha
     expect(() => guard.check(packet)).toThrow('subsea-sensor-replay')
   })
 
-  test('allocateVtolLift is continuous across tiny positive thrust near zero collective', () => {
+  test('allocateVtolLift is continuous across tiny positive thrust near zero collective without lifting off at zero', () => {
     const atZero = allocateVtolLift({ thrustN: 0, torqueNm: [0.4, 0, 0] })
     const nearZero = allocateVtolLift({ thrustN: 0.004, torqueNm: [0.4, 0, 0] })
-    expect(Math.abs(atZero.achieved.thrustN - nearZero.achieved.thrustN)).toBeLessThan(1e-6)
-    expect(Math.abs(atZero.achieved.torqueNm[0] - nearZero.achieved.torqueNm[0])).toBeLessThan(1e-6)
+    expect(atZero.rotorsN).toEqual([0, 0, 0, 0])
+    expect(Math.abs(atZero.achieved.thrustN - nearZero.achieved.thrustN)).toBeLessThan(0.01)
+    expect(Math.abs(atZero.achieved.torqueNm[0] - nearZero.achieved.torqueNm[0])).toBeLessThan(0.01)
   })
 
   test('planSiteCoverage computes exact workableAreaM2 with overlapping and outside keep-outs', () => {
