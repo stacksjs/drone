@@ -164,8 +164,8 @@ function utc(value: string | number | null) {
               <button type="button" @click="requestDeny(occurrence.dueUtcMs)" :disabled="!ready()" :aria-label="'Deny ' + flightName(occurrence.dueUtcMs)" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Deny</button>
             </div>
             <div :if="occurrence.state === 'awaiting-review' && confirmDenyDue() === occurrence.dueUtcMs" class="flex flex-wrap gap-3 items-center mt-5">
-              <button ref="confirmDenyBtn" type="button" @click="decide(occurrence, 'deny')" :disabled="!ready()" class="px-4 py-3 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-amber-200 disabled:opacity-40">Confirm deny</button>
-              <button type="button" @click="confirmDenyDue.set(null)" class="px-3 py-3 text-sm underline focus-visible:outline-emerald-200">Cancel</button>
+              <button ref="confirmDenyBtn" type="button" @click="decide(occurrence, 'deny')" :disabled="!ready()" :aria-label="'Confirm deny ' + flightName(occurrence.dueUtcMs)" class="px-4 py-3 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-amber-200 disabled:opacity-40">Confirm deny</button>
+              <button type="button" @click="confirmDenyDue.set(null)" :aria-label="'Cancel deny ' + flightName(occurrence.dueUtcMs)" class="px-3 py-3 text-sm underline focus-visible:outline-emerald-200">Cancel</button>
             </div>
             <button :if="occurrence.state === 'approved'" type="button" @click="decide(occurrence, 'consume')" :disabled="!ready() || isExpired(occurrence)" :aria-label="'Record approval used for ' + flightName(occurrence.dueUtcMs)" class="mt-5 px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Record approval used</button>
           </li>

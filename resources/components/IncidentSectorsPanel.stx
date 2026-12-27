@@ -151,8 +151,8 @@ function confirmSectorAction() {
           </dl>
           <div class="flex flex-wrap gap-3 mt-4"><button :for="action in sector.actions" :key="action" type="button" @click="sectorAction(sector.id, action)" :disabled="!ready() || (action === 'offer' && !sectorRecipient()) || (action === 'report' && !validSectorCoverage())" :aria-label="`${sectorActionText(action)} for ${sector.id}`" :data-sector-action="action" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">{{ sectorActionText(action) }}</button></div>
           <div :if="confirmAction()?.sectorId === sector.id" class="flex flex-wrap gap-3 items-center mt-3">
-            <button ref="confirmActionBtn" type="button" @click="confirmSectorAction()" :disabled="!ready()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-amber-200 disabled:opacity-40">Confirm {{ sectorActionText(confirmAction()!.kind).toLowerCase() }}</button>
-            <button type="button" @click="confirmAction.set(null)" class="px-3 py-2.5 min-h-11 text-sm underline focus-visible:outline-emerald-200">Cancel</button>
+            <button ref="confirmActionBtn" type="button" @click="confirmSectorAction()" :disabled="!ready()" :aria-label="`Confirm ${sectorActionText(confirmAction()!.kind).toLowerCase()} for ${sector.id}`" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-amber-200 disabled:opacity-40">Confirm {{ sectorActionText(confirmAction()!.kind).toLowerCase() }}</button>
+            <button type="button" @click="confirmAction.set(null)" :aria-label="`Cancel ${sectorActionText(confirmAction()!.kind).toLowerCase()} for ${sector.id}`" class="px-3 py-2.5 min-h-11 text-sm underline focus-visible:outline-emerald-200">Cancel</button>
           </div>
           <p :if="sector.actions.includes('offer') && !sectorRecipient()" class="mt-2 text-neutral-400 text-xs">Choose a member in Offer to above before offering this sector.</p>
         </li>

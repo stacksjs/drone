@@ -6,7 +6,7 @@ import { demoFieldRepeat } from '../functions/drone/agriculture/field-repeat'
 
 const bus = state(getFarmDemoBus())
 const unsubscribe = subscribeFarmDemoBus(next => bus.set(next))
-const visible = derived(() => bus().costScene)
+const visible = memo(() => bus().costScene)
 
 const moveMinutes = state(0)
 const fieldWindow = state('120')
@@ -168,9 +168,9 @@ onDestroy(() => { unsubscribe() })
         <label class="flex gap-2 items-center justify-between">Charged packs<input id="charged-packs" x-model="chargedPacks" @focus="pausePlot()" :aria-invalid="!shortfalls()" :aria-describedby="!shortfalls() ? 'invalid-field' : undefined" inputmode="numeric" class="p-2 min-h-11 w-20 text-emerald-950 bg-white rounded-lg"></label>
         <label class="flex gap-2 items-center justify-between">Usable seconds per pack<input id="pack-seconds" x-model="packSeconds" @focus="pausePlot()" :aria-invalid="!shortfalls()" :aria-describedby="!shortfalls() ? 'invalid-field' : undefined" inputmode="numeric" class="p-2 min-h-11 w-20 text-emerald-950 bg-white rounded-lg"></label>
         <p>Try 720 seconds for 12 minutes with the camera fitted and reserve already set aside. The model allows up to 777 seconds. Extra packs cannot shorten a flight in these fixed routes.</p>
+        <p :if="!shortfalls()" id="invalid-field" role="alert">Enter whole numbers from 0 to 1440 minutes and 0 to 9999 packs. Use 0 to 777 whole seconds per pack.</p>
         <div aria-live="polite">
           <p :for="gap in shortfalls() ?? []" :key="gap.sites" :id="'shortfall-' + gap.sites">{{ gap.sites }} sites need {{ gap.minutes }} min and {{ gap.packs }} packs. Extra minutes needed · {{ gap.extraMinutes }}. Extra packs needed · {{ gap.extraPacks }}. Longest flight · {{ gap.longestSeconds }} s. Time over limit · {{ gap.extraSeconds }} s.</p>
-          <p :if="!shortfalls()" id="invalid-field" role="alert">Enter whole numbers from 0 to 1440 minutes and 0 to 9999 packs. Use 0 to 777 whole seconds per pack.</p>
         </div>
         <p>All layouts still fail simulator checks even with enough time and packs.</p>
         <p class="font-semibold text-lime-200">Other paid minutes per visit</p>
@@ -178,9 +178,9 @@ onDestroy(() => { unsubscribe() })
         <label class="flex gap-2 items-center justify-between">Round trip<input id="drive-time" x-model="driveTime" @focus="pausePlot()" :aria-invalid="!!(shortfalls() && !blockedVisit() && !trip())" :aria-describedby="shortfalls() && !blockedVisit() && !trip() ? 'invalid-visit' : undefined" inputmode="numeric" class="p-2 min-h-11 w-20 text-emerald-950 bg-white rounded-lg"></label>
         <label class="flex gap-2 items-center justify-between">Setup and packing<input id="setup-time" x-model="setupTime" @focus="pausePlot()" :aria-invalid="!!(shortfalls() && !blockedVisit() && !trip())" :aria-describedby="shortfalls() && !blockedVisit() && !trip() ? 'invalid-visit' : undefined" inputmode="numeric" class="p-2 min-h-11 w-20 text-emerald-950 bg-white rounded-lg"></label>
         <label class="flex gap-2 items-center justify-between">Processing and joining maps<input id="processing-time" x-model="processingTime" @focus="pausePlot()" :aria-invalid="!!(shortfalls() && !blockedVisit() && !trip())" :aria-describedby="shortfalls() && !blockedVisit() && !trip() ? 'invalid-visit' : undefined" inputmode="numeric" class="p-2 min-h-11 w-20 text-emerald-950 bg-white rounded-lg"></label>
+        <p :if="shortfalls() && !blockedVisit() && !trip()" role="alert" id="invalid-visit">Enter 0 to 1440 whole minutes in each field.</p>
         <div aria-live="polite">
           <p :if="blockedVisit()" id="blocked-visit">No layout fits. Check field time, charged packs and usable seconds per pack.</p>
-          <p :if="shortfalls() && !blockedVisit() && !trip()" role="alert" id="invalid-visit">Enter 0 to 1440 whole minutes in each field.</p>
           <p :for="bid in trip()?.prices ?? []" :key="bid.sites" :id="'transfer-' + bid.sites">{{ bid.sites }} sites · {{ bid.minutes }} min per visit · ${{ bid.dollars }} per season</p>
           <p id="trip-comparison" class="font-semibold text-lime-200">{{ trip()?.comparison ?? '' }}</p>
           <p id="trip-service">{{ trip()?.service ?? '' }}</p>
@@ -196,8 +196,9 @@ onDestroy(() => { unsubscribe() })
           </div>
           <label class="block">Missed flight · {{ lostRun() }} of 24<input id="lost-run" type="range" min="1" max="24" step="1" :value="lostRun()" @input="chooseLoss($event)" class="block min-h-11 w-full cursor-pointer"></label>
           <label class="flex gap-2 items-center justify-between">Seconds to check each landing<input id="review-seconds" x-model="reviewSeconds" @focus="pausePlot()" :aria-invalid="!reviewSecondsValid()" :aria-describedby="!reviewSecondsValid() ? 'recovery-invalid' : undefined" inputmode="numeric" class="p-2 min-h-11 w-20 text-emerald-950 bg-white rounded-lg"></label>
+          <p :if="!recovery() && !reviewSecondsValid()" id="recovery-invalid" role="alert" class="my-3">Enter 1 to 3600 whole seconds per check.</p>
           <div aria-live="polite" class="my-3">
-            <p :if="!recovery()" id="recovery-invalid" :role="!reviewSecondsValid() ? 'alert' : undefined">Load an example or check twelve-site access, time, crew and packs above. Enter 1 to 3600 whole seconds per check.</p>
+            <p :if="!recovery() && reviewSecondsValid()" id="recovery-invalid">Load an example or check twelve-site access, time, crew and packs above. Enter 1 to 3600 whole seconds per check.</p>
             <p :if="recovery()" id="lost-reading">Site {{ recovery()?.lost.site }} · {{ recovery()?.lost.frames }} missing photos · pack {{ recovery()?.lost.pack }} spent</p>
             <p :if="recovery()" id="retry-needs">Repeating here requires {{ recovery()?.packs }} packs and {{ recovery()?.required }} field minutes, including {{ recovery()?.extraMinutes }} extra minutes.</p>
             <p :if="recovery() && !recovery()?.fits" id="retry-short" class="font-semibold text-amber-200">Extra packs needed · {{ recovery()?.excess.packs }}. Extra seconds needed · {{ recovery()?.excess.fieldSeconds }}.</p>
@@ -218,10 +219,10 @@ onDestroy(() => { unsubscribe() })
           <label class="flex gap-2 items-center justify-between my-3">Seconds to mark one point in one photo<input id="mark-seconds" x-model="markSeconds" @focus="pausePlot()" :aria-invalid="!!(markerReady() && !markerBid())" :aria-describedby="markerReady() && !markerBid() ? 'marker-invalid' : undefined" inputmode="numeric" class="p-2 min-h-11 w-20 text-emerald-950 bg-white rounded-lg"></label>
           <label class="flex gap-2 items-center justify-between my-3">Seconds per ground position each visit<input id="place-seconds" x-model="placeSeconds" @focus="pausePlot()" :aria-invalid="!!(markerReady() && !markerBid())" :aria-describedby="markerReady() && !markerBid() ? 'marker-invalid' : undefined" inputmode="numeric" class="p-2 min-h-11 w-20 text-emerald-950 bg-white rounded-lg"></label>
           <p>Zero leaves out placing and surveying the markers. Try 60 seconds to see the effect. These are illustrative times.</p>
-          <button id="outside-markers" type="button" :aria-pressed="outsideMarkers()" @click="outsideMarkers.set(!outsideMarkers())" class="my-3 px-3 py-3 min-h-11 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-400 rounded-lg">{{ outsideMarkers() ? 'Remove outside access' : 'Assume access beyond the field' }}</button>
+          <button id="outside-markers" type="button" @click="outsideMarkers.set(!outsideMarkers())" class="my-3 px-3 py-3 min-h-11 border border-emerald-400 rounded-lg">{{ outsideMarkers() ? 'Remove outside access' : 'Assume access beyond the field' }}</button>
+          <p :if="markerReady() && !markerBid()" id="marker-invalid" role="alert">Enter whole seconds from 1 to 300 per observation and 0 to 3000 per position.</p>
           <div aria-live="polite">
             <p :if="!markerReady()" id="marker-blocked">Load an example or allow the selected centres and meet the time, pack and crew limits.</p>
-            <p :if="markerReady() && !markerBid()" id="marker-invalid" role="alert">Enter whole seconds from 1 to 300 per observation and 0 to 3000 per position.</p>
             <div :for="plan in markerBid()?.prices ?? []" :key="plan.layout" :id="'markers-' + plan.layout" class="mb-3 p-3 border border-emerald-700 rounded-lg">
               <h3 class="font-semibold text-lime-200">{{ plan.label }} · ${{ plan.dollars }} per season</h3>
               <p>{{ plan.positions }} positions, {{ plan.outside }} outside the field. {{ plan.observations }} image observations.</p>

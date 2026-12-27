@@ -224,7 +224,7 @@ onDestroy(() => { generation++; release() })
         <p class="mt-2">Select locations.geojson and 2 to 32 team copies together. Use the same survey and counting unit. Leave unvisited sites unchecked.</p>
       </details>
       <label for="ground-files" class="block mb-2 text-sm">Map and checks</label>
-      <input ref="groundFiles" id="ground-files" type="file" multiple accept=".csv,.geojson" @change="loadFiles($event)" :disabled="busy()" class="w-full text-sm">
+      <input ref="groundFiles" id="ground-files" type="file" multiple accept=".csv,.geojson" @change="loadFiles($event)" :disabled="busy()" :aria-invalid="!!message()" :aria-describedby="message() ? 'ground-error' : undefined" class="w-full text-sm">
       <p :if="busy()" role="status" class="mt-3 text-emerald-200 text-sm">Checking locations and ground checks...</p>
     </div>
     <div :if="walk() && teams().length" data-ground-teams class="mt-6 break-words">

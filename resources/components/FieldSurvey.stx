@@ -97,7 +97,7 @@ async function openField(event: Event) {
 onDestroy(() => clearField())
 </script>
 <template>
-  <section aria-labelledby="field-title" class="mb-10 pb-8 border-b border-neutral-700">
+  <section aria-labelledby="field-title" :aria-busy="fieldBusy() || !!progress()" class="mb-10 pb-8 border-b border-neutral-700">
     <h2 id="field-title" class="font-semibold text-2xl">Plan a field survey</h2>
     <p class="mt-2 max-w-2xl text-neutral-300">Select one WGS84 polygon (.geojson) and a survey configuration (.json) together. Set a nearby origin and omit boundary and holes in the configuration. Files stay in this tab.</p>
     <p class="mt-2 text-neutral-400 text-sm">Optional · Include survey-packs.json to compare battery purchases and crew time. Include survey-series.json for disk storage with 640 × 480 output.</p>
@@ -107,6 +107,7 @@ onDestroy(() => clearField())
     <p :if="fieldError()" id="field-error" data-field-error role="alert" class="mt-3 break-words text-amber-200">{{ fieldError() }}</p>
     <p :if="rejectedStart()" id="field-rejected-start" data-field-error role="alert" class="mt-3 break-words text-amber-200">{{ rejectedStart() }}</p>
     <button :if="(fieldPlan() || rejectedStart()) && !comparison()" id="compare-directions" type="button" @click="compareDirections()" :disabled="!!progress()" class="mt-4 px-4 py-3 border border-neutral-500 rounded">{{ progress() ? 'Compared ' + progress() + ' of 24' : 'Compare 24 directions' }}</button>
+    <p role="status" aria-live="polite" class="sr-only">{{ progress() ? 'Compared ' + progress() + ' of 24 survey directions.' : comparison() ? 'Direction comparison complete.' : '' }}</p>
     <div :if="comparison()" class="mt-4 max-w-xl">
       <label :if="comparison()?.choices.length" for="field-angle" class="block mb-2 text-sm">Survey direction from north</label>
       <select :if="comparison()?.choices.length" id="field-angle" :value="fieldPlan() ? String(fieldPlan()?.headingDeg) : ''" @change="showHeading($event.target.value)" class="p-3 w-full text-sm bg-neutral-900 border border-neutral-500 rounded">

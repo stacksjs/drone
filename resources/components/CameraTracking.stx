@@ -141,7 +141,7 @@ onDestroy(() => { pollTimer.pause(); revision++; abortActive(); hintAbort?.abort
 </script>
 
 <template>
-  <section aria-labelledby="camera-title" :aria-busy="busy() || refreshing()">
+  <section aria-labelledby="camera-title" :aria-busy="busy() || (!connected() && refreshing())">
     <h1 id="camera-title" class="font-semibold text-3xl tracking-tight">Choose who the camera tracks.</h1>
     <p class="mt-3 max-w-2xl text-neutral-400">Select a person explicitly. Ambiguity, missing detections, and stale inference invalidate the lock. A lost lock requires a new selection.</p>
     <p :if="readinessHint()" role="status" aria-live="polite" :class="`mt-5 max-w-2xl p-3 text-sm border rounded ${readinessHint()?.kind === 'warn' ? 'text-amber-200 border-amber-400/60 bg-neutral-900' : 'text-emerald-200 border-emerald-400/50 bg-neutral-900'}`">{{ readinessHint()?.text }}</p>
@@ -168,7 +168,7 @@ onDestroy(() => { pollTimer.pause(); revision++; abortActive(); hintAbort?.abort
         </div>
         <p class="mt-3 text-neutral-400 text-xs">{{ current()?.source === 'imx500' ? 'IMX500 / SSD MobileNet / 640 x 480' : 'Camera replay / deterministic test source' }}</p>
         <div :if="(current()?.tracking.candidates || []).length > 0" class="flex flex-wrap gap-2 mt-4" role="group" aria-label="Detected people">
-          <button :for="candidate in current()?.tracking.candidates || []" :key="'list-' + candidate.id" type="button" @click="select(candidate.id)" :disabled="busy()" :aria-pressed="isLocked(candidate.id)" :class="`min-h-11 px-3 py-2.5 text-xs font-mono border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40 ${isLocked(candidate.id) ? 'text-neutral-950 bg-amber-300 border-amber-300' : 'text-emerald-200 border-neutral-500'}`">
+          <button :for="candidate in current()?.tracking.candidates || []" :key="'list-' + candidate.id" type="button" @click="select(candidate.id)" :disabled="busy()" :aria-pressed="isLocked(candidate.id)" :aria-label="`Track ${candidate.id} (${Math.round(candidate.confidence * 100)}%)`" :class="`min-h-11 px-3 py-2.5 text-xs font-mono border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40 ${isLocked(candidate.id) ? 'text-neutral-950 bg-amber-300 border-amber-300' : 'text-emerald-200 border-neutral-500'}`">
             {{ isLocked(candidate.id) ? 'Locked' : 'Select' }} {{ candidate.id }} ({{ Math.round(candidate.confidence * 100) }}%)
           </button>
         </div>

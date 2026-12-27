@@ -169,7 +169,7 @@ const isHome = activePath === '/'
       <nav aria-label="Main navigation" class="flex flex-wrap gap-x-5 gap-y-1 items-center text-neutral-300 text-sm">
         @foreach(links as link)
           @if(link.external)
-            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ link.label }} <span aria-hidden="true" class="ml-1">↗</span></a>
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ link.label }} <span aria-hidden="true" class="ml-1">↗</span><span class="sr-only"> (external link)</span></a>
           @elseif(link.href.startsWith('#'))
             <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ link.label }}</a>
           @elseif(link.accent)
@@ -186,6 +186,8 @@ const isHome = activePath === '/'
         @foreach(links as link)
           @if(link.current)
             <a href="{{ link.href }}" aria-current="page" class="inline-flex items-center py-2 min-h-11 font-semibold text-emerald-900 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+          @elseif(link.external)
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">{{ link.label }} <span aria-hidden="true" class="ml-1">↗</span><span class="sr-only"> (external link)</span></a>
           @elseif(link.accent)
             <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 font-semibold underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
           @else
@@ -201,7 +203,7 @@ const isHome = activePath === '/'
           @if(link.current)
             <a href="{{ link.href }}" aria-current="page" class="inline-flex items-center py-2 min-h-11 font-semibold text-emerald-200 underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
           @elseif(link.external)
-            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ link.label }} <span aria-hidden="true" class="ml-1">↗</span></a>
+            <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ link.label }} <span aria-hidden="true" class="ml-1">↗</span><span class="sr-only"> (external link)</span></a>
           @else
             <a href="{{ link.href }}" class="inline-flex items-center py-2 min-h-11 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
           @endif

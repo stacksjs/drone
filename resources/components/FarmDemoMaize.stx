@@ -4,7 +4,7 @@ import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-mai
 
 const bus = state(getFarmDemoBus())
 const unsubscribe = subscribeFarmDemoBus(next => bus.set(next))
-const open = derived(() => bus().panel === 'maize')
+const open = memo(() => bus().panel === 'maize')
 const maizeDay = state(maizeDates[0]!)
 const revealed = state(false)
 const maize = derived(() => maizeReview(maizeDay()))
@@ -20,7 +20,7 @@ effect(() => {
   const isOpen = open()
   if (isOpen && !wasOpen) {
     chooseDay(maizeDates[0]!)
-    void nextTick(() => headingRef.current?.focus())
+    void nextTick(() => headingRef.current?.focus({ preventScroll: true }))
   }
   wasOpen = isOpen
 })

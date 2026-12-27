@@ -4,8 +4,8 @@ import { partnerReview, prompts } from '../functions/drone/agriculture/demo-revi
 
 const bus = state(getFarmDemoBus())
 const unsubscribe = subscribeFarmDemoBus(next => bus.set(next))
-const open = derived(() => bus().panel === 'debrief')
-const answers = derived(() => bus().debriefAnswers)
+const open = memo(() => bus().panel === 'debrief')
+const answers = memo(() => bus().debriefAnswers)
 const pendingChoice = state(-1)
 const confirmingResetDiscussion = state(false)
 const promptItem = derived(() => prompts[answers().length])

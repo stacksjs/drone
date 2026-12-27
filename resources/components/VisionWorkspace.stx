@@ -84,7 +84,7 @@ function clear() { runner.cancel(); result.set(null); busy.set(false); error.set
         </svg>
         <p class="mt-2 text-neutral-400 text-xs">12 m square extent, north up. Emerald: vehicle estimate. Amber: fused target. Dashed grey: independently modeled target truth.</p>
         <label for="vision-row" class="flex flex-wrap gap-3 justify-between mt-7 text-sm">Recorded fixture time <span aria-live="polite" class="font-mono">{{ current()?.nowMs }} ms</span></label>
-        <input id="vision-row" type="range" min="0" :max="(recording()?.path.length || 1) - 1" step="1" x-model.number="rowIndex" class="mt-3 min-h-11 w-full accent-emerald-200 cursor-pointer">
+        <input id="vision-row" type="range" min="0" :max="(recording()?.path.length || 1) - 1" step="1" x-model.number="rowIndex" :aria-valuetext="current() ? `${current()?.nowMs} ms, ${current()?.state}` : undefined" class="mt-3 min-h-11 w-full accent-emerald-200 cursor-pointer">
         <div class="flex flex-wrap gap-3 mt-3"><button type="button" @click="rowIndex.set(0)" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200">Beginning</button><button type="button" @click="rowIndex.set((recording()?.path.length || 1) - 1)" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200">End of recording</button></div>
         <dl class="grid gap-5 grid-cols-2 mt-7 text-sm">
           <div><dt class="text-neutral-400">Recorded control state</dt><dd class="mt-2 font-mono text-lg" data-vision-state>{{ current()?.state }}</dd></div>

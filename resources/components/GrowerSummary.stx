@@ -47,12 +47,13 @@ async function loadGroup(event: Event) {
 </script>
 
 <template>
-  <section class="mt-10 pt-6 border-neutral-700 border-t" aria-labelledby="group-heading">
+  <section class="mt-10 pt-6 border-neutral-700 border-t" aria-labelledby="group-heading" :aria-busy="busy()">
     <h2 id="group-heading" class="font-semibold text-xl">Compare private walkthroughs</h2>
     <p class="mt-2 max-w-2xl text-neutral-300">Select 2 to 100 original JSON reports together. Use one mode, task set and revision. Keep small groups private. Share only agreed totals.</p>
     <label class="block mt-4" for="trial-group">Walkthrough files</label>
-    <input class="block py-3 max-w-full" type="file" multiple accept=".json" id="trial-group" :disabled="busy()" @change="loadGroup($event)">
-    <p :if="groupMessage()" :role="groupError() ? 'alert' : 'status'" data-group-message :class="groupError() ? 'mt-3 text-red-200 text-sm' : 'mt-3 text-emerald-200 text-sm'">{{ groupMessage() }}</p>
+    <input class="block py-3 max-w-full" type="file" multiple accept=".json" id="trial-group" :disabled="busy()" :aria-invalid="groupError()" :aria-describedby="groupError() ? 'group-error' : undefined" @change="loadGroup($event)">
+    <p :if="groupMessage() && groupError()" id="group-error" role="alert" data-group-message class="mt-3 text-red-200 text-sm">{{ groupMessage() }}</p>
+    <p role="status" aria-live="polite" data-group-status class="mt-3 text-emerald-200 text-sm">{{ groupMessage() && !groupError() ? groupMessage() : '' }}</p>
     <div :if="group()" data-group-summary class="mt-4">
       <h3 class="text-emerald-200 text-lg">{{ group()?.mode }} · {{ group()?.sessions }} sessions · {{ group()?.partial }} partial</h3>
       <p class="break-all text-sm">{{ group()?.profile }} / {{ group()?.revision }}</p>

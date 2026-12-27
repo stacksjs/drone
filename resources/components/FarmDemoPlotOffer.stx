@@ -73,8 +73,9 @@ onDestroy(() => { unsubscribe() })
       <p>Split aluminum X500 and gear without batteries ${{ (seed.visit.ownership.withoutPacksCents / 100).toFixed(2) }} · Annual overhead ${{ (seed.visit.ownership.fixedCents / 100).toFixed(2) }}</p>
       <p class="mt-1">{{ plotOffer()?.visits }} visits · Packs once ${{ ((plotOffer()?.inventoryCents ?? 0) / 100).toFixed(2) }} · Crew ${{ ((plotOffer()?.crewCents ?? 0) / 100).toFixed(2) }} · Travel ${{ ((plotOffer()?.travelCents ?? 0) / 100).toFixed(2) }}</p>
       <p id="plot-cash" class="my-2 font-semibold text-lime-200">Owning costs ${{ ((plotOffer()?.firstSeasonCents ?? 0) / 100).toFixed(2) }} in year one.</p>
-      <label class="flex flex-wrap gap-2 items-center justify-between">Service total for all accepted maps (USD)<input id="plot-quote" x-model="plotQuote" @focus="pausePlot()" :aria-invalid="!plotQuoteValid()" :aria-describedby="!plotQuoteValid() ? 'plot-difference' : undefined" inputmode="decimal" class="p-2 min-h-11 w-28 text-emerald-950 bg-white rounded-lg"></label>
-      <p id="plot-difference" :role="!plotQuoteValid() ? 'alert' : undefined" :aria-live="plotQuoteValid() ? 'polite' : undefined" :class="!plotQuoteValid() ? 'mt-2 font-semibold text-amber-200' : 'mt-2 font-semibold'">{{ plotOffer()?.comparison }}</p>
+      <label class="flex flex-wrap gap-2 items-center justify-between">Service total for all accepted maps (USD)<input id="plot-quote" x-model="plotQuote" @focus="pausePlot()" :aria-invalid="!plotQuoteValid()" :aria-describedby="!plotQuoteValid() ? 'plot-difference-error' : undefined" inputmode="decimal" class="p-2 min-h-11 w-28 text-emerald-950 bg-white rounded-lg"></label>
+      <p :if="!plotQuoteValid()" id="plot-difference-error" role="alert" class="mt-2 font-semibold text-amber-200">{{ plotOffer()?.comparison }}</p>
+      <p id="plot-difference" role="status" aria-live="polite" :class="!plotQuoteValid() ? 'sr-only' : 'mt-2 font-semibold'">{{ plotQuoteValid() ? plotOffer()?.comparison : '' }}</p>
       <p class="mt-2 text-emerald-100">Example prices. Service includes repeats. The purchase excludes taxes, shipping, electricity and wear. Allow a full recharge between visits.</p>
     </div>
   </div>

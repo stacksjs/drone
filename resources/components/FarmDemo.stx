@@ -10,7 +10,7 @@ import { prefersReducedMotion } from '../functions/drone/shared/browser-files'
 
 const bus = state(getFarmDemoBus())
 const unsubscribe = subscribeFarmDemoBus(next => bus.set(next))
-const panel = derived(() => bus().panel)
+const panel = memo(() => bus().panel)
 const maizeOpen = derived(() => panel() === 'maize')
 const checking = derived(() => panel() === 'alignment')
 const inTour = derived(() => panel() === 'tour')
@@ -29,7 +29,7 @@ function toStart() {
 }
 
 const player = state(startDemo())
-const answers = derived(() => bus().debriefAnswers)
+const answers = memo(() => bus().debriefAnswers)
 const report = derived(() => partnerReview(answers()))
 const topicIndex = state(-1)
 const revisitHeading = useRef<HTMLHeadingElement>('revisitHeading')
@@ -56,7 +56,6 @@ function revisitTopic(position: number) {
   void nextTick(() => revisitHeading.current?.focus({ preventScroll: true }))
 }
 function openDiscussion() {
-  toStart()
   const saved = pausedTour()
   if (saved) {
     mapOpen.set(saved.map)
@@ -75,7 +74,6 @@ function openDiscussion() {
 function openSubView(target: Exclude<FarmDemoPanel, 'tour' | 'debrief'>) {
   player.set({ ...player(), playing: false })
   openFarmDemoPanel(target)
-  toStart()
 }
 
 const workload = state(10)

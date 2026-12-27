@@ -4,7 +4,7 @@ import { closeFarmDemoPanel, getFarmDemoBus, subscribeFarmDemoBus } from '../fun
 
 const bus = state(getFarmDemoBus())
 const unsubscribe = subscribeFarmDemoBus(next => bus.set(next))
-const open = derived(() => bus().panel === 'alignment')
+const open = memo(() => bus().panel === 'alignment')
 const runIndex = state(0)
 const expanded = state(false)
 const alignment = derived(() => alignmentReview(runIndex()))
@@ -16,7 +16,7 @@ effect(() => {
   if (isOpen && !wasOpen) {
     runIndex.set(0)
     expanded.set(false)
-    void nextTick(() => headingRef.current?.focus())
+    void nextTick(() => headingRef.current?.focus({ preventScroll: true }))
   }
   wasOpen = isOpen
 })
