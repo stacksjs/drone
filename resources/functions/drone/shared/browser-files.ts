@@ -33,7 +33,7 @@ export async function readBoundedBytes(file: File, maxBytes: number, onError?: s
     throw new TypeError('Invalid file size')
   }
   if (!file || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > maxBytes) fail(Boolean(file && file.size > maxBytes))
-  const bytes = await file.arrayBuffer()
+  const bytes = await file.slice(0, maxBytes + 1).arrayBuffer()
   if (bytes.byteLength !== file.size || bytes.byteLength > maxBytes) fail(bytes.byteLength > maxBytes)
   return bytes
 }

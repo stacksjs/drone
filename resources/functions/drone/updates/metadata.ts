@@ -29,9 +29,10 @@ export function validateMetadata(bytes: Buffer) {
     seenIdentities.add(identity)
     keyIdentities.set(id, identity)
   }
+  if (delegations && !Array.isArray(delegations.roles)) throw new Error('TUF delegations.roles must be an array')
   const roleEntries: unknown[] = signed._type === 'root'
     ? Object.values(object(signed.roles))
-    : delegations && Array.isArray(delegations.roles)
+    : delegations
       ? delegations.roles as unknown[]
       : []
   const delegatedNames = new Set<string>()
@@ -44,7 +45,7 @@ export function validateMetadata(bytes: Buffer) {
       }
       delegatedNames.add(name)
     }
-    if (!Array.isArray(role.keyids)) continue
+    if (!Array.isArray(role.keyids)) throw new Error('TUF role keyids must be an array')
     const seenRoleKeyIds = new Set<string>()
     const roleIdentities = new Map<string, string>()
     for (const rawId of role.keyids) {
@@ -69,7 +70,12 @@ function publicKeyIdentity(value: unknown): string {
   if (typeof text !== 'string') throw new Error('Invalid TUF public key encoding')
   const trimmed = text.trim()
   let source: Parameters<typeof createPublicKey>[0] = trimmed
-  if (!trimmed.startsWith('-----BEGIN ')) {
+  if (trimmed.startsWith('-----BEGIN ')) {
+    if (!/^-----BEGIN (?:PUBLIC|RSA PUBLIC|EC PUBLIC) KEY-----/.test(trimmed)) {
+      throw new Error('TUF metadata must contain public keys only')
+    }
+  }
+  else {
     if (!/^[a-f0-9]+$/i.test(trimmed) || trimmed.length % 2 !== 0) throw new Error('Invalid TUF public key encoding')
     const raw = Buffer.from(trimmed, 'hex')
     let prefix: string
@@ -77,13 +83,16 @@ function publicKeyIdentity(value: unknown): string {
       if (raw.length !== 32) throw new Error('Invalid Ed25519 public key length')
       prefix = '302a300506032b6570032100'
     }
-    else if (raw.length === 33) prefix = '3039301306072a8648ce3d020106082a8648ce3d030107032200'
-    else if (raw.length === 65) prefix = '3059301306072a8648ce3d020106082a8648ce3d030107034200'
-    else if (raw.length === 49) prefix = '3046301006072a8648ce3d020106052b81040022033200'
-    else if (raw.length === 97) prefix = '3076301006072a8648ce3d020106052b81040022036200'
-    else if (raw.length === 67) prefix = '3058301006072a8648ce3d020106052b81040023034400'
-    else if (raw.length === 133) prefix = '30819b301006072a8648ce3d020106052b8104002303818600'
-    else throw new Error('Unsupported TUF hex public key length')
+    else if (key.keytype === 'ecdsa' || key.keytype === 'ecdsa-sha2-nistp256' || key.keytype === 'ecdsa-sha2-nistp384' || key.keytype === 'ecdsa-sha2-nistp521') {
+      if (raw.length === 33) prefix = '3039301306072a8648ce3d020106082a8648ce3d030107032200'
+      else if (raw.length === 65) prefix = '3059301306072a8648ce3d020106082a8648ce3d030107034200'
+      else if (raw.length === 49) prefix = '3046301006072a8648ce3d020106052b81040022033200'
+      else if (raw.length === 97) prefix = '3076301006072a8648ce3d020106052b81040022036200'
+      else if (raw.length === 67) prefix = '3058301006072a8648ce3d020106052b81040023034400'
+      else if (raw.length === 133) prefix = '30819b301006072a8648ce3d020106052b8104002303818600'
+      else throw new Error('Unsupported TUF hex public key length')
+    }
+    else throw new Error('Unsupported TUF hex public key type')
     source = { key: Buffer.concat([Buffer.from(prefix, 'hex'), raw]), format: 'der', type: 'spki' }
   }
   const { kty, crv, x, y, n, e } = createPublicKey(source).export({ format: 'jwk' })

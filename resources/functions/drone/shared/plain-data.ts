@@ -44,9 +44,10 @@ export function expectPlainRecord(value: unknown, keys: readonly string[], onErr
   const descriptors = Object.getOwnPropertyDescriptors(value)
   const result: Record<string, unknown> = {}
   for (const key of keys) {
+    if (key === '__proto__' || !Object.hasOwn(descriptors, key)) onError('invalid record property')
     const descriptor = descriptors[key]
     if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) onError('invalid record property')
-    result[key] = descriptor.value
+    Object.defineProperty(result, key, { value: descriptor.value, enumerable: true, writable: true, configurable: true })
   }
   return result
 }

@@ -11,8 +11,8 @@ export function sliceFilteredItems<T>(
   options: SliceFilteredOptions<T> = {},
 ): T[] {
   const limit = options.limit ?? 250
-  if (items.length <= limit) return items.slice()
   const normalized = query.trim().toLowerCase()
+  if (!normalized && items.length <= limit) return items.slice()
   const filtered = normalized ? items.filter(item => matches(item, normalized)) : items
   const slice = filtered.slice(0, limit)
   const pinned = options.pinned

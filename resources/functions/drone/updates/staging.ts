@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Readable } from 'node:stream'
@@ -135,8 +135,42 @@ export async function inspectStagedRuntimeFirmware(options: RuntimeFirmwarePolic
   if (sha256(root) !== policy.trustedRootSha256) throw new Error('Trusted root SHA-256 does not match the independent pin')
   const work = mkdtempSync(join(tmpdir(), 'drone-update-inspect-'))
   try {
-    const { result, info } = await verifyRepository(join(candidate, 'repository'), root, join(work, 'metadata'), policy, undefined, options.referenceTime)
-    await info.verify(Readable.from(regularFile(join(candidate, 'image.bin'), imageLimit)))
+    const targetCopy = join(work, 'archived-target.bin')
+    const { result, fetched, info } = await verifyRepository(join(candidate, 'repository'), root, join(work, 'metadata'), policy, targetCopy, options.referenceTime)
+    const imageBytes = regularFile(join(candidate, 'image.bin'), imageLimit)
+    await info.verify(Readable.from(imageBytes))
+    const archivedBytes = regularFile(targetCopy, imageLimit)
+    if (!archivedBytes.equals(imageBytes)) throw new Error('Staged image does not match archived repository target')
+    const expectedFiles = new Set<string>(['trust-root.json', 'image.bin', 'stage.json'])
+    const expectedDirs = new Set<string>(['repository'])
+    for (const rel of fetched.keys()) {
+      expectedFiles.add(`repository/${rel}`)
+      const parts = `repository/${rel}`.split('/')
+      for (let i = 1; i < parts.length; i++) expectedDirs.add(parts.slice(0, i).join('/'))
+    }
+    const seenFiles = new Set<string>()
+    const verifyTree = (relativeDir: string, depth: number) => {
+      if (depth > 8) throw new Error('Unexpected candidate directory depth')
+      const base = relativeDir ? join(candidate, relativeDir) : candidate
+      const names = readdirSync(base)
+      if (names.length > 64) throw new Error('Unexpected candidate entry count')
+      for (const name of names) {
+        const rel = relativeDir ? `${relativeDir}/${name}` : name
+        const stat = lstatSync(join(candidate, rel))
+        if (stat.isSymbolicLink()) throw new Error('Unexpected symlink in staged candidate')
+        if (stat.isDirectory()) {
+          if (!expectedDirs.has(rel)) throw new Error('Unexpected directory in staged candidate')
+          verifyTree(rel, depth + 1)
+        }
+        else if (stat.isFile()) {
+          if (!expectedFiles.has(rel)) throw new Error('Unexpected file in staged candidate')
+          seenFiles.add(rel)
+        }
+        else throw new Error('Unexpected entry in staged candidate')
+      }
+    }
+    verifyTree('', 0)
+    if (seenFiles.size !== expectedFiles.size) throw new Error('Staged candidate is missing expected files')
     if (!isDeepStrictEqual(receipt, result)) throw new Error('Staged receipt does not match re-authenticated image metadata')
     return result
   }

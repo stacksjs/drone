@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -220,6 +220,7 @@ export async function writePreparedCandidate(selection: VerifiedSelection, outpu
 export async function prepareRuntimeFirmwareUpdate(options: RefreshOptions & { output: string }): Promise<Readonly<PreparedRuntimeFirmware>> {
   options = { ...options }
   const output = runtimeCandidateOutput(options.output, [options.repository, options.directory, options.enrollmentDirectory])
+  if (existsSync(output)) throw new Error('Candidate output directory already exists')
   const result = await refreshAndComplete(options, selection => writePreparedCandidate(selection, output, options.onProgress))
   return Object.freeze({ schema: 'drone-runtime-prepared-image-v1', store: result.store, candidate: result.value, trustStatePersisted: true, physicalDeploymentAllowed: false })
 }

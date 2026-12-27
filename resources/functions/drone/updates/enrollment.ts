@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { mkdirSync, realpathSync } from 'node:fs'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { parseJsonText } from '@stacksjs/router/json'
 import { Updater } from 'tuf-js'
 import { directory, metadataLimit, regularFile, sha256, syncDirectory, writeExclusive } from './files'
@@ -41,15 +41,20 @@ function summary(enrollment: Enrollment, enrollmentSha256: string): Readonly<Run
 
 /** Persist an independently authenticated initial anchor and policy, without metadata refresh or deployment. */
 export function enrollRuntimeTrust(options: RuntimeFirmwarePolicy & { trustedRoot: string, output: string }): Readonly<RuntimeTrustSummary> {
-  const policy = admitPolicy(options), output = resolve(options.output), rootPath = resolve(options.trustedRoot)
-  const relFromOutput = relative(output, rootPath)
-  if (output === dirname(rootPath) || output === rootPath || (relFromOutput !== '' && !relFromOutput.startsWith('..') && relFromOutput !== rootPath)) {
+  const policy = admitPolicy(options), requestedOutput = resolve(options.output)
+  const outputParent = realpathSync(dirname(requestedOutput))
+  directory(outputParent)
+  const output = join(outputParent, basename(requestedOutput))
+  const rootPath = realpathSync(options.trustedRoot)
+  const relFromOutput = relative(output, rootPath), relToOutput = relative(rootPath, output)
+  if (output === dirname(rootPath) || output === rootPath
+    || (relFromOutput !== '' && relFromOutput !== '..' && !relFromOutput.startsWith(`..${sep}`) && relFromOutput !== rootPath)
+    || (relToOutput !== '' && relToOutput !== '..' && !relToOutput.startsWith(`..${sep}`) && relToOutput !== output)) {
     throw new Error('Enrollment output directory must not overlap trusted root path')
   }
-  const root = regularFile(options.trustedRoot, metadataLimit)
+  const root = regularFile(rootPath, metadataLimit)
   if (sha256(root) !== policy.trustedRootSha256) throw new Error('Trusted root SHA-256 does not match the independent pin')
   validateMetadata(root)
-  directory(dirname(output))
   mkdirSync(output, { mode: 0o700 })
   // A failed output stays for inspection. The guide tells operators to preserve it and use a new directory.
   writeExclusive(join(output, 'root.json'), root)

@@ -362,7 +362,7 @@ export function slotsSummary(db: Database, binding: Binding, trusted: Readonly<R
     const candidate = candidatesById.get(row.candidate_id)
     if (!candidate) throw new Error('Host slot candidate is missing')
     const original = ownedDescription(db, candidate, trusted)
-    if (description.platform !== 'host-neutral-bench-v1' || original.sha256 !== description.sha256 || original.length !== description.length || original.sourceRevision !== description.sourceRevision || original.releaseSequence !== description.releaseSequence) throw new Error('Host slot does not match its owned candidate')
+    if (description.platform !== 'host-neutral-bench-v1' || original.sha256 !== description.sha256 || original.length !== description.length || original.sourceRevision !== description.sourceRevision || description.releaseSequence < original.releaseSequence) throw new Error('Host slot does not match its owned candidate')
     let integrity: RuntimeHostSlot['integrity'] = 'unavailable'
     if (checkSlotImages) {
       try {

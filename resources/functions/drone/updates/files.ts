@@ -61,15 +61,22 @@ export function syncDirectory(path: string) {
   try { fsyncSync(fd) }
   finally { closeSync(fd) }
 }
-export function syncTree(path: string) {
+export function syncTree(path: string, depth = 0, state = { entries: 0 }) {
+  if (depth > 8) throw new Error('Candidate tree depth limit exceeded')
   directory(path)
   for (const name of readdirSync(path)) {
-    const child = join(path, name), stat = lstatSync(child)
-    if (stat.isDirectory()) syncTree(child)
+    if (++state.entries > 512) throw new Error('Candidate tree entry limit exceeded')
+    const child = join(path, name), before = lstatSync(child)
+    if (before.isSymbolicLink()) throw new Error('Unexpected candidate entry')
+    if (before.isDirectory()) syncTree(child, depth + 1, state)
     else {
-      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Unexpected candidate entry')
-      const fd = openSync(child, constants.O_RDONLY | constants.O_NOFOLLOW)
-      try { fsyncSync(fd) }
+      if (!before.isFile()) throw new Error('Unexpected candidate entry')
+      const fd = openSync(child, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_NOCTTY)
+      try {
+        const stat = fstatSync(fd)
+        if (!stat.isFile() || stat.dev !== before.dev || stat.ino !== before.ino) throw new Error('Candidate entry changed while syncing')
+        fsyncSync(fd)
+      }
       finally { closeSync(fd) }
     }
   }

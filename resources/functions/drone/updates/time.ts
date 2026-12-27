@@ -166,16 +166,18 @@ export function directoryTimeExchange(path: string, options: { timeoutMs?: numbe
           if (options.signal?.aborted) throw new Error('Time exchange cancelled')
           try { return regularFile(paths.statement, messageLimit, { ownerOnly: true, ownerError: 'Time statement must be an owner-only regular file' }) }
           catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-          if (performance.now() - started > timeoutMs) throw new Error('No signed time statement arrived in time')
-          await sleepAbortable(100, options.signal)
+          const elapsed = performance.now() - started
+          if (elapsed > timeoutMs) throw new Error('No signed time statement arrived in time')
+          await sleepAbortable(Math.min(100, Math.max(1, timeoutMs - elapsed)), options.signal)
         }
       }
       finally {
         try { unlinkSync(paths.request) }
-        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+        catch {}
         try { unlinkSync(paths.statement) }
-        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-        syncDirectory(base)
+        catch {}
+        try { syncDirectory(base) }
+        catch {}
       }
     },
   }
