@@ -172,6 +172,8 @@ export function matchesExactPassingTestOutput(output: string, testName: string):
 }
 export async function runParityEvidence(audit: ParityAudit, root = process.cwd(), options: ParityEvidenceOptions = {}) {
   const results: { testFile: string, testName: string, kind: Evidence['kind'], testSha256: string, passed: boolean, detail: string }[] = []
+  // Bun leaves passing tests out of its output when it runs under a coding agent. The names are the evidence here.
+  const env = { ...(options.env ?? process.env), CLAUDECODE: undefined, AGENT: undefined, REPL_ID: undefined }
   const seen = new Set<string>()
   for (const c of audit.cases) for (const e of c.evidence) {
     const key = `${e.testFile}:${e.testName}`
@@ -180,7 +182,7 @@ export async function runParityEvidence(audit: ParityAudit, root = process.cwd()
     const escaped = e.testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     let passed = false, detail: string
     try {
-      const result = await runParityProcess([process.execPath, 'test', `./${e.testFile}`, '--test-name-pattern', `(?:^| )${escaped}$`], { cwd: root, env: options.env, timeoutMs: options.timeoutMs ?? 60000, stdoutBytes: 1_000_000, stderrBytes: 1_000_000, label: 'Parity evidence' })
+      const result = await runParityProcess([process.execPath, 'test', `./${e.testFile}`, '--test-name-pattern', `(?:^| )${escaped}$`], { cwd: root, env, timeoutMs: options.timeoutMs ?? 60000, stdoutBytes: 1_000_000, stderrBytes: 1_000_000, label: 'Parity evidence' })
       const output = `${result.stdout}\n${result.stderr}`
       passed = result.exitCode === 0 && /\b1 pass\b/.test(output) && /\b0 fail\b/.test(output) && matchesExactPassingTestOutput(output, e.testName)
       detail = passed ? 'One selected behavior passed; evidence environment unchanged' : output.slice(-4000)
