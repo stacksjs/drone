@@ -38,6 +38,14 @@ const integerBounds: Record<Exclude<BaseType, 'float'>, readonly [bigint, bigint
   int64_t: [-0x8000000000000000n, 0x7FFFFFFFFFFFFFFFn],
 }
 
+const maxExpandDepth = 8
+const argPattern = /\{(\d{1,2})(?::(?:\.(\d))?)?([^{}\d:][^{}]{0,15})?\}/y
+const tagPattern = /<([a-z]+)(?: ([a-z]+)="([^"]*)")?>/y
+const sanitizeDisplay = (text: string) => text
+  .replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '')
+  .replace(/[\t\r\n]/g, ' ')
+  .replace(/[\x00-\x1F\x7F-\x9F]/g, '')
+
 export function parseEventCatalog(bytes: Uint8Array): Map<number, EventDefinition> {
   const bad = (what: string): never => { throw new Error(`Invalid event description: ${what}`) }
   const entries = (value: unknown, what: string) => value === undefined ? [] : isObject(value) ? Object.entries(value) : bad(what)
@@ -68,7 +76,9 @@ export function parseEventCatalog(bytes: Uint8Array): Map<number, EventDefinitio
   const events = new Map<number, EventDefinition>()
   for (const { id, space, item } of components) for (const [group, content] of entries(item.event_groups, 'groups')) for (const [number, event] of entries(isObject(content) ? content.events : bad(group), group)) {
     if (!isObject(event)) return bad(group)
-    const name = text(event.name, group, eventCatalogLimits.maxNameChars), key = id * 0x1000000 + Number(whole(number, 0xFFFFFFn, name)), list = event.arguments ?? []
+    const name = sanitizeDisplay(text(event.name, group, eventCatalogLimits.maxNameChars)).trim()
+    const cleanGroup = sanitizeDisplay(group).trim()
+    const key = id * 0x1000000 + Number(whole(number, 0xFFFFFFn, name)), list = event.arguments ?? []
     if (events.has(key) || events.size >= eventCatalogLimits.events) bad(events.has(key) ? `${name} is listed twice` : 'too many events')
     if (!Array.isArray(list) || list.length > eventCatalogLimits.arguments) return bad(name)
     const types = list.map((argument: unknown): EventArgument | null => {
@@ -77,7 +87,7 @@ export function parseEventCatalog(bytes: Uint8Array): Map<number, EventDefinitio
     })
     // Without every type the later arguments cannot be found, so this event keeps its number only.
     if (types.some(type => type === null)) continue
-    events.set(key, { name, group, message: text(event.message, name), description: event.description === undefined ? null : text(event.description, name), arguments: types as EventArgument[] })
+    events.set(key, { name, group: cleanGroup, message: text(event.message, name), description: event.description === undefined ? null : text(event.description, name), arguments: types as EventArgument[] })
   }
   if (!events.size) bad('no events')
   return events
@@ -125,14 +135,6 @@ function show(argument: EventArgument, value: number | bigint | null, digits: nu
   // PX4 marks heights apart from distances, so an app could convert them differently.
   return unit ? `${number} ${unit === 'm_v' ? 'm' : unit}` : number
 }
-
-const maxExpandDepth = 8
-const argPattern = /\{(\d{1,2})(?::(?:\.(\d))?)?([^{}\d:][^{}]{0,15})?\}/y
-const tagPattern = /<([a-z]+)(?: ([a-z]+)="([^"]*)")?>/y
-const sanitizeDisplay = (text: string) => text
-  .replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '')
-  .replace(/[\t\r\n]/g, ' ')
-  .replace(/[\x00-\x1F\x7F-\x9F]/g, '')
 
 function findBalancedClose(template: string, tag: string, from: number): number {
   const closeToken = `</${tag}>`

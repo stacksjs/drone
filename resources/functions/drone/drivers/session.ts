@@ -139,7 +139,8 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
       if (protocol.faulted) return
       const timestamp = now()
       if (!Number.isFinite(timestamp) || timestamp < 0) { transportLost('Invalid monotonic clock timestamp'); return }
-      if (driver === 'px4' && (timestamp - lastSetpointAt > 400 || timestamp < lastSetpointAt || timestamp - primeStarted < 1500 || !Number.isFinite(primeStarted) || telemetry.mode !== 'guided')) return
+      if (!Number.isFinite(heartbeatAt) || telemetry.mode !== 'guided') return
+      if (driver === 'px4' && (timestamp - lastSetpointAt > 400 || timestamp < lastSetpointAt || timestamp - primeStarted < 1500 || !Number.isFinite(primeStarted))) return
       transmit(decision.kind === 'velocity' ? decision.velocity : zero(), timestamp)
     },
     close() { if (!closed) { closed = true; protocol.close() } },

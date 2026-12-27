@@ -18,9 +18,11 @@ struct Wire {
         for (unsigned pos = 1; pos < received; ++pos) {
             if (rx[pos] == 'D' && (pos + 1 == received || rx[pos + 1] == 'R')) {
                 const unsigned remain = received - pos;
+                if (remain >= 3 && rx[pos + 2] != drone::protocol_version) continue;
+                if (remain >= 4 && (rx[pos + 3] < 1 || rx[pos + 3] > 4)) continue;
                 std::memmove(rx, rx + pos, remain);
                 received = remain;
-                rx_start_us = now;
+                if (remain == 1) rx_start_us = now;
                 return;
             }
         }
@@ -50,6 +52,13 @@ struct Wire {
             }
             if (received == 0) rx_start_us = now;
             rx[received++] = byte;
+            if ((received == 3 && byte != drone::protocol_version) || (received == 4 && (byte < 1 || byte > 4))) {
+                const bool had_session = runtime.active();
+                runtime.invalidate();
+                resync_rx(now);
+                if (had_session) response = true;
+                continue;
+            }
             if (received == drone::frame_size) {
                 drone::Frame frame;
                 if (drone::decode(rx, frame)) {

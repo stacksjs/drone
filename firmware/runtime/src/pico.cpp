@@ -103,7 +103,7 @@ int main() {
     gpio_init(output_pin); gpio_put(output_pin, false); gpio_set_dir(output_pin, GPIO_OUT);
     gpio_init(trace_pin); gpio_put(trace_pin, false); gpio_set_dir(trace_pin, GPIO_OUT);
     uart_init(uart0, baud);
-    gpio_set_function(0, GPIO_FUNC_UART); gpio_set_function(1, GPIO_FUNC_UART);
+    gpio_set_function(0, GPIO_FUNC_UART); gpio_set_function(1, GPIO_FUNC_UART); gpio_pull_up(1);
     uart_set_hw_flow(uart0, false, false); uart_set_format(uart0, 8, 1, UART_PARITY_NONE);
     uart_set_fifo_enabled(uart0, true);
     auto boot = get_rand_64();

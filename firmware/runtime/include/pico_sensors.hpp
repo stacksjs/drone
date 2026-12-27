@@ -68,7 +68,7 @@ struct PicoBaroBus {
     }
     bool read(uint8_t reg, uint8_t* data, unsigned count) {
         if (needs_recovery) return false;
-        const uint32_t reg_timeout = count > 6 ? 120u : 60u;
+        const uint32_t reg_timeout = count > 6 ? 120u : 100u;
         const uint32_t data_timeout = count > 6 ? count * 35u + 150u : count * 28u + 30u;
         const bool ok = i2c_write_timeout_us(i2c0, 0x76, &reg, 1, false, reg_timeout) == 1
             && i2c_read_timeout_us(i2c0, 0x76, data, count, false, data_timeout) == int(count);
@@ -97,6 +97,7 @@ struct PicoSensors {
     bool available[3]{};
     bool imu_bus_fault = false;
     bool imu_fault_deferred = false;
+    uint64_t imu_fault_us = 0;
     bool baro_trigger_due = false;
     bool gnss_deferred_fault = false;
     bool gnss_deferred_overrun = false;
@@ -111,7 +112,7 @@ struct PicoSensors {
         i2c.recover_now();
         imu.begin(spi); baro.begin(i2c);
         // Initialize GNSS UART1 after >51 ms SPI/I2C startup waits and drain its RX FIFO so boot never starts overrun.
-        uart_init(uart1, 115200); gpio_set_function(21, GPIO_FUNC_UART);
+        uart_init(uart1, 115200); gpio_set_function(21, GPIO_FUNC_UART); gpio_pull_up(21);
         uart_set_hw_flow(uart1, false, false); uart_set_format(uart1, 8, 1, UART_PARITY_NONE); uart_set_fifo_enabled(uart1, true);
         {
             auto* hw = uart_get_hw(uart1);
@@ -137,10 +138,14 @@ struct PicoSensors {
         bool imu_published_this_tick = false;
         const int result = imu.sample(spi, frame);
         if (result < 0) {
+            if (!imu_bus_fault && !imu_fault_deferred) imu_fault_us = now;
             imu_bus_fault = true;
             imu_missed = 0;
         } else if (result > 0) {
             imu_missed = 0;
+            imu_bus_fault = false;
+            imu_fault_deferred = false;
+            imu_fault_us = 0;
             if (++imu_samples % 20 == 0) {
                 publish(0, frame, now);
                 imu_published_this_tick = true;
@@ -148,7 +153,10 @@ struct PicoSensors {
         } else if (imu.initialized) {
             // At 1 kHz ODR, >5 consecutive ticks without DATA_RDY indicates a stalled/disconnected low-MISO IMU.
             if (imu_missed < 255) ++imu_missed;
-            if (imu_missed > 5) imu_bus_fault = true;
+            if (imu_missed > 5) {
+                if (!imu_bus_fault && !imu_fault_deferred) imu_fault_us = now;
+                imu_bus_fault = true;
+            }
         }
         if (imu_bus_fault && cycles % 20 == 0) {
             imu_bus_fault = false;
@@ -158,7 +166,9 @@ struct PicoSensors {
             imu_fault_deferred = false;
             SensorFrame fault{};
             fault.length = 16;
-            publish(0, fault, now, true);
+            const uint64_t fault_at = imu_fault_us ? imu_fault_us : now;
+            imu_fault_us = 0;
+            publish(0, fault, fault_at, true);
         }
         if (cycles % 100 == 0) baro_trigger_due = true;
         if (i2c.needs_recovery) {
@@ -187,6 +197,10 @@ struct PicoSensors {
             frame = SensorFrame{};
             if (gnss.feed(uint8_t(dr & 0xffu), now, frame)) {
                 publish(2, frame, now, false, gnss_uart_overrun || gnss_deferred_overrun);
+                gnss_deferred_overrun = false;
+                gnss_deferred_fault = false;
+                gnss_uart_error = false;
+                gnss_uart_overrun = false;
                 gnss_published_this_tick = true;
             }
         }

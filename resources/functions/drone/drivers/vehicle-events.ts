@@ -38,7 +38,7 @@ const step = (from: number, to: number) => (to - from) & 0xFFFF
 /** Bounded event log that notices gaps. `request` asks again, and is absent on a receive-only link. */
 export function createVehicleEventLog(request?: (payload: Uint8Array) => void, target: { systemId: number, componentId: number } = { systemId: 1, componentId: 1 }) {
   const events: VehicleEvent[] = [], missing = new Map<number, { sinceMs: number, attempts: number, nextRetryAtMs: number }>()
-  let next: number | null = null, arrival = 0, lost = 0, discarded = 0
+  let next: number | null = null, lastResetSequence: number | null = null, arrival = 0, lost = 0, discarded = 0
 
   function expect(until: number, atMs: number) {
     const gap = step(next!, until)
@@ -70,11 +70,14 @@ export function createVehicleEventLog(request?: (payload: Uint8Array) => void, t
       if (frame.id === 411) {
         const latest = view.getUint16(0, true), after = (latest + 1) & 0xFFFF
         if (bytes[2]! & 1) {
+          if (lastResetSequence === latest && (next === latest || next === after)) return
           // The vehicle started counting again. PX4 announces its first event just before sending it.
           for (const sequence of [...missing.keys()]) giveUp(sequence)
           next = latest
+          lastResetSequence = latest
           return
         }
+        lastResetSequence = null
         if (next === after) return
         // Events from before this session are not lost, only unseen.
         if (next === null) next = after
@@ -84,7 +87,11 @@ export function createVehicleEventLog(request?: (payload: Uint8Array) => void, t
       if (frame.id !== 410) return
       const sequence = view.getUint16(8, true)
       next ??= sequence
-      if (step(next, sequence) < 0x8000) { expect(sequence, atMs); next = (sequence + 1) & 0xFFFF }
+      if (step(next, sequence) < 0x8000) {
+        expect(sequence, atMs)
+        next = (sequence + 1) & 0xFFFF
+        if (lastResetSequence !== null && step(lastResetSequence, next) > 1) lastResetSequence = null
+      }
       else if (!missing.delete(sequence)) return // A repeat.
       const forUs = (bytes[10] === 0 || bytes[10] === 191) && (bytes[11] === 0 || bytes[11] === 245)
       const level = bytes[12]! & 15, severity = level === 8 ? 'protocol' as const : vehicleMessageSeverities[level]
@@ -111,6 +118,7 @@ export function createVehicleEventLog(request?: (payload: Uint8Array) => void, t
         gap.attempts++
         gap.nextRetryAtMs = nowMs + vehicleEventLimits.retryMs
         after = (after + 1) & 0xFFFF
+        if (after === 0) break
       }
       const payload = new Uint8Array(6), view = new DataView(payload.buffer)
       view.setUint16(0, first, true); view.setUint16(2, (after - 1) & 0xFFFF, true)

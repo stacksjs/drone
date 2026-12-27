@@ -145,6 +145,7 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
       identity = found
     }
     watch(current, now())
+    if (stopped() || adapter !== current) return
     change('ready')
   }
   later(() => { void connect() }, 0)

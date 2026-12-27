@@ -90,9 +90,16 @@ export function parseGimbalControl(frame: MavlinkFrame, systemId: number, compon
 
 export function parseGimbalOutput(frame: MavlinkFrame): GimbalOutput {
   // MAVLink 2 drops trailing zero bytes, which can cut the last angle short.
+  const hasNorthExtension = frame.version === 2 || frame.payload.length >= 20
   const payload = new Uint8Array(20), view = new DataView(payload.buffer)
   payload.set(frame.payload.subarray(0, 20))
   const [rollDeg, pitchDeg, yawDeg, north] = [4, 8, 12, 16].map(offset => view.getFloat32(offset, true)) as [number, number, number, number]
-  if (![rollDeg, pitchDeg, yawDeg].every(Number.isFinite)) throw new Error('Invalid gimbal output')
-  return { rollDeg, pitchDeg, yawDeg, northYawDeg: Number.isFinite(north) ? north > 180 ? north - 360 : north : null, bootMs: view.getUint32(0, true) }
+  if (![rollDeg, pitchDeg, yawDeg].every(Number.isFinite) || Math.abs(rollDeg) > 180 || Math.abs(pitchDeg) > 180 || Math.abs(yawDeg) > 360)
+    throw new Error('Invalid gimbal output')
+  let northYawDeg: number | null = null
+  if (hasNorthExtension && Number.isFinite(north)) {
+    if (Math.abs(north) > 360) throw new Error('Invalid gimbal output')
+    northYawDeg = north > 180 ? north - 360 : north < -180 ? north + 360 : north
+  }
+  return { rollDeg, pitchDeg, yawDeg, northYawDeg, bootMs: view.getUint32(0, true) }
 }

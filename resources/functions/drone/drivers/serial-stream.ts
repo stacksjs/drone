@@ -155,7 +155,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
       const end = now()
       if (reason === 'protocol-fault' && session.protocol.heartbeatExpired)
         reason = 'heartbeat-expired'
-      terminal = { reason, durationMs: end - start }
+      terminal = { reason, durationMs: Math.max(accountedMs, end - start) }
       accountUntil(terminal.durationMs)
       closed = true
       decoder.reset()
@@ -200,13 +200,14 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         if (frame.id === 0) input.otherSourceHeartbeats++
         continue
       }
-      if (frame.id === 0 || (heartbeatSequence !== null && (frame.id === 1 || frame.id === 32))) {
+      const checkFrameSpan = () => {
         // Even with a fresh final byte, an earlier read can already prove
         // that this frame spent too long in the local decoder.
         const span = readAt - frame.firstByteMs!
-        if (!Number.isFinite(span) || span < 0) return close('protocol-fault')
+        if (!Number.isFinite(span) || span < 0) { close('protocol-fault'); return false }
         maxFrameSpanMs = Math.max(maxFrameSpanMs ?? 0, span)
-        if (span > windowMs) return close('frame-too-old')
+        if (span > windowMs) { close('frame-too-old'); return false }
+        return true
       }
       if (frame.id === 0) {
         if (frame.payload[4] !== profile.vehicleType || frame.payload[5] !== profile.autopilotId) {
@@ -216,6 +217,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
           if (heartbeatSequence !== null) return close('profile-changed')
           continue
         }
+        if (!checkFrameSpan()) return false
         if (frame.sequence === heartbeatSequence && framesSinceHeartbeat < 255) { skipped.sameHeartbeatSequence++; continue }
         if (!session.receive(frame, readAt)) return close('protocol-fault')
         heartbeatSequence = frame.sequence
@@ -224,9 +226,10 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         heartbeat.accept(receivedMs, readNumber)
       }
       else if (heartbeatSequence !== null && frame.id === 1) {
+        if (!checkFrameSpan()) return false
         const value = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength).getInt8(30)
         if (frame.sequence === batterySequence && framesSinceBattery < 255) { skipped.sameBatterySequence++; continue }
-        if (value < -1 || value > 100) { skipped.invalidBattery++; framesSinceHeartbeat++; continue }
+        if (value < -1 || value > 100) { skipped.invalidBattery++; framesSinceHeartbeat++; framesSinceBattery++; continue }
         if (!session.receive(frame, readAt)) return close('protocol-fault')
         batterySequence = frame.sequence
         framesSinceBattery = 0
@@ -241,6 +244,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         framesSinceBattery++
       }
       else if (heartbeatSequence !== null && frame.id === 32) {
+        if (!checkFrameSpan()) return false
         const payload = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength)
         const bootMs = payload.getUint32(0, true)
         const advance = lastFix === null ? 1 : (bootMs - lastFix) >>> 0

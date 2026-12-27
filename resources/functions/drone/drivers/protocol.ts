@@ -352,10 +352,21 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       // An older report may already be on its way, so only a matching one settles this.
       o.receive(frame => {
         if (frame.id === 281) { const control = gimbalControl(frame); if (settled(control)) o.success(control) }
-        else if (frame.id === 77 && messageView(frame).getUint16(0, true) === 512 && ![0, 5].includes(frame.payload[2]!)) o.fail('rejected', 'The change was accepted but gimbal control could not be read back')
+        else {
+          const ack = acknowledged(frame, 512)
+          if (ack !== null && ack !== 0 && ack !== 5) o.fail('rejected', 'The change was accepted but gimbal control could not be read back')
+        }
       })
       o.phase(long(512, [281]))
     }), false, lockToken)
+  }
+  function readParameterInternal(id: string, operationOptions: DriverOperationOptions = {}, lockToken?: symbol) {
+    requireSitl()
+    parameterId(id)
+    return run<DriverParameter>(`parameter:${id}`, operationOptions, o => {
+      o.receive(frame => { if (frame.id !== 22 || parameterResponsePrefix(frame) !== id) return; const value = parseParameter(frame, capabilities!.parameterEncoding, driver); if (value.id === id && !mistyped(value)) o.success(value) })
+      o.phase(() => emit(20, readParameterPayload(id, systemId, componentId)))
+    }, false, lockToken)
   }
   const api = {
     tick,
@@ -875,12 +886,22 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       tick()
       requireSitl()
       if (terminal) throw terminal
+      if (operationOptions.signal?.aborted) throw new DriverProtocolError('cancelled', 'Operation cancelled before transmission')
+      if (pending || compositeLock !== null) throw new DriverProtocolError('busy', 'One protocol transaction is allowed at a time')
+      if (!Number.isFinite(heartbeatAt) || !capabilities) throw new DriverProtocolError('unavailable', 'Fresh matching heartbeat and capability discovery required')
       if (armed) throw new DriverProtocolError('unavailable', 'Change a signing key only while the vehicle is disarmed')
       const candidate = createMavlinkSigning(target)
       let next: bigint
       try { next = candidate.latest() }
       finally { candidate.close?.() }
-      const current = options.signed?.latest() ?? 0n
+      let current = 0n
+      if (options.signed) {
+        try { current = options.signed.latest() }
+        catch (error) {
+          close('transport-lost', error instanceof Error ? error.message : String(error))
+          throw terminal!
+        }
+      }
       // The vehicle starts here. An earlier start would repeat times that either side has already used.
       const payload = signingSetupPayload(target.key, next > current ? next : current, systemId, componentId)
       try {
@@ -898,12 +919,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       finally { payload.fill(0) }
     },
     async readParameter(id: string, operationOptions: DriverOperationOptions = {}) {
-      requireSitl()
-      parameterId(id)
-      return run<DriverParameter>(`parameter:${id}`, operationOptions, o => {
-        o.receive(frame => { if (frame.id !== 22 || parameterResponsePrefix(frame) !== id) return; const value = parseParameter(frame, capabilities!.parameterEncoding, driver); if (value.id === id && !mistyped(value)) o.success(value) })
-        o.phase(() => emit(20, readParameterPayload(id, systemId, componentId)))
-      })
+      return readParameterInternal(id, operationOptions)
     },
     async writeParameter(id: string, value: number, type: ParameterType, operationOptions: DriverOperationOptions = {}) {
       tick()
@@ -948,11 +964,15 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       const sent = missionItems(items, driver)
       // The upper half of the version is its major and minor number. 4.6 and older, and the code after 4.7, use the plan's direction.
       if (driver === 'ardupilot' && capabilities!.flightSoftwareVersion >>> 16 === 0x0407 && sent.some(item => item.command === 18) && operationOptions.allowWrongTurns !== true) {
-        const { value } = await api.readParameter('CIRCLE_RATE', operationOptions), flown = value > 0 ? 'clockwise' : 'counterclockwise'
-        const wrong = sent.flatMap((item, index) => item.command === 18 && (value === 0 || item.direction !== flown) ? [index] : [])
-        if (wrong.length > 0) throw new DriverProtocolError('unavailable', `ArduCopter 4.7 would ${value === 0 ? 'never finish the turns' : `fly the turns ${flown}`} in item ${wrong.join(', ')}, because CIRCLE_RATE is ${value}`)
+        return runComposite(async lockToken => {
+          const { value } = await readParameterInternal('CIRCLE_RATE', operationOptions, lockToken), flown = value > 0 ? 'clockwise' : 'counterclockwise'
+          const wrong = sent.flatMap((item, index) => item.command === 18 && (value === 0 || item.direction !== flown) ? [index] : [])
+          if (wrong.length > 0) throw new DriverProtocolError('unavailable', `ArduCopter 4.7 would ${value === 0 ? 'never finish the turns' : `fly the turns ${flown}`} in item ${wrong.join(', ')}, because CIRCLE_RATE is ${value}`)
+          const accepted = await upload('mission', sent.length, seq => missionItemPayload(sent[seq]!, seq, systemId, componentId), operationOptions, lockToken)
+          planItems = sent
+          return accepted
+        })
       }
-      planItems = null
       const accepted = await upload('mission', sent.length, seq => missionItemPayload(sent[seq]!, seq, systemId, componentId), operationOptions)
       planItems = sent
       return accepted

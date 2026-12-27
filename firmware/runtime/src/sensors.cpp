@@ -58,7 +58,7 @@ bool UbxNavPvt::feed(uint8_t byte, uint64_t now, SensorFrame& f) {
     bytes[used++] = byte;
     if (used == 6 && !valid_ubx_nav_pvt_header(bytes)) {
         used = resync_ubx(bytes, 6);
-        resynced = used > 0;
+        resynced = used > 1;
         if (used) first_us = now;
         return false;
     }
@@ -67,7 +67,7 @@ bool UbxNavPvt::feed(uint8_t byte, uint64_t now, SensorFrame& f) {
     for (unsigned i = 2; i < 98; ++i) { a = uint8_t(a + bytes[i]); b = uint8_t(b + a); }
     if (!valid_ubx_nav_pvt_header(bytes) || a != bytes[98] || b != bytes[99]) {
         used = resync_ubx(bytes, 100);
-        resynced = used > 0;
+        resynced = used > 1;
         if (used) first_us = now;
         return false;
     }
