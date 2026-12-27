@@ -216,9 +216,10 @@ describe('Wave 4 MAVLink and driver protocol hardening', () => {
     paramPayload.set(new TextEncoder().encode('SYS-A.1'), 8)
     expect(parameterResponsePrefix({ version: 2, sequence: 0, signed: false, id: 22, systemId: 1, componentId: 1, payload: paramPayload })).toBe('SYS-A.1')
 
-    // samePlan compares passRadiusM on PX4.
+    // PX4 stores a waypoint's acceptance radius but not its pass radius, which it always answers as 0.
     const wp = { command: 16 as const, frame: 6 as const, latitudeDeg: 37.5, longitudeDeg: -122.1, altitudeM: 20, holdSeconds: 0, acceptanceRadiusM: 2, passRadiusM: 0, yawDeg: null }
-    expect(samePlan([wp], [{ ...wp, passRadiusM: 5 }], 'px4')).toBe(false)
+    expect(samePlan([{ ...wp, passRadiusM: 5 }], [wp], 'px4')).toBe(true)
+    expect(samePlan([{ ...wp, acceptanceRadiusM: 5 }], [wp], 'px4')).toBe(false)
 
     // fenceRegions rejects circle radius > 100 km.
     expect(() => fenceRegions([{ latitudeDeg: 37.5, longitudeDeg: -122.1, command: 5003, frame: 5, value: 150_000, altitudeM: 0 }])).toThrow('100 km')
