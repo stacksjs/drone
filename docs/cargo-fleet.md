@@ -196,7 +196,7 @@ another `--scenario` or saved halfway.
 | `kill` | The kill switch is active, so the motors stop |
 | `host-loss` | The flight computer goes silent and the board lets its outputs expire |
 | `position-loss` | No more position fixes, so the estimate runs out |
-| `rc-override` | A pilot takes over. The software lets go and never takes the carrier back. The model has no pilot, so nothing flies it after that |
+| `rc-override` | A pilot takes over. The software lets go at its next authority check, within 20 ms, and never takes the carrier back. The model has no pilot, so nothing flies it after that |
 
 | When it fails | Where the parcel ends | What the record says |
 | --- | --- | --- |
