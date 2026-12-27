@@ -421,27 +421,31 @@ export function discoverSerialControllers(adapters: UsbScanAdapters = createLinu
     const parsed = Number.parseInt(raw, 16)
     return Number.isFinite(parsed) ? parsed : 0xFF
   }
-  const controllers = [...groupedControllers.values()].map((group) => {
+  const rawSelectedControllers = [...groupedControllers.values()].map((group) => {
     if (group.length === 1) return group[0]!
     return [...group].sort((a, b) => {
       return (parseInterfaceHex(a) - parseInterfaceHex(b)) || a.ttyName.localeCompare(b.ttyName, undefined, { numeric: true })
     })[0]!
   })
-  const usbUartAdapters = devices.filter(d => d.recognized?.kind === 'usb-uart')
   const serialCounts = new Map<string, number>()
-  for (const controller of controllers) {
+  for (const controller of rawSelectedControllers) {
     if (!controller.serial) continue
     const key = /^0+$/.test(controller.serial) ? '0' : controller.serial
     serialCounts.set(key, (serialCounts.get(key) ?? 0) + 1)
   }
   const duplicateSerialZero = (serialCounts.get('0') ?? 0) > 1
-  for (const device of devices) {
-    if (!device.serial) continue
+  const disambiguatePreferredPath = (device: DiscoveredSerialDevice): DiscoveredSerialDevice => {
+    if (!device.serial) return device
     const key = /^0+$/.test(device.serial) ? '0' : device.serial
-    if ((serialCounts.get(key) ?? 0) > 1) {
-      device.preferredPath = device.byPathPaths[0] ?? device.devPath
+    if ((serialCounts.get(key) ?? 0) <= 1) return device
+    return {
+      ...device,
+      preferredPath: device.byPathPaths[0] ?? device.devPath,
     }
   }
+  const finalDevices = devices.map(disambiguatePreferredPath)
+  const controllers = rawSelectedControllers.map(disambiguatePreferredPath)
+  const usbUartAdapters = finalDevices.filter(d => d.recognized?.kind === 'usb-uart')
   const ambiguous = controllers.length > 1
   const uniqueController = controllers.length === 1 && !ambiguous ? controllers[0]! : null
   const modemManagerActive = adapters.isModemManagerActive()
@@ -473,7 +477,7 @@ export function discoverSerialControllers(adapters: UsbScanAdapters = createLinu
     kind: 'x500-usb-discovery-v1',
     platform: adapters.platform,
     supported: true,
-    devices,
+    devices: finalDevices,
     controllers,
     usbUartAdapters,
     uniqueController,

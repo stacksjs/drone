@@ -584,7 +584,7 @@ test('Chunk 4 X500 hardening: dual-CDC-ACM grouping, env comments/symlinks, read
       uid: 1000,
       hostname: 'secret-pi5-host',
       readText: p => p === '/proc/device-tree/model' ? 'Raspberry Pi 5 Model B Rev 1.0'
-        : p === '/etc/udev/rules.d/99-drone-pixhawk.rules' ? 'SUBSYSTEM=="tty", ATTRS{idVendor}=="3185", ENV{ID_MM_DEVICE_IGNORE}="1"' : null,
+        : p === '/etc/udev/rules.d/99-drone-pixhawk.rules' ? 'SUBSYSTEM=="usb", ATTRS{idVendor}=="3185", ENV{ID_MM_DEVICE_IGNORE}="1"' : null,
       readBytes: () => null,
       fileExists: () => false,
       runCommand: () => ({ ok: true, stdout: 'libcamera notice\nok\n', stderr: '' }),
@@ -640,15 +640,20 @@ test('Wave 2 Chunk 7 X500 physics, AUW reachability, env dedup, receipt clamps, 
   // Invalid region throws RangeError.
   expect(() => formatX500RegionGuide('mars' as 'us')).toThrow(RangeError)
 
-  // Receipt size cap and freshness percent clamping.
+  // Receipt size cap, impossible timing rejection (W9-4.12), and valid 100% freshness.
   expect(() => reviewSerialReceipt('x'.repeat(2 * 1024 * 1024 + 1))).toThrow(RangeError)
-  const overFresh = reviewSerialReceipt({
+  expect(() => reviewSerialReceipt({
     kind: 'serial-receipt-v1', driver: 'px4', baud: 115200, durationMs: 1000, reason: 'stopped', settingsRestored: true,
     input: { bytes: 1000, decodedFrames: 10 }, heartbeat: { count: 2 }, sysStatus: { count: 2 }, knownBattery: { count: 2 }, localPositionNed: { count: 10 },
     unknownBatteryCount: 0, jointFreshness: { firstFreshMs: 100, freshMs: 5000, recoveredGaps: 0, longestRecoveredGapMs: 0 }, positionTiming: { maxLagGrowthMs: 0 },
+  })).toThrow(/exceeds session duration/)
+  const fullFresh = reviewSerialReceipt({
+    kind: 'serial-receipt-v1', driver: 'px4', baud: 115200, durationMs: 1000, reason: 'stopped', settingsRestored: true,
+    input: { bytes: 1000, decodedFrames: 10 }, heartbeat: { count: 2 }, sysStatus: { count: 2 }, knownBattery: { count: 2 }, localPositionNed: { count: 10 },
+    unknownBatteryCount: 0, jointFreshness: { firstFreshMs: 0, freshMs: 1000, recoveredGaps: 0, longestRecoveredGapMs: 0 }, positionTiming: { maxLagGrowthMs: 0 },
   })
-  expect(overFresh.freshness.overallPercent).toBe(100)
-  expect(overFresh.freshness.afterStartupPercent).toBe(100)
+  expect(fullFresh.freshness.overallPercent).toBe(100)
+  expect(fullFresh.freshness.afterStartupPercent).toBe(100)
 
   // Duplicate keys in .env are deduplicated when rotating camera token so parseEnvEntries sees the new key.
   const dir = mkdtempSync(join(tmpdir(), 'drone-x500-env-dedup-'))

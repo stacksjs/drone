@@ -92,7 +92,7 @@ function makeWorkspaceSnapshot(options: {
 describe('Wave 9 Chunk 11: frontend workspace, execution, patrol clients and list filtering', () => {
   it('W9-11.1: background poll/SSE refresh while busy does not abort or discard an in-flight POST mutation', async () => {
     let onConn: (() => void) | undefined
-    let onMsg: ((frame: { event: string, data: unknown }) => void) | undefined
+    let onMsg: ((frame: { channel: string, event: string, data: unknown }) => void) | undefined
     let postSignal: AbortSignal | undefined
     let resolvePost!: (response: Response) => void
     let getCount = 0
@@ -130,7 +130,7 @@ describe('Wave 9 Chunk 11: frontend workspace, execution, patrol clients and lis
     })
 
     await new Promise(resolve => setTimeout(resolve, 45))
-    onMsg?.({ event: 'refresh', data: {} })
+    onMsg?.({ channel: 'incident-workspace', event: 'refresh', data: {} })
     await new Promise(resolve => setTimeout(resolve, 10))
 
     // Neither interval polls nor SSE refresh frames should have fired a GET or aborted the POST while busy.

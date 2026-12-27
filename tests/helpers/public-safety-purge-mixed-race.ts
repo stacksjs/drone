@@ -32,7 +32,7 @@ export async function qualifyPurgeMixedFreezeRace(): Promise<void> {
     const create = run('create')
     const [createCode, createOut, createErrors] = await create.result
     expect(createCode, `${createOut}\n${createErrors}`).toBe(0)
-    const writers = []
+    const writers: Array<ReturnType<typeof run> & { kind: string }> = []
     for (const kind of ['source', 'observation', 'review', 'member', 'managed', 'hold']) {
       const writer = run('writer', kind)
       writers.push({ ...writer, kind }); await marker(`mixed-ready-${kind}`, writer)
