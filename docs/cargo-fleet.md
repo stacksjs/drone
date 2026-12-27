@@ -30,6 +30,7 @@ The [single-carrier guide](cargo-delivery.md) retains the wider operations evide
 ./buddy cargo:fleet --scenario source-blocks-route-in-flight
 ./buddy cargo:fleet --scenario intake-receipt-loss --inspect
 ./buddy cargo:fleet --fail source:kill:12500 --inspect
+./buddy cargo:fleet --receipt delivery:late:400 --inspect
 ```
 
 The command emits one JSON line, at most 16 KiB. Exit 0 means the modeled routes and
@@ -212,6 +213,25 @@ the failed carrier as still moving. The other carrier always ends on the ground 
 If the parcel never comes, the receiver gives up at its 60 s deadline and lands at its alternate. A failed
 carrier falls where it is: this model has no parachute, no gliding descent and no ground contact forces.
 
+## Late, foreign and replayed receipts
+
+`--receipt <transfer:kind[:ms]>` runs the nominal handover and spoils the receipt of one transfer: `station`,
+`intake` or `delivery`. The parcel itself moves as usual. In code this is
+`simulateCargoFleetReceipt({ transfer, kind, delayMs })`. Only one of `--receipt`, `--fail` and another
+scenario can be used at a time.
+
+| Kind | What the carrier sees | Result |
+| --- | --- | --- |
+| `late` | The right receipt, the given time after it should arrive | Accepted in time, otherwise `uncertain` |
+| `foreign` | A receipt that names another transfer | `uncertain` |
+| `replayed` | An earlier transfer's receipt until the right one exists | `uncertain`, even though the right one follows |
+
+The carrier's request to let go expires after 1.5 s, and the parcel needs about 0.5 s of that to fall. The
+receiver waits about 0.16 s for its intake receipt. A receipt after that changes nothing: the record stays
+`uncertain`, the carrier lands at its alternate and an inspection finds the parcel. While the station
+receipt is uncertain, the station does not move the parcel and the receiver never takes it.
+`tests/unit/cargo-fleet-receipts.test.ts` covers each kind at each transfer.
+
 ## Retained world and explicit transport decisions
 
 `createCargoFleetSession()` exposes `step`, `snapshot`, `decide`, `result` and
@@ -316,7 +336,7 @@ backup continuation, both-link braking, the host/grant gap and uncertain loaded 
 `tests/unit/cargo-fleet-cli.test.ts` executes the native Buddy command and its bounded wire.
 `tests/unit/cargo-fleet-operator.test.ts` exercises same-session recovery, braking,
 foreign/stale/replayed decisions, close reentry, retained output observations and the
-grant/execution gap. `tests/unit/cargo-fleet-failures.test.ts` fails either carrier at each stage. `tests/unit/cargo-fleet-control-cli.test.ts` exercises native command
+grant/execution gap. `tests/unit/cargo-fleet-failures.test.ts` fails either carrier at each stage, and `tests/unit/cargo-fleet-receipts.test.ts` spoils each receipt. `tests/unit/cargo-fleet-control-cli.test.ts` exercises native command
 exits and bounded reports. `tests/unit/cargo-fleet-checkpoint.test.ts` stops and restores runs at five phases and
 with operator decisions. `scripts/qualify-cargo-fleet-cli.ts` exercises all sixteen scenarios (one nominal, eleven fault or
 degraded cases, and four cases with a slow or blocking source), four operator cases, four inspections and two stopped runs through a copied standalone binary outside the
@@ -324,6 +344,6 @@ checkout and retains output hashes and factual outcomes.
 
 These cases do not cover a complete fleet fault envelope. Two failures at once, manual
 intervention at every phase, broader navigation degradation and containment campaigns,
-wider late/foreign/replayed receipt campaigns, general rendezvous and richer fleet planning
+general rendezvous and richer fleet planning
 remain open under [#25](https://github.com/stacksjs/drone/issues/25) and its dependencies.
 A holds nothing back for B, and there is no third aircraft. The wider measured hardware, endurance and operational evidence requirements remain open.
