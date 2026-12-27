@@ -57,9 +57,10 @@ observed times and unavailable/timeout outcomes must accompany comparisons.
 bun test tests/unit/public-safety-browser-launch.test.ts tests/unit/public-safety-browser-launch-evidence.test.ts tests/unit/public-safety-browser-startup-process.test.ts
 ```
 
-One actual native fixture exits 23 before discovery. Another owns a live child until the
-original cleanup request. The checks preserve all 400 failed probes, inspect actual PIDs,
-verify parent/child shutdown and ensure argv/environment sentinels do not enter the report.
+One actual native fixture exits 23 before discovery and fails fast before exhausting all 400
+probes. Another owns a live child until the original cleanup request and preserves all 400
+failed probes. Both inspect actual PIDs, verify parent/child shutdown and ensure argv/environment
+sentinels do not enter the report.
 On Linux the live fixture also checks actual descendant/start/RSS data and the retained
 executable hash against the independently read runtime binary. Optional `BROWSER_LAUNCH_EVIDENCE`
 and `BROWSER_LAUNCH_LIVE_EVIDENCE` retain reports in new directories. CI publishes only the

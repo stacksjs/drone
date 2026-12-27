@@ -78,7 +78,7 @@ check_dir=$(mktemp -d)
 test -f "$check_dir/collection/attempt/manifest.json"
 ```
 
-Expect `aarch64`, Bun 1.4.4 or later, a planning preview and a completed synthetic collection
+Expect `aarch64`, pinned Bun 1.4.4, a planning preview and a completed synthetic collection
 with `physicalFlightEnabled: false`. Run `./buddy dev --frontend` to open `/mapping` and
 `/agriculture` on the frontend. A Pi installation check does not verify the camera, power,
 telemetry or bundled aircraft configuration. Record those observations when commissioning the kit.
@@ -544,7 +544,7 @@ freshness mask and battery percentage. See the [v1 interface](https://github.com
 This linked code runs at kernel privilege. It cannot verify GPS quality or
 establish flight readiness.
 
-The default check requires fourteen receiver boots and one observer boot
+The default check requires seventeen receiver boots and one observer boot
 with zero bytes transmitted. [Issue 114](https://github.com/stacksjs/drone/issues/114)
 still requires physical boot, device identity, clock and disconnect
 checks, measured sensor reception and integration with a native Pi application.
@@ -1179,6 +1179,8 @@ unverified. Never infer a safe load or flight duration from this report.
 - Camera uses the Pi CSI connection. Keep its ribbon away from propellers, power wiring and vibration.
 - GPS/compass mount away from high-current wiring and magnets. Calibrate after the final mounting.
 
-The Pi application is not automatically started at boot in this release. Build a supervised service
-with explicit device permissions, logging and watchdog behavior only after the bench integration is
-reproducible. Do not expose MAVLink UDP or actuator APIs to the Internet.
+The Pi application is not automatically started at boot by default. After the bench integration is
+reproducible, inspect the generated unit with `./buddy x500:setup --print-service` and install it
+only as an explicit opt-in via `./scripts/setup-pi5.sh --install-service` (with explicit device
+permissions, logging and watchdog behavior). Do not expose MAVLink UDP or actuator APIs to the
+Internet.
