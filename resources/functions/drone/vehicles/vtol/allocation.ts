@@ -11,12 +11,12 @@ export function allocateVtolLift(wrench: Wrench) {
   let t = Math.max(0, Math.min(model.maxRotorThrustN, thrustN / 4))
   const r = torqueNm[0] / (4 * model.rotorArmProjectionM), p = torqueNm[1] / (4 * model.rotorArmProjectionM), y = torqueNm[2] / (4 * model.reactionTorqueM)
   const rpPeak = Math.abs(r) + Math.abs(p)
-  // At the hard collective stops (0 or full thrust), shift collective minimally only enough to preserve
-  // roll/pitch attitude authority instead of collapsing all differential torque to zero.
+  // Preserve collective before roll/pitch when headroom remains below the top rail,
+  // while reserving differential authority continuously near zero collective and at full saturation.
   if (rpPeak > 1e-12) {
     const headroom = Math.min(model.maxRotorThrustN / 2, rpPeak)
     if (t < headroom) t = headroom
-    else if (t > model.maxRotorThrustN - headroom) t = model.maxRotorThrustN - headroom
+    else if (t >= model.maxRotorThrustN) t = model.maxRotorThrustN - headroom
   }
   function addWithinBounds(base: number[], differential: number[]) {
     let scale = 1

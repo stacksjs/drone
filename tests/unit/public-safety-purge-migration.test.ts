@@ -16,6 +16,7 @@ for (const state of ['complete', 'intent', 'prepared', 'interrupted', 'blocked']
     await writeFile(config, ISOLATED_BUNFIG)
     const fixture = `${import.meta.dir}/../fixtures/public-safety-access/purge-migration.ts`
     const env: NodeJS.ProcessEnv = {
+      ...process.env,
       APP_ENV: 'test',
       APP_DEBUG: 'false',
       DEBUG: 'false',

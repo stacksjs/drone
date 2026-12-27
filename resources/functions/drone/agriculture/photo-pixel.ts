@@ -14,9 +14,13 @@ function resolveEventImage(event: MouseEvent): HTMLImageElement | null {
 // The entire borderless photo fills its displayed rectangle. Use viewport
 // coordinates for both the pointer and the image, including after scrolling.
 export function photoPixel(source: { width: number, height: number }, event: MouseEvent) {
-  const image = resolveEventImage(event)
-  if (!image) return null
-  const rect = image.getBoundingClientRect()
+  const fallbackTarget = event.target as { getBoundingClientRect?: () => DOMRect } | null
+  const fallbackCurrent = event.currentTarget as { getBoundingClientRect?: () => DOMRect } | null
+  const surface = resolveEventImage(event)
+    ?? (typeof fallbackTarget?.getBoundingClientRect === 'function' ? fallbackTarget : null)
+    ?? (typeof fallbackCurrent?.getBoundingClientRect === 'function' ? fallbackCurrent : null)
+  if (!surface || typeof surface.getBoundingClientRect !== 'function') return null
+  const rect = surface.getBoundingClientRect()
   const dx = event.clientX - rect.left, dy = event.clientY - rect.top
   if (!(dx >= 0 && dx < rect.width && dy >= 0 && dy < rect.height)) return null
   const x = Math.floor(dx * source.width / rect.width)

@@ -6,6 +6,7 @@ import { processAgriculture } from '../../resources/functions/drone/agriculture/
 import { agricultureImagePreview, agricultureLayerPreview } from '../../resources/functions/drone/agriculture/presentation'
 import { calibrateAgricultureImage } from '../../resources/functions/drone/agriculture/radiometry'
 import { agricultureScenarios, simulateAgriculture } from '../../resources/functions/drone/agriculture/runtime'
+import { createSimulationRunner, yieldToMainThread } from '../../resources/functions/drone/shared/simulation-runner'
 
 interface Signal<T> { (): T, set(value: T): void, update(change: (value: T) => T): void }
 function state<T>(initial: T): Signal<T> {
@@ -17,6 +18,7 @@ function state<T>(initial: T): Signal<T> {
 }
 interface Workspace {
   run: Signal<AgricultureRun | null>
+  busy: Signal<boolean>
   captureId: Signal<string>
   binding: Signal<boolean>
   formError: Signal<string>
@@ -67,8 +69,9 @@ function workspace() {
     useTimeout: (callback: () => void) => ({ start: callback, stop() {} }),
     agricultureScenarios, simulateAgriculture, processAgriculture, calibrateAgricultureImage,
     createLivestockObservation: controlledObservation, agricultureImagePreview, agricultureLayerPreview,
+    createSimulationRunner, yieldToMainThread,
   }
-  const actions = new Function(...Object.keys(dependencies), `${compiled}\nreturn { run, captureId, binding, formError, animalId, observerId, pixelX, pixelY, note, observations, observeAnimal, clear, execute }`)(...Object.values(dependencies)) as Workspace
+  const actions = new Function(...Object.keys(dependencies), `${compiled}\nreturn { run, busy, captureId, binding, formError, animalId, observerId, pixelX, pixelY, note, observations, observeAnimal, clear, execute }`)(...Object.values(dependencies)) as Workspace
   actions.run.set(baseline); actions.captureId.set('photo-0009')
   draft(actions, 'animal-a', 'Submitted animal A note.')
   return { actions, requests }
@@ -126,6 +129,7 @@ test('clear discards stale completion without appending it or releasing a new ru
   expect(actions.observations()).toEqual([])
   expect(actions.binding()).toBe(false)
   actions.execute()
+  while (actions.busy()) await new Promise(resolve => setTimeout(resolve, 5))
   actions.captureId.set('photo-0009'); draft(actions, 'new-run-animal', 'New run draft.')
   const newPending = actions.observeAnimal()
   expect(requests).toHaveLength(2)

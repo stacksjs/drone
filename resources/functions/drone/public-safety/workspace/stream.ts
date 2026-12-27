@@ -95,7 +95,7 @@ export async function openIncidentWorkspaceStream(check: ReturnType<typeof captu
       if (ended) return false
       try { const current = await check(); return !ended && Date.now() < Math.min(deadline, current.deadline) }
       catch { finish(); return false }
-    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, reauthorizeIntervalMs: 0, maxPending: limits.nativePending, onClose: finish })
+    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, reauthorizeIntervalMs: 0, maxPending: limits.nativePending, onClose: releaseResources })
     if (!native.ok || !native.body || ended) {
       void native.body?.cancel().catch(() => {})
       finish()

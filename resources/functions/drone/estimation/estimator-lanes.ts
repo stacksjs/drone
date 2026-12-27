@@ -47,7 +47,7 @@ export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialE
     }
     if (!result.accepted && result.reason === 'invalid-input') return
     if (result.accepted && result.nis === null) return
-    const ratio = result.accepted && result.nis !== null ? result.nis / result.dof : inertialEkfModel.gnssGate / Math.max(1, result.dof)
+    const ratio = result.accepted && result.nis !== null ? result.nis / result.dof : inertialEkfModel.gnssGate
     if (!result.accepted) lane.gated++
     lane.score = (1 - cfg.scoreWeight) * lane.score + cfg.scoreWeight * ratio
   }
