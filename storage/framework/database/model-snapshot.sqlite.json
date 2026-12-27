@@ -544,6 +544,21 @@
               "user_id"
             ],
             "type": "unique"
+          },
+          {
+            "name": "public_safety_incident_members_user_id_idx",
+            "columns": [
+              "user_id"
+            ],
+            "type": "index"
+          },
+          {
+            "name": "public_safety_incident_members_incident_id_id_idx",
+            "columns": [
+              "incident_id",
+              "id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -679,7 +694,7 @@
               "source_id",
               "created_sequence"
             ],
-            "type": "index"
+            "type": "unique"
           }
         ]
       },
@@ -3386,7 +3401,7 @@
       }
     ]
   },
-  "hash": "1db4a2387f25141b08f53aa51d0bf550e7e4af6c21213740dff8cba7bb46ac13",
+  "hash": "b918bc6294fd5ed347bdef8bdddb0d730ab01d5d872e23d363ac16732a5001fe",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-25T20:19:52.098Z"
+  "updatedAt": "2026-12-26T23:53:26.196Z"
 }
