@@ -49,6 +49,8 @@ try {
     const foreign = await records.registerPublicSafetySource(otherConfig.id, { expectedVersion: 1, recording: simulatePublicSafety({ config: otherConfig, seconds: 16 }) })
     const foreignPoint = await records.appendPublicSafetyObservation(otherConfig.id, { expectedVersion: 2, ...input, sourceDigest: foreign.source.digest })
     const foreignReview = await records.appendPublicSafetyReview(otherConfig.id, foreignPoint.observation.id, { expectedVersion: 3, sourceDigest: foreign.source.digest, previousReviewId: null, disposition: 'unresolved', note: 'Foreign incident history' })
+    // A source without observations, so moving one onto it cannot repeat a sequence number that the database keeps unique.
+    const unusedForeign = await records.registerPublicSafetySource(otherConfig.id, { expectedVersion: 4, recording: simulatePublicSafety({ config: otherConfig, seconds: 17 }) })
     const version = async () => (await access.readPublicSafetyIncident(config.id)).version
     const reviewInput = async () => ({ expectedVersion: await version(), sourceDigest: source.digest, previousReviewId: (await records.listPublicSafetyReviews(config.id, point.id)).entries.at(-1)?.id ?? null, disposition: 'unresolved', note: 'Source review contender' })
     const snapshot = async () => {
@@ -123,7 +125,7 @@ try {
             if (change === 'source-metadata') writer.query('UPDATE public_safety_sources SET uploaded_at_iso = ? WHERE id = ?').run('2000-01-01T00:00:00.000Z', source.id)
             if (change === 'source-rebind') writer.query('UPDATE public_safety_sources SET incident_id = ? WHERE id = ?').run(foreignIncidentId, source.id)
             if (change === 'observation-metadata') writer.query('UPDATE public_safety_observations SET note = ? WHERE id = ?').run('Changed after staged read', point.id)
-            if (change === 'observation-rebind') writer.query('UPDATE public_safety_observations SET source_id = ? WHERE id = ?').run(foreign.source.id, point.id)
+            if (change === 'observation-rebind') writer.query('UPDATE public_safety_observations SET source_id = ? WHERE id = ?').run(unusedForeign.source.id, point.id)
             interleaved = rawSnapshot()
           }
           catch (error) { hookError = error }
@@ -132,8 +134,10 @@ try {
           const action = kind === 'observation'
             ? () => records.appendPublicSafetyObservation(config.id, { expectedVersion: before.incident.version, ...input })
             : () => records.appendPublicSafetyReview(config.id, point.id, body)
-          await assert.rejects(action, status(change === 'expiry' || change.endsWith('rebind') ? 404 : 409), `${kind}: ${change}`)
+          const [outcome] = await Promise.allSettled([action()])
+          // A change that never reached the database explains a missing rejection, so report it first.
           if (hookError) throw hookError
+          await assert.rejects(async () => { if (outcome.status === 'rejected') throw outcome.reason }, status(change === 'expiry' || change.endsWith('rebind') ? 404 : 409), `${kind}: ${change}`)
           assert.equal(fired, 1)
           assert(interleaved)
           assert.deepEqual(rawSnapshot(), interleaved, 'only the external change persists, no append/version/audit side effect')
