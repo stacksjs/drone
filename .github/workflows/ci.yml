@@ -163,6 +163,10 @@ jobs:
           name: drone-cli-linux-x64
           path: storage/runtime-build/cli
       - run: chmod +x storage/runtime-build/cli/drone
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: storage/runtime-build/host
+          key: host-runtime-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('firmware/runtime/**', 'resources/functions/drone/runtime/build.ts') }}
       - name: Verify signed test-image staging through the portable CLI outside the checkout
         run: bun tests/fixtures/updates/qualify.ts "$RUNNER_TEMP/runtime-update-qualification" "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone"
       - name: Verify protected initial trust through a copied standalone CLI
@@ -674,13 +678,12 @@ jobs:
         shell: bash
         env:
           WORKSPACE_BROWSER_QA: 'true'
-          WORKSPACE_BROWSER_EVIDENCE: ${{ runner.temp }}/workspace-browser-evidence
         run: |
           set -euo pipefail
           export BROWSE_BROWSER="$(command -v google-chrome)"
           test -x "$BROWSE_BROWSER"
-          bun test tests/unit/public-safety-workspace-browser.test.ts
-          bun test tests/unit/patrol-review-browser.test.ts
+          WORKSPACE_BROWSER_EVIDENCE="$RUNNER_TEMP/workspace-browser-evidence/incidents" bun test tests/unit/public-safety-workspace-browser.test.ts
+          WORKSPACE_BROWSER_EVIDENCE="$RUNNER_TEMP/workspace-browser-evidence/patrols" bun test tests/unit/patrol-review-browser.test.ts
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -688,10 +691,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           path: |
-            ${{ runner.temp }}/workspace-browser-evidence/*.png
-            ${{ runner.temp }}/workspace-browser-evidence/compiled.html
-            ${{ runner.temp }}/workspace-browser-evidence/browser-launch.json
-            ${{ runner.temp }}/workspace-browser-evidence/chrome-startup-stderr.log
+            ${{ runner.temp }}/workspace-browser-evidence/**/*.png
+            ${{ runner.temp }}/workspace-browser-evidence/**/compiled.html
+            ${{ runner.temp }}/workspace-browser-evidence/**/browser-launch.json
+            ${{ runner.temp }}/workspace-browser-evidence/**/chrome-startup-stderr.log
   farm-linux-arm64:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
@@ -728,7 +731,7 @@ jobs:
         run: bun scripts/package-farm-companion.ts "$GITHUB_SHA" "$RUNNER_TEMP/farm-qualified.json" "$RUNNER_TEMP/companion"
   farm-browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -778,7 +781,7 @@ jobs:
   farm-workspace-browser:
     needs: [farm-ui-build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     # Each binary takes about five minutes to exercise, so they run side by side. The participant binary is
     # checked against an observer that runs in the shared workspace binary downloaded from farm-ui-build.
     strategy:
@@ -827,7 +830,7 @@ jobs:
       - uses: ./.github/actions/setup-drone
       - name: Read the browser from disk before its startup deadline
         run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
-      - name: Exercise all nine grower tools from an extracted folder offline
+      - name: Exercise all ten grower tools from an extracted folder offline
         shell: bash
         run: |
           set -euo pipefail
@@ -926,7 +929,7 @@ jobs:
           path: |
             ${{ runner.temp }}/arm-gnu-toolchain-14.3.rel1-x86_64-arm-none-eabi
             ${{ runner.temp }}/pico-sdk
-          key: pico-sdk-2.3.1-arm-14.3.rel1-${{ runner.os }}-${{ runner.arch }}
+          key: pico-toolchain-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('firmware/runtime/toolchain-lock.json') }}
       - name: Fetch the recorded compiler and SDK
         if: steps.pico-toolchain.outputs.cache-hit != 'true'
         shell: bash

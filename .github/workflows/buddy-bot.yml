@@ -100,19 +100,12 @@ jobs:
 
       - name: Install verified buddy-bot CLI
         shell: bash
-        env:
-          BUDDY_TARBALL: https://registry.npmjs.org/@buddysh/buddy/-/buddy-0.11.23.tgz
-          BUDDY_SHA512: +Dv1fl4DvCEDtDly8yz7qn6DfcOlMInjctYojwFAU2nfUDRxJhvd/L5PcPrEHN7TFc1GB8hhaW8FrE3PUa/4Og==
         run: |
           set -euo pipefail
+          rm -rf "$RUNNER_TEMP/buddy-bot"
           mkdir -p "$RUNNER_TEMP/buddy-bot"
-          curl -fsSL "$BUDDY_TARBALL" -o "$RUNNER_TEMP/buddy-bot/buddy.tgz"
-          actual="$(openssl dgst -sha512 -binary "$RUNNER_TEMP/buddy-bot/buddy.tgz" | base64 | tr -d '\n')"
-          if [ "$actual" != "$BUDDY_SHA512" ]; then
-            echo "buddy-bot tarball SHA-512 mismatch: expected $BUDDY_SHA512, got $actual" >&2
-            exit 1
-          fi
-          (cd "$RUNNER_TEMP/buddy-bot" && printf '{"private":true}\n' > package.json && bun add --no-save --ignore-scripts ./buddy.tgz)
+          cp .github/buddy-bot/package.json .github/buddy-bot/bun.lock "$RUNNER_TEMP/buddy-bot/"
+          (cd "$RUNNER_TEMP/buddy-bot" && bun install --frozen-lockfile --ignore-scripts)
 
       - name: Open and refresh update pull requests
         if: ${{ github.event.schedule == '0 3,15 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "update"]'), inputs.job)) }}
@@ -146,7 +139,8 @@ jobs:
           "$RUNNER_TEMP/buddy-bot/node_modules/.bin/buddy" "${args[@]}"
 
   buddy-dashboard:
-    if: ${{ github.event.schedule == '15 3,15 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "dashboard"]'), inputs.job)) }}
+    needs: [buddy-bot]
+    if: ${{ !cancelled() && (needs.buddy-bot.result == 'success' || needs.buddy-bot.result == 'skipped') && (github.event.schedule == '15 3,15 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "dashboard"]'), inputs.job))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -176,24 +170,18 @@ jobs:
 
       - name: Install verified buddy-bot CLI
         shell: bash
-        env:
-          BUDDY_TARBALL: https://registry.npmjs.org/@buddysh/buddy/-/buddy-0.11.23.tgz
-          BUDDY_SHA512: +Dv1fl4DvCEDtDly8yz7qn6DfcOlMInjctYojwFAU2nfUDRxJhvd/L5PcPrEHN7TFc1GB8hhaW8FrE3PUa/4Og==
         run: |
           set -euo pipefail
+          rm -rf "$RUNNER_TEMP/buddy-bot"
           mkdir -p "$RUNNER_TEMP/buddy-bot"
-          curl -fsSL "$BUDDY_TARBALL" -o "$RUNNER_TEMP/buddy-bot/buddy.tgz"
-          actual="$(openssl dgst -sha512 -binary "$RUNNER_TEMP/buddy-bot/buddy.tgz" | base64 | tr -d '\n')"
-          if [ "$actual" != "$BUDDY_SHA512" ]; then
-            echo "buddy-bot tarball SHA-512 mismatch: expected $BUDDY_SHA512, got $actual" >&2
-            exit 1
-          fi
-          (cd "$RUNNER_TEMP/buddy-bot" && printf '{"private":true}\n' > package.json && bun add --no-save --ignore-scripts ./buddy.tgz)
+          cp .github/buddy-bot/package.json .github/buddy-bot/bun.lock "$RUNNER_TEMP/buddy-bot/"
+          (cd "$RUNNER_TEMP/buddy-bot" && bun install --frozen-lockfile --ignore-scripts)
 
       - name: Update the dependency dashboard
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUDDY_BOT_TOKEN: ${{ secrets.BUDDY_BOT_TOKEN }}
           BUDDY_DRY_RUN: ${{ inputs.dry_run || false }}
         run: |
           set -euo pipefail
