@@ -10,6 +10,12 @@ const binary = join(output, 'drone')
 await copyFile(source, binary); await chmod(binary, 0o755)
 const hash = (raw: Uint8Array) => new Bun.CryptoHasher('sha256').update(raw).digest('hex')
 const rows: Record<string, unknown>[] = []
+const operatorRows: Record<string, unknown>[] = []
+const inspectRows: Record<string, unknown>[] = []
+const checkpointRows: Record<string, unknown>[] = []
+let passed = false
+let failureMessage: string | null = null
+try {
 for (const [scenario, status, owner, massKg, custody] of [
   ['nominal', 'completed', 'final-parcel-actor', 1.5, 'received'],
   ['receiver-primary-link-loss', 'completed', 'final-parcel-actor', 1.5, 'received'],
@@ -55,7 +61,6 @@ for (const [scenario, status, owner, massKg, custody] of [
   rows.push({ scenario, exit: r.exitCode, status, owner, receiverMassKg: massKg, custody, stdoutBytes: bytes.length, stdoutSha256: hash(bytes) })
   console.log(scenario + ' PASS')
 }
-const operatorRows: Record<string, unknown>[] = []
 for (const name of ['cancel', 'cancel-resume', 'cancel-after-grant', 'resume-after-navigation-loss']) {
   const r = await runBoundedHostProcess([binary, 'cargo:fleet-control', '--case', name], { cwd: output, timeoutMs: 30000, stdoutBytes: 16384, stderrBytes: 1024, strictUtf8: true, label: 'Compiled cargo fleet control ' + name })
   const bytes = Buffer.from(r.stdout, 'utf8')
@@ -90,18 +95,35 @@ for (const [scenario, exit, outcome, place, recorded] of [
   ['receiver-joint-shift-before-intake', 2, 'located', 'ground', 'rejected'], ['receiver-containment-breach-after-intake-receipt', 2, 'unresolved', 'receiver', 'received'],
 ] as const) {
   const r = await runBoundedHostProcess([binary, 'cargo:fleet', '--scenario', scenario, '--inspect'], { cwd: output, timeoutMs: 30000, stdoutBytes: 16384, stderrBytes: 1024, strictUtf8: true, label: 'Compiled cargo inspection ' + scenario })
-  await Bun.write(join(output, 'inspect-' + scenario + '.stdout'), r.stdout)
+  const bytes = Buffer.from(r.stdout, 'utf8')
+  await Bun.write(join(output, 'inspect-' + scenario + '.stdout'), bytes)
+  await Bun.write(join(output, 'inspect-' + scenario + '.stderr'), r.stderr)
   if (r.exitCode !== exit || r.stderr !== '') throw new Error('Unqualified copied cargo inspection: ' + scenario)
   const found = JSON.parse(r.stdout).reconciliation
   if (found.outcome !== outcome || found.place !== place || found.recorded.intake !== recorded || found.identityAuthenticated !== false) throw new Error('Unqualified copied cargo inspection: ' + scenario)
+  inspectRows.push({ scenario, exit: r.exitCode, outcome, place, recorded, stdoutBytes: bytes.length, stdoutSha256: hash(bytes) })
   console.log('inspect-' + scenario + ' PASS')
 }
 // A run stopped halfway and opened again by a new process ends like the one that never stopped.
 for (const [scenario, atMs, exit] of [['source-blocks-delivery-route', 40000, 0], ['intake-receipt-loss', 20000, 2]] as const) {
   const run = (args: string[]) => runBoundedHostProcess([binary, ...args], { cwd: output, timeoutMs: 30000, stdoutBytes: 16384, stderrBytes: 1024, strictUtf8: true, label: 'Compiled cargo checkpoint ' + scenario })
   const path = join(output, 'checkpoint-' + scenario + '.json'), saved = await run(['cargo:fleet-checkpoint', '--scenario', scenario, '--at-ms', String(atMs), '--output', path]), restored = await run(['cargo:fleet-restore', path])
+  const savedBytes = Buffer.from(saved.stdout, 'utf8'), restoredBytes = Buffer.from(restored.stdout, 'utf8')
+  await Bun.write(join(output, 'checkpoint-save-' + scenario + '.stdout'), savedBytes)
+  await Bun.write(join(output, 'checkpoint-save-' + scenario + '.stderr'), saved.stderr)
+  await Bun.write(join(output, 'checkpoint-restore-' + scenario + '.stdout'), restoredBytes)
+  await Bun.write(join(output, 'checkpoint-restore-' + scenario + '.stderr'), restored.stderr)
   const { restoredAtMs, ...facts } = JSON.parse(restored.stdout)
   if (saved.exitCode !== 0 || saved.stderr !== '' || restored.exitCode !== exit || restored.stderr !== '' || restoredAtMs !== atMs || JSON.stringify(facts) !== (await Bun.file(join(output, scenario + '.stdout')).text()).trim()) throw new Error('Unqualified copied cargo checkpoint: ' + scenario)
+  checkpointRows.push({ scenario, atMs, exit: restored.exitCode, stdoutBytes: restoredBytes.length, stdoutSha256: hash(restoredBytes) })
   console.log('checkpoint-' + scenario + ' PASS')
 }
-await Bun.write(join(output, 'receipt.json'), JSON.stringify({ evidence: 'copied-cargo-fleet-cli-consistency', binarySha256: hash(new Uint8Array(await Bun.file(binary).arrayBuffer())), physicalFlightEnabled: false, identityAuthenticated: false, rows, operatorRows }, null, 2))
+passed = true
+}
+catch (error) {
+  failureMessage = error instanceof Error ? error.message : String(error)
+  throw error
+}
+finally {
+  await Bun.write(join(output, 'receipt.json'), JSON.stringify({ evidence: 'copied-cargo-fleet-cli-consistency', passed, failure: failureMessage, binarySha256: hash(new Uint8Array(await Bun.file(binary).arrayBuffer())), physicalFlightEnabled: false, identityAuthenticated: false, rows, operatorRows, inspectRows, checkpointRows }, null, 2))
+}

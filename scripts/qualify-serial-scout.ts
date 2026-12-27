@@ -15,10 +15,30 @@ export async function qualifySerialScout(installed: string, root: string) {
   const build = runSpawnSync('cc', ['-std=c17', '-Wall', '-Wextra', '-Werror', '-o', helper, 'tests/fixtures/serial-telemetry-peer.c', '-lutil'], { timeout: 60000 })
   assert.equal(build.status, 0, build.stderr)
   const peer = spawn(helper, { stdio: ['pipe', 'pipe', 'inherit'], detached: true })
+  peer.stdin.on('error', () => {})
   const finished = waitForClose(peer)
   const peerRl = createInterface({ input: peer.stdout })
   const lines = peerRl[Symbol.asyncIterator]()
   const timeout = setTimeout(() => reapProcessGroup(peer, 'SIGKILL'), 180000)
+  const maxCaptureBytes = 4 * 1024 * 1024
+  function createBoundedAppender(limitBytes: number, onOverflow: () => void) {
+    let text = '', bytes = 0, overflowed = false
+    return {
+      push(chunk: Buffer | string) {
+        if (overflowed) return
+        const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+        bytes += buf.byteLength
+        if (bytes > limitBytes) {
+          overflowed = true
+          onOverflow()
+          return
+        }
+        text += buf.toString('utf8')
+      },
+      get value() { return text },
+      get overflowed() { return overflowed },
+    }
+  }
   async function command(input: string, expected: string) {
     peer.stdin.write(input + '\n')
     assert.equal((await lines.next()).value, expected)
@@ -33,11 +53,11 @@ export async function qualifySerialScout(installed: string, root: string) {
     const receiverTimeout = setTimeout(() => reapProcessGroup(receiver, 'SIGKILL'), 180000)
     const receiverRl = createInterface({ input: receiver.stdout })
     const output = receiverRl[Symbol.asyncIterator]()
-    let errors = ''
-    receiver.stderr.on('data', data => { errors += data })
+    const receiverErrors = createBoundedAppender(1024 * 1024, () => reapProcessGroup(receiver, 'SIGKILL'))
+    receiver.stderr.on('data', data => receiverErrors.push(data))
     async function marker() {
       const line = await output.next()
-      assert(!line.done, 'Missing receiver marker. ' + errors)
+      assert(!line.done, 'Missing receiver marker. ' + receiverErrors.value)
       return JSON.parse(line.value)
     }
     try {
@@ -67,25 +87,27 @@ export async function qualifySerialScout(installed: string, root: string) {
           FIXTURE_JPEG: join(root, 'scene.jpg'), FIXTURE_SYNC_DELAY: '1' } })
       const captured = waitForClose(camera)
       const cameraTimeout = setTimeout(() => reapProcessGroup(camera, 'SIGKILL'), 150000)
-      let receipt = '', failure = ''
-      camera.stdout.on('data', data => { receipt += data })
-      camera.stderr.on('data', data => { failure += data })
+      const receiptBuf = createBoundedAppender(maxCaptureBytes, () => reapProcessGroup(camera, 'SIGKILL'))
+      const failureBuf = createBoundedAppender(1024 * 1024, () => reapProcessGroup(camera, 'SIGKILL'))
+      camera.stdout.on('data', data => receiptBuf.push(data))
+      camera.stderr.on('data', data => failureBuf.push(data))
       try {
         while (camera.exitCode === null && camera.signalCode === null) {
           await Bun.sleep(100)
-          assert.equal(receiver.exitCode, null, errors)
-          assert.equal(receiver.signalCode, null, `Receiver terminated by signal ${receiver.signalCode}: ${errors}`)
+          assert.equal(receiver.exitCode, null, receiverErrors.value)
+          assert.equal(receiver.signalCode, null, `Receiver terminated by signal ${receiver.signalCode}: ${receiverErrors.value}`)
           await send()
           if (existsSync(join(series, 'frame-001/manifest.json')) && !existsSync(join(series, 'frame-134/manifest.json'))) during++
         }
-        assert.equal((await captured)[0], 0, failure)
+        assert(!receiptBuf.overflowed && !failureBuf.overflowed, 'Camera output exceeded capture limit')
+        assert.equal((await captured)[0], 0, failureBuf.value)
       }
       finally {
         clearTimeout(cameraTimeout)
         reapProcessGroup(camera, 'SIGKILL')
         await captured
       }
-      const capture = JSON.parse(receipt)
+      const capture = JSON.parse(receiptBuf.value)
       assert.equal(capture.count, 134)
       assert.equal(capture.georeferenced, false)
       assert.equal(capture.physicalFlightEnabled, false)
@@ -94,8 +116,9 @@ export async function qualifySerialScout(installed: string, root: string) {
       await command('quiet', 'quiet')
       receiver.kill('SIGTERM')
       const telemetry = await marker()
-      assert.equal((await ended)[0], 0, errors)
-      assert.equal(errors, '')
+      assert(!receiverErrors.overflowed, 'Receiver stderr exceeded capture limit')
+      assert.equal((await ended)[0], 0, receiverErrors.value)
+      assert.equal(receiverErrors.value, '')
       assert.equal(telemetry.reason, 'stopped')
       assert.equal(telemetry.physicalCommands, false)
       assert.equal(telemetry.positionHealthy, false)

@@ -5,7 +5,7 @@ import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { click, navigate } from '@stacksjs/testing/browser'
 import { exportFarmDemo } from '../export-farm-demo'
-import { runSpawnSync as spawnSync } from '../lib/bounded-spawn'
+import { assertSpawnStatus, runSpawnSync as spawnSync } from '../lib/bounded-spawn'
 import { setDownloadDirectory, setOffline, setVirtualFiles } from '../lib/cdp-browser'
 import type { FarmBrowserContext } from './context'
 
@@ -16,8 +16,8 @@ export async function runSoilSuite(ctx: FarmBrowserContext): Promise<void> {
   try {
     const command = ['farming:canopy', 'examples/canopy/before.json', '--soil-plan', 'examples/canopy/soil-plan.json']
     const walk = join(soilRoot, 'walk')
-    const setup = spawnSync('./buddy', [...command, '--walk', walk], { encoding: 'utf8' })
-    assert.equal(setup.status, 0, setup.stderr)
+    const setup = spawnSync('./buddy', [...command, '--walk', walk], { encoding: 'utf8', timeout: 60000 })
+    assertSpawnStatus(setup, 0, 'farming:canopy --walk')
     const roster = readFileSync(join(walk, 'blind/soil-walk.json'), 'utf8')
     assert.doesNotMatch(roster, /threshold|thermal|warm|cool|waterPpm/)
     async function openRoster(saved?: string, sheet = roster, teams: string[] = []) {
@@ -70,8 +70,8 @@ export async function runSoilSuite(ctx: FarmBrowserContext): Promise<void> {
     const path = join(soilRoot, 'soil-checks.json')
     await saveDownload(path, 'Download recorded readings')
     const saved = readFileSync(path, 'utf8')
-    const returned = spawnSync('./buddy', [...command, '--soil-checks', path], { encoding: 'utf8' })
-    assert.equal(returned.status, 2, returned.stderr)
+    const returned = spawnSync('./buddy', [...command, '--soil-checks', path], { encoding: 'utf8', timeout: 60000 })
+    assertSpawnStatus(returned, 2, 'farming:canopy --soil-checks')
     const result = JSON.parse(returned.stdout).soil
     assert.equal(result.sites[0].reading.waterPpm, 145001)
     assert.equal(result.sites[0].reading.errorPpm, 10000)
@@ -91,8 +91,8 @@ export async function runSoilSuite(ctx: FarmBrowserContext): Promise<void> {
     const rootArgs = ['farming:roots', 'examples/roots/plan.json']
     const issued = join(soilRoot, 'issued'), checks = join(soilRoot, 'checks'), review = join(soilRoot, 'review')
     mkdirSync(checks)
-    const planned = spawnSync('./buddy', [...rootArgs, issued], { encoding: 'utf8' })
-    assert.equal(planned.status, 0, planned.stderr)
+    const planned = spawnSync('./buddy', [...rootArgs, issued], { encoding: 'utf8', timeout: 60000 })
+    assertSpawnStatus(planned, 0, 'farming:roots plan')
     for (const depth of ['200', '450']) {
       await click(cdp, { selector: 'button', text: 'Clear soil walk' })
       await click(cdp, { selector: 'button', text: 'Confirm clear soil walk' })
@@ -111,8 +111,8 @@ export async function runSoilSuite(ctx: FarmBrowserContext): Promise<void> {
       copyFileSync(path, join(returns, 'soil', depth + '.json'))
       renameSync(path, join(checks, depth + '.json'))
     }
-    const paired = spawnSync('./buddy', [...rootArgs, review, '--checks', checks, '--as-of', '1796641500000'], { encoding: 'utf8' })
-    assert.equal(paired.status, 2, paired.stderr)
+    const paired = spawnSync('./buddy', [...rootArgs, review, '--checks', checks, '--as-of', '1796641500000'], { encoding: 'utf8', timeout: 60000 })
+    assertSpawnStatus(paired, 2, 'farming:roots --checks')
     const sites = JSON.parse(readFileSync(join(review, 'review.json'), 'utf8')).sites
     assert.deepEqual(sites.map((site: { decision: string }) => site.decision), ['review-irrigation', 'unavailable', 'unavailable', 'unavailable'])
     await checkPage()
@@ -139,8 +139,8 @@ export async function runSoilSuite(ctx: FarmBrowserContext): Promise<void> {
       assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), source)
       renameSync(path, join(teamChecks, depth + '.json'))
     }
-    const combined = spawnSync('./buddy', [...rootArgs, teamReview, '--checks', teamChecks, '--as-of', '1796641500000'], { encoding: 'utf8' })
-    assert.equal(combined.status, 2, combined.stderr)
+    const combined = spawnSync('./buddy', [...rootArgs, teamReview, '--checks', teamChecks, '--as-of', '1796641500000'], { encoding: 'utf8', timeout: 60000 })
+    assertSpawnStatus(combined, 2, 'farming:roots team --checks')
     const teamSites = JSON.parse(readFileSync(join(teamReview, 'review.json'), 'utf8')).sites
     assert.deepEqual(teamSites.map((site: { decision: string }) => site.decision), ['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
     console.log('PASS offline two-team returns at two depths preserve missing cells and reproduce all four irrigation decisions')

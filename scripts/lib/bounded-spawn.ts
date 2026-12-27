@@ -191,3 +191,26 @@ export function runSpawnSyncBuffer(
     ...options,
   })
 }
+
+/**
+ * Verifies a `spawnSync` result exited with `expectedStatus` and surfaces any
+ * spawn error, signal termination (including timeout), or stderr detail.
+ */
+export function assertSpawnStatus<T extends string | Buffer>(
+  result: SpawnSyncReturns<T>,
+  expectedStatus: number,
+  label = 'command',
+): void {
+  const stderr = typeof result.stderr === 'string'
+    ? result.stderr.trim()
+    : result.stderr ? result.stderr.toString('utf8').trim() : ''
+  if (result.error) {
+    throw new Error(`${label} failed to execute: ${result.error.message}${stderr ? ` (${stderr})` : ''}`)
+  }
+  if (result.signal) {
+    throw new Error(`${label} terminated by signal ${result.signal}${stderr ? ` (${stderr})` : ''}`)
+  }
+  if (result.status !== expectedStatus) {
+    throw new Error(`${label} exited with status ${String(result.status)} (expected ${expectedStatus})${stderr ? `: ${stderr}` : ''}`)
+  }
+}

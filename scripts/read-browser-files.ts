@@ -1,7 +1,10 @@
-import { open, readdir, realpath, stat } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { open, readdir, realpath } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 const maximumFiles = 2000, maximumBytes = 2 * 1024 ** 3
+const openFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)
+const sharedSystemBinDirs = new Set(['/', '/bin', '/sbin', '/usr', '/usr/bin', '/usr/sbin', '/usr/local', '/usr/local/bin', '/usr/local/sbin'])
 
 /**
  * Reads the installed browser once, so its first launch does not wait for a cold disk. A hosted runner
@@ -9,24 +12,36 @@ const maximumFiles = 2000, maximumBytes = 2 * 1024 ** 3
  * The launch deadline stays the same. This time is measured and reported separately.
  */
 export async function readBrowserFiles(executable: string) {
-  const directory = dirname(await realpath(executable)), started = performance.now(), chunk = new Uint8Array(4 * 1024 * 1024)
+  const resolvedExecutable = await realpath(executable)
+  const directory = dirname(resolvedExecutable), started = performance.now(), chunk = new Uint8Array(4 * 1024 * 1024)
   let files = 0, bytes = 0
+  const readRegularFile = async (target: string): Promise<void> => {
+    if (++files > maximumFiles) throw new Error('Browser folder exceeds its read bound')
+    const file = await open(target, openFlags)
+    try {
+      const info = await file.stat()
+      if (!info.isFile()) return
+      if (bytes + info.size > maximumBytes) throw new Error('Browser folder exceeds its read bound')
+      for (;;) {
+        const { bytesRead } = await file.read(chunk, 0, chunk.length, null)
+        if (bytesRead === 0) break
+        if (bytes + bytesRead > maximumBytes) throw new Error('Browser folder exceeds its read bound')
+        bytes += bytesRead
+      }
+    }
+    finally { await file.close() }
+  }
+  if (sharedSystemBinDirs.has(directory)) {
+    await readRegularFile(resolvedExecutable)
+    return { evidence: 'browser-files-read' as const, directory, files, bytes, elapsedMs: Math.round(performance.now() - started) }
+  }
   const visit = async (path: string): Promise<void> => {
     for (const entry of await readdir(path, { withFileTypes: true })) {
       const child = join(path, entry.name)
       // Links can leave the browser's own folder, so only its real files are read.
       if (entry.isDirectory()) { await visit(child); continue }
       if (!entry.isFile()) continue
-      if (++files > maximumFiles || bytes + (await stat(child)).size > maximumBytes) throw new Error('Browser folder exceeds its read bound')
-      const file = await open(child, 'r')
-      try {
-        for (;;) {
-          const { bytesRead } = await file.read(chunk, 0, chunk.length, null)
-          if (bytesRead === 0) break
-          bytes += bytesRead
-        }
-      }
-      finally { await file.close() }
+      await readRegularFile(child)
     }
   }
   await visit(directory)

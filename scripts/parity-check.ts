@@ -1,3 +1,4 @@
+import { parseArgs } from 'node:util'
 import inventory from '../docs/roadmap/upstream-inventory.json'
 import issues from '../docs/roadmap/issues.json'
 import audit from '../docs/parity-audit.json'
@@ -7,15 +8,30 @@ import { compareUpstreamSnapshot, verifyParitySources, verifyParityIssueLinks } 
 
 if (import.meta.main) {
   try {
-    const args = process.argv.slice(2)
-    let execute = false, requireComplete = false, verifySources = false, verifyLinks = false, snapshotPath: string | undefined
-    for (let i = 0; i < args.length; i++) {
-      if (args[i] === '--run-evidence') execute = true
-      else if (args[i] === '--verify-links') verifyLinks = true
-      else if (args[i] === '--verify-sources') verifySources = true
-      else if (args[i] === '--require-complete') requireComplete = true
-      else if (args[i] === '--snapshot') { snapshotPath = args[++i]; if (!snapshotPath) throw new Error('Missing snapshot path') }
-      else throw new Error(`Unknown argument: ${args[i]}`)
+    const { values } = parseArgs({
+      args: process.argv.slice(2),
+      strict: true,
+      allowPositionals: false,
+      options: {
+        'run-evidence': { type: 'boolean', default: false },
+        'verify-links': { type: 'boolean', default: false },
+        'verify-sources': { type: 'boolean', default: false },
+        'require-complete': { type: 'boolean', default: false },
+        snapshot: { type: 'string' },
+        help: { type: 'boolean', short: 'h', default: false },
+      },
+    })
+    if (values.help) {
+      console.log('Usage: bun scripts/parity-check.ts [--run-evidence] [--verify-links] [--verify-sources] [--require-complete] [--snapshot <path>]')
+      process.exit(0)
+    }
+    const execute = values['run-evidence']
+    const verifyLinks = values['verify-links']
+    const verifySources = values['verify-sources']
+    const requireComplete = values['require-complete']
+    const snapshotPath = values.snapshot
+    if (snapshotPath !== undefined && (!snapshotPath || snapshotPath.startsWith('-'))) {
+      throw new Error('Missing snapshot path')
     }
     const report = checkParityAudit(inventory, issues, audit as ParityAudit)
     const upstream = snapshotPath ? compareUpstreamSnapshot(inventory, audit as ParityAudit, await Bun.file(snapshotPath).json()) : null

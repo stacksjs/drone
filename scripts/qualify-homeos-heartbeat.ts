@@ -231,506 +231,502 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       await wait('observer ABI', () => field(0) === cases.length)
       cases.forEach((row, i) => assert.equal(memory.readBigUInt64LE(8 + i * 8), BigInt(row[8]), 'Observer case ' + i))
       console.log('PASS native observer ABI', cases.length)
-      return
-    }
-    await wait('boot', () => field(0) !== 0)
-    checkMonitor()
-    assert.equal(field(152), hz, 'Guest counter frequency')
-    if (mode === 'invalid-clock') {
-      assert.equal(field(0), 6)
-      child.stdin.write(encodeFrame(0, payload, 1, 1, 1))
-      await Bun.sleep(100)
-      await wait('clock refusal', () => field(0) === 6)
-      assert.equal(field(8), 0)
-      checkMonitor()
-      assert.equal(field(136), 0)
-      console.log({ mode, hz })
-      return
-    }
-    assert.equal(field(0), 1)
-    assert.equal(field(136), 0)
-    assert.equal(input().bytes, 0)
-    if (mode === 'late-heartbeat' || mode === 'late-battery' || mode === 'late-position') {
-      if (mode !== 'late-heartbeat') {
-        await send(encodeFrame(0, payload, 1, 1, 1))
-        await send(battery(86, 2))
-        await send(position(100, 3, [12, -3, -2]))
-        assert.equal(field(136), 7)
-      }
-      const packet = mode === 'late-heartbeat' ? encodeFrameV2(0, payload, 4, 1, 1)
-        : mode === 'late-position' ? position(150, 4, [13, -3, -2]) : battery(50, 4)
-      await send(packet.subarray(0, 1))
-      const before = stream.counters()
-      await Bun.sleep(1100)
-      const rest = packet.subarray(1)
-      child.stdin.write(Buffer.concat([rest, encodeFrame(0, payload, 5, 1, 1)]))
-      await wait(mode, () => field(0) > 2 || field(8) > bytes + rest.length)
-      assert.equal(field(0), 5, mode + ' must end the session')
-      assert.equal(field(8), bytes + rest.length)
-      assert.equal(field(408), 0)
-      const span = field(416)
-      assert(span > hz)
-      now += span * 1000 / hz
-      assert.equal(stream.push(rest), false)
-      assert.equal(stream.report().reason, 'frame-too-old')
-      assert.equal(field(32), before.heartbeats)
-      assert.equal(field(72), before.batteries)
-      assert.equal(field(96), before.positions)
-      assert.equal(field(128), 0)
-      assert.equal(field(136), 0)
-      checkMonitor()
-      console.log({ mode, hz, span, bytes: field(8) })
-      return
-    }
-    if (mode === 'gaps') {
-      // Each transition must close exactly one interval, even when the
-      // last missing reading causes the open counters to move to recovered.
-      const ticks = () => Array.from({ length: 7 }, (_, i) => field(296 + 8 * i) + field(352 + 8 * i))
-      async function transition(missing: number, packet: Uint8Array, next: number) {
-        assert.equal(field(136), 7 ^ missing)
-        const before = ticks(), start = field(144)
-        await send(packet)
-        assert.equal(field(136), 7 ^ next)
-        const elapsed = field(144) - start
-        assert(elapsed > 0)
-        assert.deepEqual(ticks(), before.map((value, i) => i + 1 === missing ? value + elapsed : value))
-      }
-      await send(encodeFrame(0, payload, 1, 1, 1))
-      await send(battery(86, 2))
-      await send(position(100, 3, [12]))
-      assert.equal(field(136), 7)
-      await wait('all readings stale', () => field(136) === 0)
-      await transition(7, battery(85, 4), 5)
-      await transition(5, battery(-1, 5), 7)
-      await transition(7, position(1100, 6, [13]), 3)
-      await transition(3, battery(84, 7), 1)
-      await transition(1, encodeFrame(0, payload, 8, 1, 1), 0)
-      assert.equal(field(224), 1)
-      await wait('all readings stale again', () => field(136) === 0)
-      await transition(7, encodeFrame(0, payload, 9, 1, 1), 6)
-      await transition(6, battery(83, 10), 4)
-      await transition(4, position(2100, 11, [14]), 0)
-      await send(battery(-1, 12))
-      await transition(2, battery(82, 13), 0)
-      await wait('end after recovery', () => field(0) === 3)
-      const summary = coverage()
-      assert.equal(summary.gaps, 3)
-      assert(Object.values(summary.missingMs.recovered).every(value => value > 0))
-      console.log({ mode, hz, ...summary })
-      return
-    }
-    if (mode === 'break') {
-      await send(encodeFrame(0, payload, 1, 1, 1))
-      await send(battery(86, 2))
-      await send(position(100, 3, [12, -3, -2]))
-      await send(encodeFrameV2(0, payload, 4, 1, 1).subarray(0, 8))
-      assert.equal(field(136), 7)
-      assert(field(128) > 0)
-      const before = input()
-      child.stdin.write(Uint8Array.of(1, 98))
-      await wait('PL011 break', () => field(0) === 5)
-      const fault = field(408)
-      assert(fault === 0x14 || fault === 0x34, 'Expected PL011 break in data or raw status')
-      console.log('PASS PL011 break from', fault === 0x14 ? 'data register' : 'raw status')
-      assert.deepEqual(input(), before)
-      assert.equal(field(128), 0)
-      assert.equal(field(136), 0)
-      assert.equal(field(32), 1)
-      checkMonitor()
-      assert.equal(coverage().terminalMs, 0)
-      console.log({ mode, bytes, accepted })
-      return
-    }
-    if (mode === 'timing') {
-      await send(encodeFrame(0, payload, 1, 1, 1))
-      await send(position(0xfffffffe, 2, [1]))
-      await Bun.sleep(150)
-      await send(position(1, 3, [2]))
-      await send(position(1001, 4, [3]))
-      assert(growth > BigInt(hz) * 100n && catchUp > BigInt(hz) * 500n)
-      // Exercise exact arithmetic beyond Number precision, then exhaust the
-      // diagnostic range. Valid positions must still reach the receiver.
-      let boot = 1001
-      for (let i = 0; i < 5; i++) {
-        boot = (boot + 0x7fffffff) >>> 0
-        await send(position(boot, 5 + i, [i]))
-      }
-      assert.equal(field(256), 2)
-      await send(position(boot + 1, 10, [10]))
-      assert.equal(field(96), 9)
-      await wait('expiry after timing overflow', () => field(0) === 3)
-      checkTiming()
-      checkMonitor()
-      console.log('PASS guest lag growth, catch-up and diagnostic overflow', hz)
-      return
-    }
-    if (mode === 'sih') {
-      assert(capture)
-      const { replay, supported } = capture
-      const heartbeats: { endByte: number, scheduledMs: number, submittedMs: number | null }[] = []
-      for (const { at, packet } of replay) {
-        now = at
-        assert(stream.push(packet))
-        bytes += packet.length
-        // Track only heartbeats actually accepted by the reference reader.
-        if (stream.counters().heartbeats > heartbeats.length)
-          heartbeats.push({ endByte: bytes, scheduledMs: at, submittedMs: null })
-      }
-      const sample = stream.read()!
-      stream.close()
-      const reference = stream.report()
-      const firstComplete = reference.jointFreshness.firstFreshMs, lastHeartbeat = reference.heartbeat.lastMs
-      assert(firstComplete !== null && lastHeartbeat !== null && lastHeartbeat > firstComplete)
-      const counts = stream.counters()
-      assert(counts.positions && counts.heartbeats && counts.batteries)
-      const started = performance.now()
-      let maxLateMs = 0, queued = 0, nextCheck = 0, peakPending = 0
-      let submitted = 0
-      function snapshot() {
-        if (fd === undefined || readSync(fd, memory, 0, memory.length, 0x1000000) !== memory.length) return false
-        peakPending = Math.max(peakPending, queued - field(8))
-        return {
-          hostMs: performance.now() - started, queued, consumed: field(8), state: field(0),
-          accepted: field(32), lastHeartbeatTick: field(16), expiryTick: field(40),
-        }
-      }
-      const recent: Exclude<ReturnType<typeof snapshot>, false>[] = []
-      try {
-        for (const { at, packet } of replay) {
-          const delay = started + at - performance.now()
-          if (delay >= 1) await Bun.sleep(Math.floor(delay))
-          maxLateMs = Math.max(maxLateMs, performance.now() - started - at)
-          if (at >= nextCheck) {
-            const observation = snapshot()
-            assert(observation)
-            if (recent.length === 12) recent.shift()
-            recent.push(observation)
-            assert(field(0) <= 2, 'Guest stopped before replay completed')
-            nextCheck = at + 50
-          }
-          const writable = child.stdin.write(packet)
-          queued += packet.length
-          const heartbeat = heartbeats[submitted]
-          if (heartbeat?.endByte === queued) {
-            heartbeat.submittedMs = performance.now() - started
-            submitted++
-          }
-          if (!writable) await once(child.stdin, 'drain', { signal: AbortSignal.timeout(1500) })
-        }
-        await wait('mixed simulator traffic', () => field(8) === bytes || field(0) > 2)
-        assert.equal(field(0), 2)
-        assert.deepEqual(input(), { ...reference.input, decodedFrames: supported })
-        assert.deepEqual([field(32), field(72), field(96)], [counts.heartbeats, counts.batteries, counts.positions])
-        assert.equal(field(80), counts.lastFix)
-        assert.equal(memory.readInt8(56), sample.batteryPercent)
-        const { position: p, velocity: v } = sample
-        assert.deepEqual(Array.from({ length: 6 }, (_, i) => memory.readFloatLE(104 + 4 * i)),
-          [p.north, p.east, p.down, v.north, v.east, v.down])
-        await wait('mixed simulator loss', () => field(0) === 3)
-        checkMonitor()
-        assert.equal(field(136), 0)
-        assert.equal(field(128), 0)
-        const recordedSpanMs = lastHeartbeat - firstComplete
-        assert(field(16) > field(208))
-        const guestSpanMs = 1000 * (field(16) - field(208)) / hz
-        assert.equal(field(256), counts.positions >= 2 ? 1 : 0)
-        const positionTiming = {
-          maxLagGrowthMs: counts.positions >= 2 ? field(280) / hz : null,
-          maxCatchUpMs: counts.positions >= 2 ? field(288) / hz : null,
-          sourceAgeUpperBoundMs: null,
-        }
-        assert(field(416) <= hz)
-        const maxFrameSpanMs = 1000 * field(416) / hz
-        console.log({ mode, hz, maxFrameSpanMs, maxLateMs, peakPending, packets: replay.length, ...input(), ...counts, positionTiming,
-          recordedSpanMs, guestSpanMs, ...coverage() })
-      }
-      catch (error) {
-        const last = snapshot()
-        console.error(JSON.stringify({
-          mode, hz, maxLateMs, peakPending, submitted, recent, last, outboundBytes: output,
-          nextHeartbeat: last ? heartbeats[last.accepted] ?? null : null,
-        }))
-        throw error
-      }
-      return
-    }
-    if (mode === 'recover-v1' || mode === 'recover-v2') {
-      const encode = mode === 'recover-v1' ? encodeFrame : encodeFrameV2
-      const damaged = encode(0, payload, 11, 1, 1)
-      // A previous stale, truncated frame must not age the new start byte
-      // recovered from its failed checksum.
-      await send(damaged.subarray(0, -1))
-      await Bun.sleep(1100)
-      now += 1100
-      await send(encode(0, payload, 10, 1, 1))
-      assert.equal(accepted, 1)
-      assert(field(416) <= hz)
-      const following = encode(0, payload, 12, 1, 1)
-      // The first byte of the next frame completes a failed checksum.
-      await send(damaged.subarray(0, -1))
-      await send(following.subarray(0, 1))
-      assert.equal(accepted, 1)
-      await send(following.subarray(1))
-      assert.equal(accepted, 2)
-      const changed = payload.slice()
-      changed[5] = 3
-      const mismatch = encode(0, changed, 13, 1, 1)
-      // No checksum definition exists for this opaque outer message.
-      const opaque = Buffer.alloc(12 + mismatch.length)
-      opaque.set([0xFD, mismatch.length, 0, 0, 1, 1, 1, 255, 255, 255])
-      opaque.set(mismatch, 10)
-      await send(opaque)
-      assert.equal(accepted, 2)
-      const last = field(16)
-      damaged[1] = damaged[1]! + 1
-      const batch = Buffer.concat([damaged, mismatch])
-      bytes += batch.length
-      child.stdin.write(batch)
-      assert.equal(stream.push(batch), false)
-      await wait('recovered profile change', () => field(0) === 4 && field(8) === bytes)
-      assert(memory.subarray(208, 416).every(byte => byte === 0), 'No full sample before termination')
-      assert.deepEqual(input(), stream.report().input)
-      assert.equal(field(16), last)
-      assert.equal(field(32), 2)
-      checkMonitor()
-      assert.equal(field(136), 0)
-      assert.equal(field(128), 0)
-      console.log({ mode, bytes, accepted })
-      return
-    }
-    if (mode === 'cadence') {
-      // Synthetic PX4 onboard stream targets. No per-frame acknowledgement
-      // or pacing feedback from the guest. The sequence wraps on this run.
-      const started = performance.now()
-      let sequence = 0
-      const next = () => sequence++ % 256
-      for (let i = 0; i < 300; i++) {
-        const ms = Math.round(i * 1000 / 30)
-        await Bun.sleep(Math.max(0, started + ms - performance.now()))
-        const frames = []
-        if (i % 30 === 0) frames.push(encodeFrameV2(0, payload, next(), 1, 1))
-        if (i % 6 === 0) frames.push(battery(100 - i / 6, next()))
-        frames.push(position(1000 + ms, next(), [i / 4, -3, -2, 7.5, 0, 0]))
-        const batch = Buffer.concat(frames)
-        bytes += batch.length
-        now = performance.now() - started
-        assert(stream.push(batch))
-        child.stdin.write(batch)
-      }
-      await wait('paced stream', () => field(8) === bytes)
-      const counts = stream.counters()
-      assert.deepEqual([field(32), field(72), field(96)], [10, 50, 300])
-      assert.deepEqual([field(32), field(72), field(96)], [counts.heartbeats, counts.batteries, counts.positions])
-      assert.equal(field(80), counts.lastFix)
-      checkMonitor()
-      assert.equal(field(56), stream.read()!.batteryPercent)
-      assert.equal(memory.readFloatLE(104), stream.read()!.position.north)
-      assert.equal(field(128), field(16))
-      const gap = (field(88) - field(16)) * 1000 / hz
-      assert(gap > 800 && gap < driverProtocolLimits.heartbeatMs)
-      await wait('loss after paced stream', () => field(0) === 3)
-      const expiry = (field(40) - field(16)) * 1000 / hz
-      assert(expiry > driverProtocolLimits.heartbeatMs && expiry < driverProtocolLimits.heartbeatMs + 100)
-      checkMonitor()
-      assert.equal(field(136), 0)
-      assert.equal(field(128), 0)
-      now += driverProtocolLimits.heartbeatMs + 1
-      assert.equal(stream.read(), undefined)
-      assert.deepEqual(input(), stream.report().input)
-      assert.equal(input().decodedFrames, 360)
-      console.log({ mode, hz, ...input(), ...counts, gap, expiry })
-      return
-    }
-    await send(Uint8Array.of(0, 27, 41))
-    assert.equal(input().decodedFrames, 0)
-    await send(encodeFrame(0, payload, 1, 2, 1))
-    await send(encodeFrameV2(0, payload, 2, 1, 2))
-    const broken = encodeFrame(0, payload, 3, 1, 1)
-    broken[8] = 1
-    await send(broken)
-    const damagedSource = encodeFrameV2(0, payload, 4, 2, 1)
-    damagedSource[6] = 2
-    await send(damagedSource)
-    const signing = createMavlinkSigning({ key: new Uint8Array(32), linkId: 1, timestamp: () => 100n })
-    await send(encodeFrameV2(0, payload, 4, 1, 1, signing))
-    const nested = new Uint8Array(31)
-    nested.set(encodeFrame(0, payload, 7, 1, 1))
-    await send(encodeFrameV2(1, nested, 5, 1, 1, signing))
-    const maximum = new Uint8Array(280)
-    maximum.set([0xFD, 255, 1])
-    maximum.set(encodeFrame(0, payload, 8, 1, 1), 20)
-    await send(maximum)
-    assert.deepEqual(input(), { bytes, decodedFrames: 2, otherSourceHeartbeats: 2,
-      otherAutopilotHeartbeats: 0, genericVehicleHeartbeats: 0, otherVehicleHeartbeats: 0 })
-    const generic = payload.slice()
-    generic[4] = 0
-    const split = encodeFrameV2(0, generic, 3, 1, 1)
-    await send(split.subarray(0, 8))
-    assert.equal(input().genericVehicleHeartbeats, 0)
-    await send(split.subarray(8))
-    const fixedWing = payload.slice()
-    fixedWing[4] = 1
-    await send(encodeFrame(0, fixedWing, 4, 1, 1))
-    generic[5] = 3
-    await send(encodeFrameV2(0, generic, 5, 1, 1))
-    assert.deepEqual(input(), { bytes, decodedFrames: 5, otherSourceHeartbeats: 2,
-      otherAutopilotHeartbeats: 1, genericVehicleHeartbeats: 1, otherVehicleHeartbeats: 1 })
-    const vector = [12.5, -3, -2, 0.125, -0.5, 0.25]
-    await send(battery(90, 9))
-    await send(position(2, 10, vector))
-    assert.equal(field(96) + field(72), 0)
-    assert.equal(accepted, 0)
-    const first = encodeFrame(0, payload, 255, 1, 1)
-    await send(first.subarray(0, 6))
-    await send(first.subarray(6))
-    assert.equal(accepted, 1)
-    const initial = field(16)
-    assert(initial > 0)
-    await send(encodeFrameV2(0, generic, 7, 1, 2))
-    assert.equal(input().otherSourceHeartbeats, 3)
-    assert.equal(input().otherAutopilotHeartbeats, 1)
-    assert.equal(field(16), initial)
-    await send(first)
-    assert.equal(field(16), initial)
-    const next = encodeFrameV2(0, payload, 0, 1, 1)
-    await send(next)
-    assert.equal(accepted, 2)
-    const second = field(16)
-    assert(second > initial)
-    await send(battery(86, 11))
-    const batteryAt = field(64)
-    assert(batteryAt > second)
-    await send(battery(2, 11))
-    await send(battery(101, 12))
-    await send(battery(-2, 13))
-    assert.equal(field(64), batteryAt)
-    await send(battery(-1, 14))
-    assert.equal(field(136), 1)
-    await send(battery(0, 15))
-    assert.equal(field(136), 3)
-    assert.equal(field(72), 3)
-    assert.equal(field(56), 0)
-    const firstFix = position(0xfffffff0, 16, vector, 1)
-    await send(firstFix.subarray(0, 13))
-    await send(firstFix.subarray(13))
-    const fixAt = field(88)
-    assert.equal(field(208), fixAt)
-    assert(fixAt > field(64))
-    await send(position(0xfffffff0, 17, [99]))
-    await send(position(0xffffffef, 18, [99]))
-    await send(position(0x7ffffff0, 19, [99]))
-    for (let i = 0; i < 6; i++) {
-      const invalid = vector.slice()
-      invalid[i] = i % 2 ? NaN : Infinity
-      await send(position(10, 20 + i, invalid))
-    }
-    assert.equal(field(88), fixAt)
-    await send(position(16, 26, [18, 0, -2]))
-    assert.equal(field(96), 2)
-    assert(field(88) > fixAt)
-    assert.equal(field(128), second)
-    const refresh = encodeFrameV2(0, payload, 27, 1, 1)
-    await send(refresh)
-    const last = field(16)
-    assert.equal(field(128), field(64))
-    await send(battery(73, 28))
-    assert.equal(field(128), field(88))
-    assert.equal(field(136), 7)
-    if (mode === 'partial') {
-      const ages: number[] = []
-      async function stale(mask: number, offset: number) {
-        await wait('stale stream ' + offset, () => field(136) === mask)
-        checkMonitor()
-        const age = (field(144) - field(offset)) * 1000 / hz
-        assert(age > defaultLimits.maxTelemetryAgeMs && age < defaultLimits.maxTelemetryAgeMs + 100)
-        assert.equal(field(0), 2)
-        assert.equal(field(128), field(offset))
-        ages.push(age)
-      }
-      await Bun.sleep(500)
-      await send(encodeFrameV2(0, payload, 29, 1, 1))
-      await send(battery(72, 30))
-      await stale(3, 88)
-      const positionLost = field(144)
-      await send(position(16, 31, [999]))
-      assert.equal(field(136), 3)
-      await send(position(17, 32, vector))
-      assert.equal(field(136), 7)
-      const positionGap = field(88) - positionLost
-      assert.equal(field(320), positionGap)
-      await send(encodeFrameV2(0, payload, 33, 1, 1))
-      await stale(5, 64)
-      const batteryLost = field(144)
-      await send(battery(90, 30))
-      assert.equal(field(136), 5)
-      await send(battery(71, 34))
-      assert.equal(field(136), 7)
-      const batteryGap = field(64) - batteryLost
-      assert.equal(field(304), batteryGap)
-      await send(battery(-1, 35))
-      assert.equal(field(136), 5)
-      const missingAt = field(240), previousLoss = field(248)
-      assert.equal(missingAt, field(64))
-      assert.equal(field(224), 2)
-      await send(battery(0, 36))
-      assert.equal(field(240), 0)
-      assert.equal(field(248) - previousLoss, field(64) - missingAt)
-      assert.equal(field(304), batteryGap + (field(64) - missingAt))
-      assert.equal(field(248), positionGap + field(304))
-      assert(memory.subarray(352, 416).every(byte => byte === 0))
-      await send(encodeFrameV2(0, payload, 37, 1, 1))
-      await send(position(18, 38, vector))
-      await Bun.sleep(500)
-      await send(battery(70, 39))
-      await send(position(19, 40, vector))
-      await stale(6, 16)
-      await wait('expiry despite fresh battery and position', () => field(0) === 3)
-      checkMonitor()
-      assert.equal(field(136), 0)
-      assert.equal(field(128), 0)
-      const summary = coverage()
-      assert.equal(summary.gaps, 3)
-      assert.equal(summary.missingMs.terminal.heartbeat, summary.terminalMs)
-      assert(summary.longestMs > 0 && summary.terminalMs > 400)
-      console.log({ mode, hz, ages, ...summary })
-      return
-    }
-    if (mode === 'silence') {
-      await Bun.sleep(300)
-      await send(refresh)
-      assert.equal(field(16), last)
-      await wait('heartbeat expiry', () => field(0) === 3)
-      checkMonitor()
-      assert.equal(field(136), 0)
-      assert.equal(field(128), 0)
-      const elapsed = (field(40) - last) * 1000 / hz
-      assert(elapsed > driverProtocolLimits.heartbeatMs && elapsed < driverProtocolLimits.heartbeatMs + 100)
-      now += elapsed
-      assert.equal(stream.read(), undefined)
-      assert.deepEqual(input(), stream.report().input)
-      const summary = coverage()
-      assert.equal(summary.gaps, 0)
-      assert.equal(summary.recoveredMs, 0)
-      assert(field(400) > 0, 'All three readings became stale during silence')
-      assert(summary.terminalMs > 400)
-      console.log({ mode, hz, bytes, ...stream.counters(), elapsed, ...summary })
     }
     else {
-      const wrong = payload.slice()
-      wrong[5] = 3
-      const changed = encodeFrameV2(0, wrong, 1, 1, 1)
-      child.stdin.write(changed)
-      assert.equal(stream.push(changed), false)
-      await wait('profile change', () => field(0) === 4)
-      assert.deepEqual(input(), stream.report().input)
+      await wait('boot', () => field(0) !== 0)
       checkMonitor()
-      assert.equal(field(136), 0)
-      assert.equal(field(16), last)
-      assert.equal(field(32), 3)
-      assert.equal(field(128), 0)
-      assert.equal(coverage().terminalMs, 0)
-      assert.equal(field(224), 0)
-      console.log({ mode, accepted })
+      assert.equal(field(152), hz, 'Guest counter frequency')
+      if (mode === 'invalid-clock') {
+        assert.equal(field(0), 6)
+        child.stdin.write(encodeFrame(0, payload, 1, 1, 1))
+        await Bun.sleep(100)
+        await wait('clock refusal', () => field(0) === 6)
+        assert.equal(field(8), 0)
+        checkMonitor()
+        assert.equal(field(136), 0)
+        console.log({ mode, hz })
+      }
+      else {
+        assert.equal(field(0), 1)
+        assert.equal(field(136), 0)
+        assert.equal(input().bytes, 0)
+        if (mode === 'late-heartbeat' || mode === 'late-battery' || mode === 'late-position') {
+          if (mode !== 'late-heartbeat') {
+            await send(encodeFrame(0, payload, 1, 1, 1))
+            await send(battery(86, 2))
+            await send(position(100, 3, [12, -3, -2]))
+            assert.equal(field(136), 7)
+          }
+          const packet = mode === 'late-heartbeat' ? encodeFrameV2(0, payload, 4, 1, 1)
+            : mode === 'late-position' ? position(150, 4, [13, -3, -2]) : battery(50, 4)
+          await send(packet.subarray(0, 1))
+          const before = stream.counters()
+          await Bun.sleep(1100)
+          const rest = packet.subarray(1)
+          child.stdin.write(Buffer.concat([rest, encodeFrame(0, payload, 5, 1, 1)]))
+          await wait(mode, () => field(0) > 2 || field(8) > bytes + rest.length)
+          assert.equal(field(0), 5, mode + ' must end the session')
+          assert.equal(field(8), bytes + rest.length)
+          assert.equal(field(408), 0)
+          const span = field(416)
+          assert(span > hz)
+          now += span * 1000 / hz
+          assert.equal(stream.push(rest), false)
+          assert.equal(stream.report().reason, 'frame-too-old')
+          assert.equal(field(32), before.heartbeats)
+          assert.equal(field(72), before.batteries)
+          assert.equal(field(96), before.positions)
+          assert.equal(field(128), 0)
+          assert.equal(field(136), 0)
+          checkMonitor()
+          console.log({ mode, hz, span, bytes: field(8) })
+        }
+        else if (mode === 'gaps') {
+          // Each transition must close exactly one interval, even when the
+          // last missing reading causes the open counters to move to recovered.
+          const ticks = () => Array.from({ length: 7 }, (_, i) => field(296 + 8 * i) + field(352 + 8 * i))
+          async function transition(missing: number, packet: Uint8Array, next: number) {
+            assert.equal(field(136), 7 ^ missing)
+            const before = ticks(), start = field(144)
+            await send(packet)
+            assert.equal(field(136), 7 ^ next)
+            const elapsed = field(144) - start
+            assert(elapsed > 0)
+            assert.deepEqual(ticks(), before.map((value, i) => i + 1 === missing ? value + elapsed : value))
+          }
+          await send(encodeFrame(0, payload, 1, 1, 1))
+          await send(battery(86, 2))
+          await send(position(100, 3, [12]))
+          assert.equal(field(136), 7)
+          await wait('all readings stale', () => field(136) === 0)
+          await transition(7, battery(85, 4), 5)
+          await transition(5, battery(-1, 5), 7)
+          await transition(7, position(1100, 6, [13]), 3)
+          await transition(3, battery(84, 7), 1)
+          await transition(1, encodeFrame(0, payload, 8, 1, 1), 0)
+          assert.equal(field(224), 1)
+          await wait('all readings stale again', () => field(136) === 0)
+          await transition(7, encodeFrame(0, payload, 9, 1, 1), 6)
+          await transition(6, battery(83, 10), 4)
+          await transition(4, position(2100, 11, [14]), 0)
+          await send(battery(-1, 12))
+          await transition(2, battery(82, 13), 0)
+          await wait('end after recovery', () => field(0) === 3)
+          const summary = coverage()
+          assert.equal(summary.gaps, 3)
+          assert(Object.values(summary.missingMs.recovered).every(value => value > 0))
+          console.log({ mode, hz, ...summary })
+        }
+        else if (mode === 'break') {
+          await send(encodeFrame(0, payload, 1, 1, 1))
+          await send(battery(86, 2))
+          await send(position(100, 3, [12, -3, -2]))
+          await send(encodeFrameV2(0, payload, 4, 1, 1).subarray(0, 8))
+          assert.equal(field(136), 7)
+          assert(field(128) > 0)
+          const before = input()
+          child.stdin.write(Uint8Array.of(1, 98))
+          await wait('PL011 break', () => field(0) === 5)
+          const fault = field(408)
+          assert(fault === 0x14 || fault === 0x34, 'Expected PL011 break in data or raw status')
+          console.log('PASS PL011 break from', fault === 0x14 ? 'data register' : 'raw status')
+          assert.deepEqual(input(), before)
+          assert.equal(field(128), 0)
+          assert.equal(field(136), 0)
+          assert.equal(field(32), 1)
+          checkMonitor()
+          assert.equal(coverage().terminalMs, 0)
+          console.log({ mode, bytes, accepted })
+        }
+        else if (mode === 'timing') {
+          await send(encodeFrame(0, payload, 1, 1, 1))
+          await send(position(0xfffffffe, 2, [1]))
+          await Bun.sleep(150)
+          await send(position(1, 3, [2]))
+          await send(position(1001, 4, [3]))
+          assert(growth > BigInt(hz) * 100n && catchUp > BigInt(hz) * 500n)
+          // Exercise exact arithmetic beyond Number precision, then exhaust the
+          // diagnostic range. Valid positions must still reach the receiver.
+          let boot = 1001
+          for (let i = 0; i < 5; i++) {
+            boot = (boot + 0x7fffffff) >>> 0
+            await send(position(boot, 5 + i, [i]))
+          }
+          assert.equal(field(256), 2)
+          await send(position(boot + 1, 10, [10]))
+          assert.equal(field(96), 9)
+          await wait('expiry after timing overflow', () => field(0) === 3)
+          checkTiming()
+          checkMonitor()
+          console.log('PASS guest lag growth, catch-up and diagnostic overflow', hz)
+        }
+        else if (mode === 'sih') {
+          assert(capture)
+          const { replay, supported } = capture
+          const heartbeats: { endByte: number, scheduledMs: number, submittedMs: number | null }[] = []
+          for (const { at, packet } of replay) {
+            now = at
+            assert(stream.push(packet))
+            bytes += packet.length
+            // Track only heartbeats actually accepted by the reference reader.
+            if (stream.counters().heartbeats > heartbeats.length)
+              heartbeats.push({ endByte: bytes, scheduledMs: at, submittedMs: null })
+          }
+          const sample = stream.read()!
+          stream.close()
+          const reference = stream.report()
+          const firstComplete = reference.jointFreshness.firstFreshMs, lastHeartbeat = reference.heartbeat.lastMs
+          assert(firstComplete !== null && lastHeartbeat !== null && lastHeartbeat > firstComplete)
+          const counts = stream.counters()
+          assert(counts.positions && counts.heartbeats && counts.batteries)
+          const started = performance.now()
+          let maxLateMs = 0, queued = 0, nextCheck = 0, peakPending = 0
+          let submitted = 0
+          function snapshot() {
+            if (fd === undefined || readSync(fd, memory, 0, memory.length, 0x1000000) !== memory.length) return false
+            peakPending = Math.max(peakPending, queued - field(8))
+            return {
+              hostMs: performance.now() - started, queued, consumed: field(8), state: field(0),
+              accepted: field(32), lastHeartbeatTick: field(16), expiryTick: field(40),
+            }
+          }
+          const recent: Exclude<ReturnType<typeof snapshot>, false>[] = []
+          try {
+            for (const { at, packet } of replay) {
+              const delay = started + at - performance.now()
+              if (delay >= 1) await Bun.sleep(Math.floor(delay))
+              maxLateMs = Math.max(maxLateMs, performance.now() - started - at)
+              if (at >= nextCheck) {
+                const observation = snapshot()
+                assert(observation)
+                if (recent.length === 12) recent.shift()
+                recent.push(observation)
+                assert(field(0) <= 2, 'Guest stopped before replay completed')
+                nextCheck = at + 50
+              }
+              const writable = child.stdin.write(packet)
+              queued += packet.length
+              const heartbeat = heartbeats[submitted]
+              if (heartbeat?.endByte === queued) {
+                heartbeat.submittedMs = performance.now() - started
+                submitted++
+              }
+              if (!writable) await once(child.stdin, 'drain', { signal: AbortSignal.timeout(1500) })
+            }
+            await wait('mixed simulator traffic', () => field(8) === bytes || field(0) > 2)
+            assert.equal(field(0), 2)
+            assert.deepEqual(input(), { ...reference.input, decodedFrames: supported })
+            assert.deepEqual([field(32), field(72), field(96)], [counts.heartbeats, counts.batteries, counts.positions])
+            assert.equal(field(80), counts.lastFix)
+            assert.equal(memory.readInt8(56), sample.batteryPercent)
+            const { position: p, velocity: v } = sample
+            assert.deepEqual(Array.from({ length: 6 }, (_, i) => memory.readFloatLE(104 + 4 * i)),
+              [p.north, p.east, p.down, v.north, v.east, v.down])
+            await wait('mixed simulator loss', () => field(0) === 3)
+            checkMonitor()
+            assert.equal(field(136), 0)
+            assert.equal(field(128), 0)
+            const recordedSpanMs = lastHeartbeat - firstComplete
+            assert(field(16) > field(208))
+            const guestSpanMs = 1000 * (field(16) - field(208)) / hz
+            assert.equal(field(256), counts.positions >= 2 ? 1 : 0)
+            const positionTiming = {
+              maxLagGrowthMs: counts.positions >= 2 ? field(280) / hz : null,
+              maxCatchUpMs: counts.positions >= 2 ? field(288) / hz : null,
+              sourceAgeUpperBoundMs: null,
+            }
+            assert(field(416) <= hz)
+            const maxFrameSpanMs = 1000 * field(416) / hz
+            console.log({ mode, hz, maxFrameSpanMs, maxLateMs, peakPending, packets: replay.length, ...input(), ...counts, positionTiming,
+              recordedSpanMs, guestSpanMs, ...coverage() })
+          }
+          catch (error) {
+            const last = snapshot()
+            console.error(JSON.stringify({
+              mode, hz, maxLateMs, peakPending, submitted, recent, last, outboundBytes: output,
+              nextHeartbeat: last ? heartbeats[last.accepted] ?? null : null,
+            }))
+            throw error
+          }
+        }
+        else if (mode === 'recover-v1' || mode === 'recover-v2') {
+          const encode = mode === 'recover-v1' ? encodeFrame : encodeFrameV2
+          const damaged = encode(0, payload, 11, 1, 1)
+          // A previous stale, truncated frame must not age the new start byte
+          // recovered from its failed checksum.
+          await send(damaged.subarray(0, -1))
+          await Bun.sleep(1100)
+          now += 1100
+          await send(encode(0, payload, 10, 1, 1))
+          assert.equal(accepted, 1)
+          assert(field(416) <= hz)
+          const following = encode(0, payload, 12, 1, 1)
+          // The first byte of the next frame completes a failed checksum.
+          await send(damaged.subarray(0, -1))
+          await send(following.subarray(0, 1))
+          assert.equal(accepted, 1)
+          await send(following.subarray(1))
+          assert.equal(accepted, 2)
+          const changed = payload.slice()
+          changed[5] = 3
+          const mismatch = encode(0, changed, 13, 1, 1)
+          // No checksum definition exists for this opaque outer message.
+          const opaque = Buffer.alloc(12 + mismatch.length)
+          opaque.set([0xFD, mismatch.length, 0, 0, 1, 1, 1, 255, 255, 255])
+          opaque.set(mismatch, 10)
+          await send(opaque)
+          assert.equal(accepted, 2)
+          const last = field(16)
+          damaged[1] = damaged[1]! + 1
+          const batch = Buffer.concat([damaged, mismatch])
+          bytes += batch.length
+          child.stdin.write(batch)
+          assert.equal(stream.push(batch), false)
+          await wait('recovered profile change', () => field(0) === 4 && field(8) === bytes)
+          assert(memory.subarray(208, 416).every(byte => byte === 0), 'No full sample before termination')
+          assert.deepEqual(input(), stream.report().input)
+          assert.equal(field(16), last)
+          assert.equal(field(32), 2)
+          checkMonitor()
+          assert.equal(field(136), 0)
+          assert.equal(field(128), 0)
+          console.log({ mode, bytes, accepted })
+        }
+        else if (mode === 'cadence') {
+          // Synthetic PX4 onboard stream targets. No per-frame acknowledgement
+          // or pacing feedback from the guest. The sequence wraps on this run.
+          const started = performance.now()
+          let sequence = 0
+          const next = () => sequence++ % 256
+          for (let i = 0; i < 300; i++) {
+            const ms = Math.round(i * 1000 / 30)
+            await Bun.sleep(Math.max(0, started + ms - performance.now()))
+            const frames = []
+            if (i % 30 === 0) frames.push(encodeFrameV2(0, payload, next(), 1, 1))
+            if (i % 6 === 0) frames.push(battery(100 - i / 6, next()))
+            frames.push(position(1000 + ms, next(), [i / 4, -3, -2, 7.5, 0, 0]))
+            const batch = Buffer.concat(frames)
+            bytes += batch.length
+            now = performance.now() - started
+            assert(stream.push(batch))
+            child.stdin.write(batch)
+          }
+          await wait('paced stream', () => field(8) === bytes)
+          const counts = stream.counters()
+          assert.deepEqual([field(32), field(72), field(96)], [10, 50, 300])
+          assert.deepEqual([field(32), field(72), field(96)], [counts.heartbeats, counts.batteries, counts.positions])
+          assert.equal(field(80), counts.lastFix)
+          checkMonitor()
+          assert.equal(field(56), stream.read()!.batteryPercent)
+          assert.equal(memory.readFloatLE(104), stream.read()!.position.north)
+          assert.equal(field(128), field(16))
+          const gap = (field(88) - field(16)) * 1000 / hz
+          assert(gap > 800 && gap < driverProtocolLimits.heartbeatMs)
+          await wait('loss after paced stream', () => field(0) === 3)
+          const expiry = (field(40) - field(16)) * 1000 / hz
+          assert(expiry > driverProtocolLimits.heartbeatMs && expiry < driverProtocolLimits.heartbeatMs + 100)
+          checkMonitor()
+          assert.equal(field(136), 0)
+          assert.equal(field(128), 0)
+          now += driverProtocolLimits.heartbeatMs + 1
+          assert.equal(stream.read(), undefined)
+          assert.deepEqual(input(), stream.report().input)
+          assert.equal(input().decodedFrames, 360)
+          console.log({ mode, hz, ...input(), ...counts, gap, expiry })
+        }
+        else {
+          await send(Uint8Array.of(0, 27, 41))
+          assert.equal(input().decodedFrames, 0)
+          await send(encodeFrame(0, payload, 1, 2, 1))
+          await send(encodeFrameV2(0, payload, 2, 1, 2))
+          const broken = encodeFrame(0, payload, 3, 1, 1)
+          broken[8] = 1
+          await send(broken)
+          const damagedSource = encodeFrameV2(0, payload, 4, 2, 1)
+          damagedSource[6] = 2
+          await send(damagedSource)
+          const signing = createMavlinkSigning({ key: new Uint8Array(32), linkId: 1, timestamp: () => 100n })
+          await send(encodeFrameV2(0, payload, 4, 1, 1, signing))
+          const nested = new Uint8Array(31)
+          nested.set(encodeFrame(0, payload, 7, 1, 1))
+          await send(encodeFrameV2(1, nested, 5, 1, 1, signing))
+          const maximum = new Uint8Array(280)
+          maximum.set([0xFD, 255, 1])
+          maximum.set(encodeFrame(0, payload, 8, 1, 1), 20)
+          await send(maximum)
+          assert.deepEqual(input(), { bytes, decodedFrames: 2, otherSourceHeartbeats: 2,
+            otherAutopilotHeartbeats: 0, genericVehicleHeartbeats: 0, otherVehicleHeartbeats: 0 })
+          const generic = payload.slice()
+          generic[4] = 0
+          const split = encodeFrameV2(0, generic, 3, 1, 1)
+          await send(split.subarray(0, 8))
+          assert.equal(input().genericVehicleHeartbeats, 0)
+          await send(split.subarray(8))
+          const fixedWing = payload.slice()
+          fixedWing[4] = 1
+          await send(encodeFrame(0, fixedWing, 4, 1, 1))
+          generic[5] = 3
+          await send(encodeFrameV2(0, generic, 5, 1, 1))
+          assert.deepEqual(input(), { bytes, decodedFrames: 5, otherSourceHeartbeats: 2,
+            otherAutopilotHeartbeats: 1, genericVehicleHeartbeats: 1, otherVehicleHeartbeats: 1 })
+          const vector = [12.5, -3, -2, 0.125, -0.5, 0.25]
+          await send(battery(90, 9))
+          await send(position(2, 10, vector))
+          assert.equal(field(96) + field(72), 0)
+          assert.equal(accepted, 0)
+          const first = encodeFrame(0, payload, 255, 1, 1)
+          await send(first.subarray(0, 6))
+          await send(first.subarray(6))
+          assert.equal(accepted, 1)
+          const initial = field(16)
+          assert(initial > 0)
+          await send(encodeFrameV2(0, generic, 7, 1, 2))
+          assert.equal(input().otherSourceHeartbeats, 3)
+          assert.equal(input().otherAutopilotHeartbeats, 1)
+          assert.equal(field(16), initial)
+          await send(first)
+          assert.equal(field(16), initial)
+          const next = encodeFrameV2(0, payload, 0, 1, 1)
+          await send(next)
+          assert.equal(accepted, 2)
+          const second = field(16)
+          assert(second > initial)
+          await send(battery(86, 11))
+          const batteryAt = field(64)
+          assert(batteryAt > second)
+          await send(battery(2, 11))
+          await send(battery(101, 12))
+          await send(battery(-2, 13))
+          assert.equal(field(64), batteryAt)
+          await send(battery(-1, 14))
+          assert.equal(field(136), 1)
+          await send(battery(0, 15))
+          assert.equal(field(136), 3)
+          assert.equal(field(72), 3)
+          assert.equal(field(56), 0)
+          const firstFix = position(0xfffffff0, 16, vector, 1)
+          await send(firstFix.subarray(0, 13))
+          await send(firstFix.subarray(13))
+          const fixAt = field(88)
+          assert.equal(field(208), fixAt)
+          assert(fixAt > field(64))
+          await send(position(0xfffffff0, 17, [99]))
+          await send(position(0xffffffef, 18, [99]))
+          await send(position(0x7ffffff0, 19, [99]))
+          for (let i = 0; i < 6; i++) {
+            const invalid = vector.slice()
+            invalid[i] = i % 2 ? NaN : Infinity
+            await send(position(10, 20 + i, invalid))
+          }
+          assert.equal(field(88), fixAt)
+          await send(position(16, 26, [18, 0, -2]))
+          assert.equal(field(96), 2)
+          assert(field(88) > fixAt)
+          assert.equal(field(128), second)
+          const refresh = encodeFrameV2(0, payload, 27, 1, 1)
+          await send(refresh)
+          const last = field(16)
+          assert.equal(field(128), field(64))
+          await send(battery(73, 28))
+          assert.equal(field(128), field(88))
+          assert.equal(field(136), 7)
+          if (mode === 'partial') {
+            const ages: number[] = []
+            async function stale(mask: number, offset: number) {
+              await wait('stale stream ' + offset, () => field(136) === mask)
+              checkMonitor()
+              const age = (field(144) - field(offset)) * 1000 / hz
+              assert(age > defaultLimits.maxTelemetryAgeMs && age < defaultLimits.maxTelemetryAgeMs + 100)
+              assert.equal(field(0), 2)
+              assert.equal(field(128), field(offset))
+              ages.push(age)
+            }
+            await Bun.sleep(500)
+            await send(encodeFrameV2(0, payload, 29, 1, 1))
+            await send(battery(72, 30))
+            await stale(3, 88)
+            const positionLost = field(144)
+            await send(position(16, 31, [999]))
+            assert.equal(field(136), 3)
+            await send(position(17, 32, vector))
+            assert.equal(field(136), 7)
+            const positionGap = field(88) - positionLost
+            assert.equal(field(320), positionGap)
+            await send(encodeFrameV2(0, payload, 33, 1, 1))
+            await stale(5, 64)
+            const batteryLost = field(144)
+            await send(battery(90, 30))
+            assert.equal(field(136), 5)
+            await send(battery(71, 34))
+            assert.equal(field(136), 7)
+            const batteryGap = field(64) - batteryLost
+            assert.equal(field(304), batteryGap)
+            await send(battery(-1, 35))
+            assert.equal(field(136), 5)
+            const missingAt = field(240), previousLoss = field(248)
+            assert.equal(missingAt, field(64))
+            assert.equal(field(224), 2)
+            await send(battery(0, 36))
+            assert.equal(field(240), 0)
+            assert.equal(field(248) - previousLoss, field(64) - missingAt)
+            assert.equal(field(304), batteryGap + (field(64) - missingAt))
+            assert.equal(field(248), positionGap + field(304))
+            assert(memory.subarray(352, 416).every(byte => byte === 0))
+            await send(encodeFrameV2(0, payload, 37, 1, 1))
+            await send(position(18, 38, vector))
+            await Bun.sleep(500)
+            await send(battery(70, 39))
+            await send(position(19, 40, vector))
+            await stale(6, 16)
+            await wait('expiry despite fresh battery and position', () => field(0) === 3)
+            checkMonitor()
+            assert.equal(field(136), 0)
+            assert.equal(field(128), 0)
+            const summary = coverage()
+            assert.equal(summary.gaps, 3)
+            assert.equal(summary.missingMs.terminal.heartbeat, summary.terminalMs)
+            assert(summary.longestMs > 0 && summary.terminalMs > 400)
+            console.log({ mode, hz, ages, ...summary })
+          }
+          else if (mode === 'silence') {
+            await Bun.sleep(300)
+            await send(refresh)
+            assert.equal(field(16), last)
+            await wait('heartbeat expiry', () => field(0) === 3)
+            checkMonitor()
+            assert.equal(field(136), 0)
+            assert.equal(field(128), 0)
+            const elapsed = (field(40) - last) * 1000 / hz
+            assert(elapsed > driverProtocolLimits.heartbeatMs && elapsed < driverProtocolLimits.heartbeatMs + 100)
+            now += elapsed
+            assert.equal(stream.read(), undefined)
+            assert.deepEqual(input(), stream.report().input)
+            const summary = coverage()
+            assert.equal(summary.gaps, 0)
+            assert.equal(summary.recoveredMs, 0)
+            assert(field(400) > 0, 'All three readings became stale during silence')
+            assert(summary.terminalMs > 400)
+            console.log({ mode, hz, bytes, ...stream.counters(), elapsed, ...summary })
+          }
+          else {
+            const wrong = payload.slice()
+            wrong[5] = 3
+            const changed = encodeFrameV2(0, wrong, 1, 1, 1)
+            child.stdin.write(changed)
+            assert.equal(stream.push(changed), false)
+            await wait('profile change', () => field(0) === 4)
+            assert.deepEqual(input(), stream.report().input)
+            checkMonitor()
+            assert.equal(field(136), 0)
+            assert.equal(field(16), last)
+            assert.equal(field(32), 3)
+            assert.equal(field(128), 0)
+            assert.equal(coverage().terminalMs, 0)
+            assert.equal(field(224), 0)
+            console.log({ mode, accepted })
+          }
+        }
+      }
     }
     assert.equal(output, 0, 'Guest must never transmit')
   }

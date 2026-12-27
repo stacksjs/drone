@@ -169,24 +169,18 @@ if [ "$INSTALL_BUN" -eq 1 ]; then
     esac
   fi
   BUN_BASE_URL="https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}"
+  if [ -n "$PINNED_SHA" ]; then
+    EXPECTED_SHA="$PINNED_SHA"
+  elif [ -n "${BUN_SHA256:-}" ]; then
+    EXPECTED_SHA="$BUN_SHA256"
+  else
+    fail "Non-pinned BUN_VERSION (${BUN_VERSION}) requires an explicit BUN_SHA256 digest instead of unverified same-origin checksums"
+  fi
+  [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{64}$ ]] || fail "Valid SHA-256 checksum for ${BUN_ASSET} was not found"
   printf '  Installing verified Bun v%s (%s)...\n' "$BUN_VERSION" "$BUN_ASSET"
   if [ "$DRY_RUN" -eq 1 ]; then
-    if [ -n "$PINNED_SHA" ]; then
-      printf '[dry-run] download %s/%s and verify against embedded SHA-256 %s\n' "$BUN_BASE_URL" "$BUN_ASSET" "$PINNED_SHA"
-    elif [ -n "${BUN_SHA256:-}" ]; then
-      printf '[dry-run] download %s/%s and verify against BUN_SHA256=%s\n' "$BUN_BASE_URL" "$BUN_ASSET" "$BUN_SHA256"
-    else
-      fail "Non-pinned BUN_VERSION (${BUN_VERSION}) requires an explicit BUN_SHA256 digest"
-    fi
+    printf '[dry-run] download %s/%s and verify against SHA-256 %s\n' "$BUN_BASE_URL" "$BUN_ASSET" "$EXPECTED_SHA"
   else
-    if [ -n "$PINNED_SHA" ]; then
-      EXPECTED_SHA="$PINNED_SHA"
-    elif [ -n "${BUN_SHA256:-}" ]; then
-      EXPECTED_SHA="$BUN_SHA256"
-    else
-      fail "Non-pinned BUN_VERSION (${BUN_VERSION}) requires an explicit BUN_SHA256 digest instead of unverified same-origin checksums"
-    fi
-    [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{64}$ ]] || fail "Valid SHA-256 checksum for ${BUN_ASSET} was not found"
     BUN_TMP="$(mktemp -d)"
     CLEANUP_PATHS+=("$BUN_TMP")
     curl --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 180 -fsSL "${BUN_BASE_URL}/${BUN_ASSET}" -o "${BUN_TMP}/${BUN_ASSET}"

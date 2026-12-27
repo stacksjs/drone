@@ -45,9 +45,14 @@ ${lines.map((line, i) => '<text x="527" y="' + (114 + i * 33) + '" font-size="21
 }
 
 if (import.meta.main) {
-  const twelve = process.argv[3] === '--twelve'
-  assert(process.argv.length === (twelve ? 4 : 3), 'Supply a fresh output directory and optionally --twelve')
-  const root = resolve(process.argv[2]!)
+  const args = process.argv.slice(2)
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('Usage: bun scripts/qualify-control-layout.ts <output-dir> [--twelve]')
+    process.exit(0)
+  }
+  const twelve = args[1] === '--twelve'
+  assert(args.length === (twelve ? 2 : 1) && args[0] && !args[0].startsWith('-'), 'Supply a fresh output directory and optionally --twelve')
+  const root = resolve(args[0])
   mkdirSync(root, { mode: 0o700 })
   const summaries = (['inside', 'extended'] as const).map((layout) => {
     const review = controlReview(layout, twelve)

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pestHash } from '../resources/functions/drone/agriculture/pests'
 import { readFullStill } from '../resources/functions/drone/mapping/full-still'
@@ -64,6 +64,21 @@ if (import.meta.main) {
   }
   assert.equal(frames.length, 560)
   const text = JSON.stringify({ profile: 'imx500-visit-v1', frames })
-  writeFileSync(join(root, 'plan.json'), text, { flag: 'wx', mode: 0o600 })
+  const planPath = join(root, 'plan.json')
+  const tempPath = join(root, `.plan.${process.pid}.${Date.now()}.tmp`)
+  const fd = openSync(tempPath, 'wx', 0o600)
+  try {
+    writeSync(fd, text)
+    fsyncSync(fd)
+  }
+  finally {
+    closeSync(fd)
+  }
+  try {
+    linkSync(tempPath, planPath)
+  }
+  finally {
+    rmSync(tempPath, { force: true })
+  }
   console.log(JSON.stringify({ sha256: pestHash(text), bytes, jpegs: jpegs.size, images: images.size }))
 }

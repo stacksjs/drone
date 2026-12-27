@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs'
 
 // These two specific STEP exports use local Y as the through-plate axis.
 // Include all cylindrical centres, even fillets and slot ends, for a conservative negative screen.
@@ -32,10 +33,34 @@ assert.equal(patterns(rotated).length, 1)
 assert.equal(patterns(rotated.slice(0, 3)).length, 0)
 assert.equal(patterns(rotated.map(p => ({ ...p, z: p.z * 1.01 }))).length, 0)
 
+const MAX_STEP_BYTES = 32 * 1024 * 1024
+
+function readRegularStepFile(path: string): Uint8Array {
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
+  const fd = openSync(path, flags)
+  try {
+    const info = fstatSync(fd)
+    assert(info.isFile() && info.size > 0 && info.size <= MAX_STEP_BYTES, 'Expected a regular local STEP model up to 32 MiB')
+    const chunks: Buffer[] = []
+    let total = 0
+    const scratch = Buffer.allocUnsafe(256 * 1024)
+    for (;;) {
+      const bytesRead = readSync(fd, scratch, 0, scratch.length, null)
+      if (bytesRead === 0) break
+      total += bytesRead
+      assert(total <= MAX_STEP_BYTES, 'Expected a regular local STEP model up to 32 MiB')
+      chunks.push(Buffer.from(scratch.subarray(0, bytesRead)))
+    }
+    assert(total > 0, 'Expected a non-empty STEP model')
+    return Buffer.concat(chunks, total)
+  }
+  finally {
+    closeSync(fd)
+  }
+}
+
 async function check(path: string, digest: string, plates: [string, number][], inspectRails = false) {
-  const file = Bun.file(path)
-  assert(file.size > 0 && file.size <= 32 * 1024 * 1024, 'Expected a local STEP model up to 32 MiB')
-  const data = await file.bytes()
+  const data = readRegularStepFile(path)
   assert.equal(createHash('sha256').update(data).digest('hex'), digest, 'Different model. Review its revision and geometry independently.')
   const text = new TextDecoder().decode(data).replace(/[\r\n]/g, '')
   assert(text.includes('SI_UNIT(.MILLI.,.METRE.)'))

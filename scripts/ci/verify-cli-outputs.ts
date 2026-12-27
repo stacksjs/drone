@@ -4,8 +4,31 @@ import { join } from 'node:path'
 import { sha256Hex as sha256 } from '../../resources/functions/drone/shared/digest'
 import { EXPECTED_BUN_VERSION } from '../lib/bun-version'
 
-async function readStdinText(): Promise<string> {
-  return await new Response(Bun.stdin.stream()).text()
+const MAX_STDIN_BYTES = 32 * 1024 * 1024
+
+async function readStdinText(maxBytes = MAX_STDIN_BYTES): Promise<string> {
+  const reader = Bun.stdin.stream().getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel()
+        throw new Error(`CLI stdin exceeded ${maxBytes} bytes`)
+      }
+      chunks.push(value)
+    }
+  }
+  finally {
+    reader.releaseLock()
+  }
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength }
+  return new TextDecoder('utf-8', { fatal: true }).decode(merged)
 }
 
 function assertByteLimit(raw: string | Buffer, maxBytes: number, label: string): void {
@@ -41,6 +64,7 @@ switch (command) {
     const [tracePath, nowMsText, outPath] = args
     assert(tracePath && nowMsText && outPath, 'Usage: mission-extract <trace.json> <nowMs> <out.json>')
     const nowMs = Number(nowMsText)
+    assert(Number.isFinite(nowMs), `Invalid nowMs: ${nowMsText}`)
     const trace = JSON.parse(readFileSync(tracePath, 'utf8')) as { rows: { observation: { nowMs: number } }[] }
     const match = trace.rows.find(row => row.observation.nowMs === nowMs)
     assert(match, `Missing observation at nowMs=${nowMs}`)
@@ -505,6 +529,9 @@ switch (command) {
   }
 
   case 'json-safe': {
+    for (const arg of args) {
+      assert(arg === '--require-physical-disabled', `Unknown json-safe option: ${arg}`)
+    }
     const requirePhysicalDisabled = args.includes('--require-physical-disabled')
     verifyCliJsonOutput(await readStdinText(), { requirePhysicalDisabled })
     break

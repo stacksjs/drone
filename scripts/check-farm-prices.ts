@@ -12,10 +12,38 @@ import { fieldRecharge, priceFieldRecharge } from '../resources/functions/drone/
 import { compareFieldRepeat } from '../resources/functions/drone/agriculture/field-repeat'
 import { compareFarmListings, farmListing, farmParts, priceListedSurveys } from '../resources/functions/drone/agriculture/farm-sourcing'
 
+const maxVendorResponseBytes = 2 * 1024 * 1024
+
 async function read(url: string) {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000), credentials: 'omit' })
   if (!response.ok) throw new Error(url + ' returned ' + response.status)
-  return response.json()
+  const declared = Number(response.headers.get('content-length') ?? '')
+  if (Number.isFinite(declared) && declared > maxVendorResponseBytes) {
+    throw new Error(`${url} exceeded ${maxVendorResponseBytes} byte response limit`)
+  }
+  if (!response.body) return response.json()
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > maxVendorResponseBytes) {
+        await reader.cancel()
+        throw new Error(`${url} exceeded ${maxVendorResponseBytes} byte response limit`)
+      }
+      chunks.push(value)
+    }
+  }
+  finally {
+    reader.releaseLock()
+  }
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength }
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(merged))
 }
 
 const { values, tokens } = parseArgs({ args: process.argv.slice(2), tokens: true, strict: true, allowPositionals: false,
