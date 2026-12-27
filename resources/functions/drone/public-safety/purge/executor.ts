@@ -141,7 +141,9 @@ async function dbUnit(tx: TransactionHandle, context: Context, maxRows: number):
 async function noPreparation(tx: TransactionHandle, context: Context, item: PurgeItemRow): Promise<void> {
   const artifact = JSON.parse(item.planned_json) as { receipt_json: string | null, planned_root_json: string, target_path: string }
   if (artifact.receipt_json !== null) purgeConflict()
-  try { sameRoot(JSON.parse(artifact.planned_root_json)); lstatSync(artifact.target_path); throw new PurgeFileBlocked('ownership-uncertain') }
+  try { sameRoot(JSON.parse(artifact.planned_root_json)) }
+  catch { throw new PurgeFileBlocked('identity-changed') }
+  try { lstatSync(artifact.target_path); throw new PurgeFileBlocked('ownership-uncertain') }
   catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error }
   const delta = zeroPurgeProgress(); delta.noPreparationObserved = 1
   await updateItem(tx, item, { state: 'verified-absent', result_code: 'no-preparation-observed', verified_at_iso: new Date().toISOString() })
@@ -176,6 +178,7 @@ async function fileUnit(id: number, remainingBytes: number): Promise<{ progresse
     const artifactItem = staged.artifactItem
     await writeTransaction(async tx => {
       const context = await current(tx, id)
+      requirePurgeEnabled()
       const lockedItem = asRow<PurgeItemRow>(await lockRow(tx, purgeTables.item, { id: artifactItem.id })) ?? purgeConflict()
       if (lockedItem.version !== artifactItem.version || lockedItem.generation !== artifactItem.generation || lockedItem.state !== artifactItem.state || lockedItem.kind !== 'artifact') purgeConflict()
       const artifact = JSON.parse(lockedItem.planned_json) as { receipt_json: string | null }
@@ -307,7 +310,7 @@ export async function runPublicSafetyPurgeBatch(options: BatchOptions = {}): Pro
       else if (context.row.sealed_totals_json !== '{}') { phase = 'minimize'; await writeTransaction(async tx => minimize(tx, await current(tx, selected.id), maxRows), { retries: 0 }) }
       else {
         phase = 'db'
-        const removed = context.row.db_state !== 'blocked' && await writeTransaction(async tx => dbUnit(tx, await current(tx, selected.id), maxRows), { retries: 0 })
+        const removed = context.row.db_state !== 'blocked' && context.row.db_state !== 'complete' && await writeTransaction(async tx => dbUnit(tx, await current(tx, selected.id), maxRows), { retries: 0 })
         if (!removed) {
           if (context.row.fs_state === 'blocked') break
           phase = 'fs'

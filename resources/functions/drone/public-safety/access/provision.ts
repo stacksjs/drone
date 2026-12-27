@@ -5,6 +5,7 @@ import { createBqbRbacStore } from '@stacksjs/auth/rbac-store-bqb'
 import { flushRbacCache } from '@stacksjs/auth/rbac'
 import { createToken } from '@stacksjs/auth/tokens'
 import { writeTransaction } from '@stacksjs/database/runtime'
+import { isDatabaseBusy } from './http'
 
 export interface IncidentAccessProvision {
   userId: number
@@ -25,6 +26,7 @@ export async function provisionIncidentAccess(input: IncidentAccessProvision) {
   const directoryIdentity = await lstat(root)
   let published = false, fileIdentity: { dev: number, ino: number } | undefined, mintedTokenId: number | undefined
   let newlyGrantedPermissionIds: number[] = []
+  let primaryError: unknown = undefined
   try {
     const file = await open(tokenPath, 'wx', 0o600)
     try {
@@ -63,24 +65,49 @@ export async function provisionIncidentAccess(input: IncidentAccessProvision) {
     }
     finally { await file.close() }
   }
+  catch (error) {
+    primaryError = error
+    throw error
+  }
   finally {
     if (!published) {
+      let rollbackError: unknown = undefined
       if (mintedTokenId !== undefined || newlyGrantedPermissionIds.length > 0) {
         const tokenId = mintedTokenId
         const toRevoke = [...newlyGrantedPermissionIds]
-        await writeTransaction(async tx => {
-          if (tokenId !== undefined) await tx.deleteFrom('oauth_access_tokens').where('id', '=', tokenId).execute()
-          if (toRevoke.length > 0) {
-            const store = createBqbRbacStore()
-            for (const permissionId of toRevoke) await store.removePermissionFromUser(userId, permissionId)
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            await writeTransaction(async tx => {
+              if (tokenId !== undefined) await tx.deleteFrom('oauth_access_tokens').where('id', '=', tokenId).execute()
+              if (toRevoke.length > 0) {
+                const store = createBqbRbacStore()
+                for (const permissionId of toRevoke) await store.removePermissionFromUser(userId, permissionId)
+              }
+            }, { retries: 0 })
+            rollbackError = undefined
+            break
           }
-        }, { retries: 0 }).catch(() => {})
+          catch (err) {
+            rollbackError = err
+            if (attempt < 2 && isDatabaseBusy(err)) {
+              await new Promise(resolve => setTimeout(resolve, 25 * (attempt + 1)))
+              continue
+            }
+            break
+          }
+        }
         flushRbacCache()
       }
       const currentFile = await lstat(tokenPath).catch(() => null)
       if (fileIdentity && currentFile?.dev === fileIdentity.dev && currentFile.ino === fileIdentity.ino) await unlink(tokenPath).catch(() => {})
       const currentDirectory = await lstat(root).catch(() => null)
       if (currentDirectory?.dev === directoryIdentity.dev && currentDirectory.ino === directoryIdentity.ino) await rmdir(root).catch(() => {})
+      if (rollbackError !== undefined) {
+        throw new AggregateError(
+          primaryError !== undefined ? [primaryError, rollbackError] : [rollbackError],
+          `Provisioning failed and compensating revocation failed for tokenId=${mintedTokenId ?? 'unknown'}; revoke manually`,
+        )
+      }
     }
   }
 }

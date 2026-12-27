@@ -13,19 +13,19 @@ export function readBody(request: WireRequest, limit: number) {
   return readJsonBody(new Request(request.url, { method: request.method, headers: request.headers, body: request.body ?? null }), limit, { rejectDuplicateKeys: true })
 }
 
-function privateResponse(response: Response): Response {
+function privateResponse(request: Request, response: Response): Response {
   const headers = new Headers(response.headers)
   for (const [key, value] of Object.entries(privateHeaders)) headers.set(key, value)
   const deadline = managedDownloadDeadline(response)
   // The final application clone follows awaited middleware for binary and JSON Actions.
   if (deadline !== undefined && (!Number.isFinite(deadline) || Date.now() >= deadline)) {
     void response.body?.cancel().catch(() => {})
-    return failure(new PublicSafetyAccessError(404, 'Incident is unavailable'))
+    return boundaryErrorResponse(request, 'Incident is unavailable', 404, privateHeaders)
   }
   const result = new Response(response.body, { status: response.status, statusText: response.statusText, headers })
   if (deadline !== undefined && (!Number.isFinite(deadline) || Date.now() >= deadline)) {
     void result.body?.cancel().catch(() => {})
-    return failure(new PublicSafetyAccessError(404, 'Incident is unavailable'))
+    return boundaryErrorResponse(request, 'Incident is unavailable', 404, privateHeaders)
   }
   return deadline === undefined ? result : associateManagedDownload(result, deadline)
 }
@@ -60,7 +60,10 @@ function boundaryErrorResponse(request: Request, message: string, status: number
 
 /** Wrap native auth and CSRF as well as Actions, without exposing framework diagnostics. */
 export async function incidentHttpBoundary(request: Request, next: () => Promise<Response | null> | Response | null) {
-  const normalized = normalizeRequestPath(new URL(request.url).pathname)
+  let pathname: string
+  try { pathname = new URL(request.url).pathname }
+  catch { return boundaryErrorResponse(request, 'Invalid incident request', 400, privateHeaders) }
+  const normalized = normalizeRequestPath(pathname)
   const path = normalized?.toLowerCase()
   const base = `${apiPrefix()}/public-safety/incidents`
   if (!path || path !== base && !path.startsWith(`${base}/`)) return next()
@@ -93,7 +96,7 @@ export async function incidentHttpBoundary(request: Request, next: () => Promise
     void result.body?.cancel().catch(() => {})
     return boundaryErrorResponse(request, 'A valid incident access token is required', 401, { ...privateHeaders, 'WWW-Authenticate': 'Bearer' })
   }
-  return privateResponse(result)
+  return privateResponse(request, result)
 }
 export async function execute<T>(work: () => Promise<T>, status: number | ((value: T) => number) = 200): Promise<Response> {
   try {

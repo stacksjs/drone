@@ -14,7 +14,10 @@ function activeApiPrefix(): string {
  * It does not replace the native authentication and membership checks on incident routes.
  */
 export async function incidentDataExposureBoundary(request: Request, next: () => Promise<Response | null> | Response | null) {
-  const normalized = normalizeRequestPath(new URL(request.url).pathname)
+  let pathname: string | null = null
+  try { pathname = new URL(request.url).pathname }
+  catch { pathname = null }
+  const normalized = pathname === null ? null : normalizeRequestPath(pathname)
   const path = normalized ? normalized.toLowerCase() : null
   const prefix = activeApiPrefix()
   const prefixes = prefix === '/api' ? ['/api'] : ['/api', prefix]

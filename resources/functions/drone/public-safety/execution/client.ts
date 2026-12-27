@@ -153,7 +153,7 @@ export function openIncidentExecution(settings: ExecutionClientOptions) {
     if (prior.scope !== next.scope) clear()
     if (!next.available) { if (prior.available) conceal(); return }
     const completion = view.execution?.completion
-    if (completion && next.catalogDigests.includes(completion.digest)) publish({ sourceExists: true })
+    if (completion && next.catalogDigests.includes(completion.digest) && !view.sourceExists) publish({ sourceExists: true })
     if (!prior.available || prior.scope !== next.scope) void refresh()
   }
   async function start(scenario: PublicSafetyScenario, seconds: number): Promise<boolean> {
@@ -214,7 +214,10 @@ export function openIncidentExecution(settings: ExecutionClientOptions) {
     try {
       // Admission takes the revision read for this explicit click, never the run's start revision.
       await settings.refreshWorkspace()
-      if (!current(version, scope) || !context.canMutate || view.execution?.execution !== value.execution) return false
+      if (!current(version, scope) || !context.canMutate || view.execution?.execution !== value.execution) {
+        if (version === generation) publish({ busy: false, error: 'Access or execution state changed before admission could be sent. Review current records before continuing.' })
+        return false
+      }
       await json(`${settings.endpoint()}/admission`, { execution: value.execution, scope, digest: completion.digest, expectedVersion: context.version })
       if (!current(version, scope)) return false
       publish({ busy: false, notice: 'Admission response received. Read the current source catalog; source selection remains explicit.' })

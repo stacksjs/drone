@@ -6,6 +6,7 @@ import type { SourceRow } from '../access/records'
 import type { ManagedAbility, ManagedState, ManagedAction, ManagedOutcome, ManagedArtifactProjection, ManagedFileProjection, ManagedEventProjection, ManagedReceipt, ManagedListOptions, ManagedArtifactPage, ManagedArtifactRead, ManagedDownload, ManagedEventOptions, ManagedEventPage } from './types'
 import type { FilePlan } from './files'
 import { randomUUID } from 'node:crypto'
+import { lstatSync, rmdirSync, unlinkSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { types } from 'node:util'
 import { asRow, asRows, lockRow, mutationCount, resolvedDatabaseDriver, writeTransaction } from '@stacksjs/database/runtime'
@@ -205,31 +206,61 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
         }
       }
     }
-    const owned = await runPreFsTx(markFsTouched => transaction(async tx => {
-      const access = await locked(tx, key, 'create'), current = await findArtifact(tx, access, artifactKey)
-      if (current.state !== 'intent' || current.version !== 1) conflict()
-      await boundSource(tx, access, current)
-      sameRoot(root)
-      const next = await transition(tx, access, current, 'prepared')
-      continuity(tx, access, next)
-      markFsTouched()
-      prepared = prepareCompletedArtifactDirectorySync(current.target_path, rendered.files, rendered.manifestJson, { directories: rendered.directories })
-      qualifiedReceipt(prepared.receipt)
-      if (prepared.receipt.parent.path !== root.path || prepared.receipt.parent.dev !== root.dev || prepared.receipt.parent.ino !== root.ino || prepared.receipt.parent.birthtimeNs !== root.birthtimeNs) managedUnavailable()
-      const encoded = JSON.stringify(prepared.receipt)
-      if (Buffer.byteLength(encoded, 'utf8') > 2000000) managedUnavailable()
-      const files = await filesFor(tx, current)
-      const receiptFilesByPath = new Map(prepared.receipt.files.map(item => [item.path, item]))
-      for (const file of files) {
-        const identity = file.role === 'manifest' ? prepared.receipt.pendingManifest : receiptFilesByPath.get(join(prepared!.receipt.directory, file.relative_path))
-        if (!identity || identity.bytes !== file.planned_bytes || identity.sha256 !== file.sha256) conflict()
-        await tx.updateTable(fileTable).set({ identity_json: JSON.stringify(identity), observed_bytes: 0 }).where('id', '=', file.id).execute()
+    let owned: { artifact: ArtifactRow, event: EventRow }
+    try {
+      owned = await runPreFsTx(markFsTouched => transaction(async tx => {
+        const access = await locked(tx, key, 'create'), current = await findArtifact(tx, access, artifactKey)
+        if (current.state !== 'intent' || current.version !== 1) conflict()
+        await boundSource(tx, access, current)
+        sameRoot(root)
+        const next = await transition(tx, access, current, 'prepared')
+        continuity(tx, access, next)
+        markFsTouched()
+        prepared = prepareCompletedArtifactDirectorySync(current.target_path, rendered.files, rendered.manifestJson, { directories: rendered.directories })
+        qualifiedReceipt(prepared.receipt)
+        if (prepared.receipt.parent.path !== root.path || prepared.receipt.parent.dev !== root.dev || prepared.receipt.parent.ino !== root.ino || prepared.receipt.parent.birthtimeNs !== root.birthtimeNs) managedUnavailable()
+        const encoded = JSON.stringify(prepared.receipt)
+        if (Buffer.byteLength(encoded, 'utf8') > 2000000) managedUnavailable()
+        const files = await filesFor(tx, current)
+        const receiptFilesByPath = new Map(prepared.receipt.files.map(item => [item.path, item]))
+        for (const file of files) {
+          const identity = file.role === 'manifest' ? prepared.receipt.pendingManifest : receiptFilesByPath.get(join(prepared!.receipt.directory, file.relative_path))
+          if (!identity || identity.bytes !== file.planned_bytes || identity.sha256 !== file.sha256) conflict()
+          await tx.updateTable(fileTable).set({ identity_json: JSON.stringify(identity), observed_bytes: 0 }).where('id', '=', file.id).execute()
+        }
+        next.prepared_at_iso = new Date().toISOString()
+        await tx.updateTable(table).set({ receipt_json: encoded, prepared_at_iso: next.prepared_at_iso }).where('id', '=', current.id).execute()
+        next.receipt_json = encoded
+        return event(tx, access, next, 'ownership-recorded', requestId, fingerprint, 'prepare')
+      }, { retries: 0 }))
+    }
+    catch (error) {
+      if (prepared) {
+        const receipt = prepared.receipt
+        const stillIntent = await transaction(async tx => {
+          const row = asRow<Pick<ArtifactRow, 'state' | 'receipt_json'>>(await tx.selectFrom(table).select(['state', 'receipt_json']).where('artifact_key', '=', artifactKey).executeTakeFirst())
+          return row?.state === 'intent' && row.receipt_json === null
+        }, { retries: 0 }).catch(() => false)
+        if (stillIntent) {
+          for (const item of [receipt.pendingManifest, ...receipt.files]) {
+            try {
+              const st = lstatSync(item.path, { bigint: true })
+              if (st.isFile() && !st.isSymbolicLink() && String(st.dev) === item.dev && String(st.ino) === item.ino) unlinkSync(item.path)
+            }
+            catch {}
+          }
+          const dirs = [...receipt.directories].sort((a, b) => b.path.length - a.path.length)
+          for (const dir of [...dirs, receipt.root]) {
+            try {
+              const st = lstatSync(dir.path, { bigint: true })
+              if (st.isDirectory() && !st.isSymbolicLink() && String(st.dev) === dir.dev && String(st.ino) === dir.ino) rmdirSync(dir.path)
+            }
+            catch {}
+          }
+        }
       }
-      next.prepared_at_iso = new Date().toISOString()
-      await tx.updateTable(table).set({ receipt_json: encoded, prepared_at_iso: next.prepared_at_iso }).where('id', '=', current.id).execute()
-      next.receipt_json = encoded
-      return event(tx, access, next, 'ownership-recorded', requestId, fingerprint, 'prepare')
-    }, { retries: 0 }))
+      throw error
+    }
     // The actual identity COMMIT has resolved before any call to the payload closure.
     await runPreFsTx(markFsTouched => transaction(async tx => {
       const access = await locked(tx, key, 'create'), current = await findArtifact(tx, access, artifactKey)

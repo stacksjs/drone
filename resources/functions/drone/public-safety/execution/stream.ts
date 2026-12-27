@@ -14,6 +14,10 @@ const headers = { ...privateHeaders, 'Content-Type': 'text/event-stream', 'X-Acc
 function requireUnbuffered(channel: string): void {
   if (isChannelBuffered(channel)) throw new PublicSafetyAccessError(409, 'Execution replay is unavailable')
 }
+export function isExecutionDeadlineExpired(deadline: number, availableUntil: string): boolean {
+  const until = Date.parse(availableUntil)
+  return !Number.isFinite(deadline) || !Number.isFinite(until) || Date.now() >= Math.min(deadline, until)
+}
 
 /** Native frames remain opaque; the core owns original owner and subscriber policy. */
 export async function openIncidentExecutionStream(context: ExecutionContext, locator: ExecutionLocator, signal: AbortSignal, preflightDeadline: number): Promise<Response> {
@@ -42,24 +46,25 @@ export async function openIncidentExecutionStream(context: ExecutionContext, loc
     // Core's shared pending-check budget remains charged until actual SQL settles.
     const value = await attachment.check()
     assertIncidentDeadline(value)
-    const until = Date.parse(value.availableUntil)
-    if (ended || !Number.isFinite(until) || Date.now() >= Math.min(deadline, until)) throw new PublicSafetyAccessError(404, 'Execution is unavailable')
+    if (ended || isExecutionDeadlineExpired(deadline, value.availableUntil)) throw new PublicSafetyAccessError(404, 'Execution is unavailable')
     return value
   }
   signal.addEventListener('abort', finish, { once: true })
   try {
     if (signal.aborted) throw new PublicSafetyAccessError(404, 'Execution is unavailable')
     attachment = await attachIncidentExecution(context, locator, value => {
-      if (ended || Date.now() >= Math.min(deadline, Date.parse(value.availableUntil))) throw new PublicSafetyAccessError(404, 'Execution is unavailable')
+      if (ended || isExecutionDeadlineExpired(deadline, value.availableUntil)) throw new PublicSafetyAccessError(404, 'Execution is unavailable')
       requireUnbuffered(channel)
       if (pending) { finish(); throw new PublicSafetyAccessError(409, 'Execution observer is busy') }
       return new Promise<void>((resolve, reject) => {
-        pending = { value, resolve, reject, timer: setTimeout(finish, limits.checkTimeoutMs) }
+        const pendingTimer = setTimeout(finish, limits.checkTimeoutMs)
+        pendingTimer.unref?.()
+        pending = { value, resolve, reject, timer: pendingTimer }
         try { emit(channel, 'execution', value) }
         catch { finish() }
       })
     })
-    if (ended || signal.aborted) { attachment.release(); throw new PublicSafetyAccessError(404, 'Execution is unavailable') }
+    if (ended || signal.aborted || isExecutionDeadlineExpired(deadline, attachment.initial.availableUntil)) { attachment.release(); throw new PublicSafetyAccessError(404, 'Execution is unavailable') }
     deadline = Math.min(deadline, Date.parse(attachment.initial.availableUntil))
     timer = setTimeout(finish, Math.max(1, deadline - Date.now()))
     timer.unref()
@@ -76,7 +81,7 @@ export async function openIncidentExecutionStream(context: ExecutionContext, loc
       // application view's successful local enqueue can settle its private credit.
       const waiting = pending
       if (!waiting || broadcast?.channel !== channel || broadcast.event !== 'execution' || broadcast.data !== waiting.value) return
-      if (Date.now() >= Math.min(deadline, Date.parse(waiting.value.availableUntil))) { finish(); throw new PublicSafetyAccessError(404, 'Execution is unavailable') }
+      if (isExecutionDeadlineExpired(deadline, waiting.value.availableUntil)) { finish(); throw new PublicSafetyAccessError(404, 'Execution is unavailable') }
       pending = undefined; clearTimeout(waiting.timer); waiting.resolve()
     }, onClose: finish })
     if (!native.ok || !native.body || ended) {
@@ -91,7 +96,7 @@ export async function openIncidentExecutionStream(context: ExecutionContext, loc
           if (chunk.done || ended) { finish(); controller.close(); return }
           if (chunk.value.byteLength > limits.frameBytes) { finish(); controller.close(); return }
           const current = await check()
-          if (ended || Date.now() >= Math.min(deadline, Date.parse(current.availableUntil))) { finish(); controller.close(); return }
+          if (ended || isExecutionDeadlineExpired(deadline, current.availableUntil)) { finish(); controller.close(); return }
           controller.enqueue(chunk.value)
         }
         catch { finish(); try { controller.close() } catch { /* canceled */ } }

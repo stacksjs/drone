@@ -27,7 +27,10 @@ function patrolApiPrefix(): string {
 }
 type WireRequest = { url: string, method: string, headers: Headers, body?: ReadableStream<Uint8Array> | null, getParam: (name: string) => string | undefined }
 export async function patrolHttpBoundary(request: Request, next: () => Response | null | Promise<Response | null>) {
-  const normalized = normalizeRequestPath(new URL(request.url).pathname)
+  let pathname: string
+  try { pathname = new URL(request.url).pathname }
+  catch { return failure(400, undefined, request.method.toUpperCase() === 'HEAD') }
+  const normalized = normalizeRequestPath(pathname)
   const path = normalized?.toLowerCase()
   const base = `${patrolApiPrefix()}/patrol/reviews`
   if (!path || path !== base && !path.startsWith(`${base}/`)) return next()

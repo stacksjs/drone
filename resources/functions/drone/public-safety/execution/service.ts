@@ -366,8 +366,13 @@ export async function startIncidentExecution(context: ExecutionContext, input: E
   }
   catch (error) {
     if (posted && slot.worker) {
-      slot.disposeOnStop = true
-      stop(slot, 'producer-failed', 'failed')
+      if (slot.producer === 'finished') {
+        dispose(slot)
+      }
+      else {
+        slot.disposeOnStop = true
+        stop(slot, 'producer-failed', 'failed')
+      }
     }
     else {
       if (slot.worker) {
