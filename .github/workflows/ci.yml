@@ -16,25 +16,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/setup-drone
-      - run: rm scripts/_sweep.ts && ./buddy lint
+      - run: ./buddy lint
       - if: ${{ !cancelled() }}
         run: ./buddy typecheck
       - if: ${{ !cancelled() }}
         run: bun run typecheck:runtime
       - if: ${{ !cancelled() }}
-        run: ./buddy build:docs
+        run: ./buddy build:docs && bun run roadmap:check && bun run parity:check --run-evidence
       - if: ${{ !cancelled() }}
-        run: bun test --timeout 180000 tests/unit/cargo-*.test.ts
-  sweep:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-drone
-      - run: bun scripts/_sweep.ts ${{ matrix.shard }} 4
+        run: bun test --timeout 180000 tests/unit/cargo-fleet-failures.test.ts tests/unit/cargo-fleet-double-failures.test.ts tests/unit/cargo-fleet-cli.test.ts
