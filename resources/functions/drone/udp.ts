@@ -46,15 +46,18 @@ export async function createUdpAdapter(options: UdpOptions): Promise<AutopilotAd
     socket.on('message', (bytes, remote) => {
       if (closed || failed || session!.protocol.faulted) return
       if (remote.address !== '127.0.0.1' || (peerPort !== undefined && remote.port !== peerPort)) return
-      const readAt = session!.beginRead()
-      const frames = decodeDatagram(bytes, signing)
-      if (signing?.fault) { fail(signing.fault); return }
-      for (const frame of frames) {
-        if (failed || session!.protocol.faulted) { halt(); return }
-        if (peerPort === undefined && frame.id !== 0) continue
-        if (session!.receive(frame, readAt) && frame.id === 0) peerPort ??= remote.port
-        if (session!.protocol.faulted) { halt(); return }
+      try {
+        const readAt = session!.beginRead()
+        const frames = decodeDatagram(bytes, signing)
+        if (signing?.fault) { fail(signing.fault); return }
+        for (const frame of frames) {
+          if (failed || session!.protocol.faulted) { halt(); return }
+          if (peerPort === undefined && frame.id !== 0) continue
+          if (session!.receive(frame, readAt) && frame.id === 0) peerPort ??= remote.port
+          if (session!.protocol.faulted) { halt(); return }
+        }
       }
+      catch { fail('UDP input decoding failed') }
     })
     await new Promise<void>((resolve, reject) => {
       socket!.once('error', reject)

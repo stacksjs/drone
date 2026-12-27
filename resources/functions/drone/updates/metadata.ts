@@ -45,15 +45,20 @@ export function validateMetadata(bytes: Buffer) {
       delegatedNames.add(name)
     }
     if (!Array.isArray(role.keyids)) continue
+    const seenRoleKeyIds = new Set<string>()
     const roleIdentities = new Map<string, string>()
     for (const rawId of role.keyids) {
       if (typeof rawId !== 'string') throw new Error('TUF role keyids must be strings')
+      if (seenRoleKeyIds.has(rawId)) throw new Error('TUF role declares duplicate keyid')
+      seenRoleKeyIds.add(rawId)
       const identity = keyIdentities.get(rawId)
-      if (identity) {
-        const previousId = roleIdentities.get(identity)
-        if (previousId && previousId !== rawId) throw new Error('TUF role reuses the same cryptographic key across keyids')
-        roleIdentities.set(identity, rawId)
-      }
+      if (!identity) throw new Error('TUF role references unknown keyid')
+      const previousId = roleIdentities.get(identity)
+      if (previousId && previousId !== rawId) throw new Error('TUF role reuses the same cryptographic key across keyids')
+      roleIdentities.set(identity, rawId)
+    }
+    if (typeof role.threshold !== 'number' || !Number.isSafeInteger(role.threshold) || role.threshold < 1 || role.threshold > seenRoleKeyIds.size) {
+      throw new Error('TUF role threshold must be between 1 and its unique key count')
     }
   }
 }

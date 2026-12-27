@@ -31,6 +31,10 @@ export interface RuntimeFirmwareStage {
 
 /** In-process offline fetcher for TUF verification. No loopback server or external network is used. */
 async function verifyRepository(repository: string, root: Buffer, work: string, policy: RuntimeFirmwarePolicy, download?: string, referenceTime?: Date) {
+  if (referenceTime !== undefined) {
+    const ms = referenceTime instanceof Date ? Date.prototype.getTime.call(referenceTime) : Number.NaN
+    if (!Number.isSafeInteger(ms) || ms < 1 || ms > 253402300799000) throw new RangeError('Invalid TUF reference time')
+  }
   validateMetadata(root)
   const fetched = new Map<string, Buffer>()
   let requests = 0, received = 0

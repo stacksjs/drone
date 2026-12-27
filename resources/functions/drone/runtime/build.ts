@@ -129,7 +129,7 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
     env.PICO_SDK_PATH = resolve(sdk)
     if (await run('SDK revision', ['git', 'rev-parse', 'HEAD'], env.PICO_SDK_PATH) !== picoSdkRevision) throw new Error('Pico SDK revision does not match the retained build pin')
     // A dirty SDK is not a reproducible input.
-    if (await run('SDK worktree', ['git', 'status', '--porcelain', '--untracked-files=no'], env.PICO_SDK_PATH)) throw new Error('Pico SDK tracked files must be clean')
+    if (await run('SDK worktree', ['git', 'status', '--porcelain', '--untracked-files=all'], env.PICO_SDK_PATH)) throw new Error('Pico SDK tracked and untracked files must be clean')
     if (options.toolchain) env.PICO_TOOLCHAIN_PATH = resolve(options.toolchain)
     await mkdir(buildRoot, { recursive: true })
     const lockDir = join(buildRoot, `.${basename(directory)}.lock`)
@@ -162,41 +162,71 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
     `drone_imu_delta_tests${exe}`,
   ]
 
+  async function readHostArtifactDigests(dir: string): Promise<Record<string, string> | null> {
+    const digests: Record<string, string> = {}
+    for (const name of hostArtifactNames) {
+      const file = Bun.file(join(dir, name))
+      if (!await file.exists()) return null
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      digests[name] = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+    }
+    return digests
+  }
+  async function hostStampValid(dir: string, expectedInputDigest: string): Promise<boolean> {
+    const raw = await readFile(join(dir, '.drone-host-stamp'), 'utf8').catch(() => '')
+    const trimmed = raw.trim()
+    if (!trimmed) return false
+    const actualDigests = await readHostArtifactDigests(dir)
+    if (!actualDigests) return false
+    try {
+      const parsed = JSON.parse(trimmed) as { inputDigest?: unknown, artifacts?: Record<string, unknown> }
+      if (!parsed || typeof parsed !== 'object' || parsed.inputDigest !== expectedInputDigest || !parsed.artifacts || typeof parsed.artifacts !== 'object') return false
+      return hostArtifactNames.every(name => parsed.artifacts![name] === actualDigests[name])
+    }
+    catch {
+      return false
+    }
+  }
+
   const prebuiltDir = env.DRONE_HOST_RUNTIME_DIR?.trim()
   if (prebuiltDir && !sanitizers && !options.force && !options.project) {
     const resolvedPrebuilt = resolve(prebuiltDir)
     const prebuiltArtifact = join(resolvedPrebuilt, artifactName)
-    if ((await Promise.all(hostArtifactNames.map(name => Bun.file(join(resolvedPrebuilt, name)).exists()))).every(Boolean)) {
-      const prebuiltStamp = await readFile(join(resolvedPrebuilt, '.drone-host-stamp'), 'utf8').catch(() => '')
-      const inputDigest = await hashFirmwareInputs(firmwareDir, env)
-      if (prebuiltStamp.trim() === inputDigest) {
-        return { target, directory: resolvedPrebuilt, artifact: prebuiltArtifact, physicalFlightEnabled: false as const }
-      }
+    const inputDigest = await hashFirmwareInputs(firmwareDir, env)
+    if (await hostStampValid(resolvedPrebuilt, inputDigest)) {
+      return { target, directory: resolvedPrebuilt, artifact: prebuiltArtifact, physicalFlightEnabled: false as const }
     }
   }
 
   await mkdir(buildRoot, { recursive: true })
   const stampPath = join(directory, '.drone-host-stamp')
   const lockDir = join(buildRoot, `.${basename(directory)}.lock`)
-  const expectedArtifacts = hostArtifactNames.map(name => join(directory, name))
   await withBuildLock(lockDir, async () => {
     const inputDigest = await hashFirmwareInputs(firmwareDir, env)
-    const existingStamp = await readFile(stampPath, 'utf8').catch(() => '')
-    const cacheMatches = existingStamp.trim() === inputDigest
-    if (!options.force && cacheMatches && (await Promise.all(expectedArtifacts.map(file => Bun.file(file).exists()))).every(Boolean)) {
+    const cacheMatches = await hostStampValid(directory, inputDigest)
+    if (!options.force && cacheMatches) {
       return
     }
     // Remove stale CMake cache only when toolchain/source digest actually changed.
     // Preserving valid CMakeFiles under options.force lets incremental builds verify artifacts
     // without re-linking unchanged binaries (e.g. under RLIMIT_FSIZE host-slot write tests).
-    if (!cacheMatches) {
+    const existingRaw = await readFile(stampPath, 'utf8').catch(() => '')
+    let existingInputDigest = existingRaw.trim()
+    try {
+      const parsed = JSON.parse(existingInputDigest) as { inputDigest?: unknown }
+      if (typeof parsed?.inputDigest === 'string') existingInputDigest = parsed.inputDigest
+    }
+    catch {}
+    if (existingInputDigest !== inputDigest) {
       await rm(join(directory, 'CMakeCache.txt'), { force: true }).catch(() => {})
       await rm(join(directory, 'CMakeFiles'), { recursive: true, force: true }).catch(() => {})
     }
     await run('host configure', ['cmake', '-S', firmwareDir, '-B', directory, '-DCMAKE_BUILD_TYPE=Release', '-DDRONE_PICO2=OFF', '-DDRONE_WATCHDOG_TEST=OFF', '-DDRONE_SENSOR_BENCH=OFF', '-DDRONE_DELTA_BENCH=OFF', `-DDRONE_HOST_SANITIZERS=${sanitizers ? 'ON' : 'OFF'}`], project, env)
     await run('host compile', ['cmake', '--build', directory, '--parallel', '2'], project, env)
     await run('host contracts', ['ctest', '--test-dir', directory, '--output-on-failure'], project, env)
-    await writeFile(stampPath, `${inputDigest}\n`, 'utf8')
+    const digests = await readHostArtifactDigests(directory)
+    if (!digests) throw new Error('Host runtime build did not produce all expected artifacts')
+    await writeFile(stampPath, `${JSON.stringify({ inputDigest, artifacts: digests })}\n`, 'utf8')
   })
 
   return { target, directory, artifact, physicalFlightEnabled: false as const }

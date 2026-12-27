@@ -54,7 +54,7 @@ export async function observeRuntimeHostImage(options: {
   async function checkSource() {
     if (await sourceCommand(project, ['rev-parse', '--show-toplevel']) !== project
       || await sourceCommand(project, ['rev-parse', 'HEAD']) !== description.sourceRevision
-      || await sourceCommand(project, ['status', '--porcelain=v1', '--untracked-files=all', '--', 'firmware/runtime'])) throw new Error('Host trial requires the signed clean firmware source revision')
+      || await sourceCommand(project, ['status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--', 'firmware/runtime'])) throw new Error('Host trial requires the signed clean firmware source revision')
   }
   await checkSource()
   let artifact: string | undefined

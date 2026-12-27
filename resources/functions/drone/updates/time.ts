@@ -130,14 +130,30 @@ export function signRuntimeTimeFile(options: { request: string, key: string, unc
   return JSON.parse(statement) as Record<string, unknown>
 }
 
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new Error('Time exchange cancelled'))
+  return new Promise((resolvePromise, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new Error('Time exchange cancelled'))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolvePromise()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 /** Exchange over files in a private directory. It can be a mounted drive or watched by any transport. */
-export function directoryTimeExchange(path: string, options: { timeoutMs?: number, onRequest?: (paths: { request: string, statement: string }) => void | Promise<void> } = {}): RuntimeTimeExchange {
+export function directoryTimeExchange(path: string, options: { timeoutMs?: number, signal?: AbortSignal, onRequest?: (paths: { request: string, statement: string }) => void | Promise<void> } = {}): RuntimeTimeExchange {
   const base = resolve(path), timeoutMs = options.timeoutMs ?? maximumTimeExchangeMs
   if (!Number.isFinite(timeoutMs) || timeoutMs < 0 || timeoutMs > maximumTimeExchangeMs) {
     throw new RangeError('Invalid time exchange timeout')
   }
   return {
     async exchange(request) {
+      if (options.signal?.aborted) throw new Error('Time exchange cancelled')
       directory(base)
       const dirStat = lstatSync(base)
       if ((dirStat.mode & 0o077) !== 0) throw new Error('Time exchange directory must be private (0700)')
@@ -147,10 +163,11 @@ export function directoryTimeExchange(path: string, options: { timeoutMs?: numbe
       try {
         await options.onRequest?.(paths)
         for (;;) {
+          if (options.signal?.aborted) throw new Error('Time exchange cancelled')
           try { return regularFile(paths.statement, messageLimit, { ownerOnly: true, ownerError: 'Time statement must be an owner-only regular file' }) }
           catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
           if (performance.now() - started > timeoutMs) throw new Error('No signed time statement arrived in time')
-          await Bun.sleep(100)
+          await sleepAbortable(100, options.signal)
         }
       }
       finally {

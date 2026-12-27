@@ -30,7 +30,7 @@ export function createOutputDeadlines(now: () => number) {
       pendingBytes = Math.max(0, pendingBytes - bytes)
       if (progress) lastProgress = now()
     },
-    blocked() { blockedSince = now() },
+    blocked() { if (blockedSince === null) blockedSince = now() },
     drained() { blockedSince = null },
     /** The first expiry is retained. Later progress cannot revise it. */
     check() {

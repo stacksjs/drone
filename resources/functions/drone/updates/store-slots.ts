@@ -63,7 +63,7 @@ async function runHostTrial(options: RefreshOptions & { project: string }, candi
       if (!retained || retained.id !== rollbackSlotId || retained.integrity !== 'recorded-bytes-match') throw new Error('Retained known-good integrity failed before rollback')
     }
     const row = candidateRows(db).find(item => item.id === resolvedCandidateId)
-    if (!row || row.phase === 'reserved') throw new Error('A complete owned candidate is required for host trial')
+    if (!row || (isRollback ? row.phase === 'reserved' : row.phase !== 'prepared')) throw new Error('A complete owned candidate is required for host trial')
     const description = candidateDescription(selection), original = ownedDescription(db, row, trusted)
     const sequenceMatches = rollbackSlotId
       ? description.releaseSequence >= original.releaseSequence
@@ -133,7 +133,7 @@ async function runHostTrial(options: RefreshOptions & { project: string }, candi
         db.query('UPDATE host_roles SET good_id = ? WHERE id = 1').run(id)
         db.query('UPDATE store_state SET clock_floor_ms = ? WHERE id = 1').run(completed.time.getTime())
         const retired = db.query("UPDATE candidates SET phase = 'retired' WHERE id = ? AND phase = 'prepared'").run(row.id)
-        if (retired.changes !== (row.phase === 'prepared' ? 1 : 0)) throw new Error('Owned candidate reservation changed before confirmation')
+        if (retired.changes !== (isRollback ? (row.phase === 'prepared' ? 1 : 0) : 1)) throw new Error('Owned candidate reservation changed before confirmation')
       })()
       await options.onProgress?.(Object.freeze({ phase: 'runtime-confirmed', ordinal: 0 }))
       return slotsSummary(db, binding, trusted, path, options.storeSha256)

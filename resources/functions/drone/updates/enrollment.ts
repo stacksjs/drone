@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { parseJsonText } from '@stacksjs/router/json'
 import { Updater } from 'tuf-js'
 import { directory, metadataLimit, regularFile, sha256, syncDirectory, writeExclusive } from './files'
@@ -41,7 +41,11 @@ function summary(enrollment: Enrollment, enrollmentSha256: string): Readonly<Run
 
 /** Persist an independently authenticated initial anchor and policy, without metadata refresh or deployment. */
 export function enrollRuntimeTrust(options: RuntimeFirmwarePolicy & { trustedRoot: string, output: string }): Readonly<RuntimeTrustSummary> {
-  const policy = admitPolicy(options), output = resolve(options.output)
+  const policy = admitPolicy(options), output = resolve(options.output), rootPath = resolve(options.trustedRoot)
+  const relFromOutput = relative(output, rootPath)
+  if (output === dirname(rootPath) || output === rootPath || (relFromOutput !== '' && !relFromOutput.startsWith('..') && relFromOutput !== rootPath)) {
+    throw new Error('Enrollment output directory must not overlap trusted root path')
+  }
   const root = regularFile(options.trustedRoot, metadataLimit)
   if (sha256(root) !== policy.trustedRootSha256) throw new Error('Trusted root SHA-256 does not match the independent pin')
   validateMetadata(root)

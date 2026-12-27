@@ -93,6 +93,14 @@ export function createSigningStore(path: string, key: Uint8Array = randomBytes(3
 
 function configure(db: Database) {
   db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=0; PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA fullfsync=ON; PRAGMA secure_delete=ON;')
+  const pragma = (name: string) => Object.values(db.query(`PRAGMA ${name}`).get() as Record<string, unknown>)[0]
+  if (pragma('trusted_schema') !== 0
+    || String(pragma('locking_mode')).toLowerCase() !== 'exclusive'
+    || String(pragma('journal_mode')).toLowerCase() !== 'delete'
+    || pragma('synchronous') !== 2
+    || pragma('secure_delete') !== 1) {
+    throw new Error('Signing store SQLite safety settings could not be verified')
+  }
 }
 function wallTicks(wallMs: () => number) {
   const ticks = Math.floor((wallMs() - epochMs) * 100)
@@ -199,8 +207,13 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
       idle()
       const key = active()
       if (!key) throw new Error('No active signing key')
+      const dir = dirname(target)
+      directory(dir)
       const encoded = new TextEncoder().encode(`${Buffer.from(key.secret.buffer, key.secret.byteOffset, key.secret.byteLength).toString('hex')}\n`)
-      try { writeExclusive(target, encoded) }
+      try {
+        writeExclusive(target, encoded)
+        syncDirectory(dir)
+      }
       finally { encoded.fill(0); key.secret.fill(0) }
     },
     /** Signing options for one adapter. Close the adapter before this session. */

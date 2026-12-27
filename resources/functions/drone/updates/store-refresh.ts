@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -62,8 +62,9 @@ function workingCache(db: Database, generation: number) {
   catch (error) { rmSync(path, { recursive: true, force: true }); throw error }
 }
 function invalidateActiveCache(cache: string) {
-  for (const name of readdirSync(cache)) {
-    if (name === 'root.json' || !name.endsWith('.json')) continue
+  // Per TUF 5.3.10, timestamp/snapshot key rotations clear only timestamp and snapshot
+  // metadata while preserving targets and delegated role anti-rollback version floors.
+  for (const name of ['timestamp.json', 'snapshot.json']) {
     try { unlinkSync(join(cache, name)) }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
   }

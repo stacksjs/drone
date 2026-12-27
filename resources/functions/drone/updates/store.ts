@@ -41,7 +41,8 @@ export {
 /** Create a new host protocol store. Keep its returned pin independently; existing state is never reset. */
 export async function createRuntimeTrustStore(options: TrustReference & { output: string, timeAuthority?: string }): Promise<Readonly<RuntimeTrustStoreSummary>> {
   const trusted = inspectRuntimeTrust({ directory: options.enrollmentDirectory, enrollmentSha256: options.enrollmentSha256 })
-  return initializeStore(options, trusted, { timeAuthority: options.timeAuthority })
+  const output = runtimeCandidateOutput(options.output, [options.enrollmentDirectory])
+  return initializeStore({ ...options, output }, trusted, { timeAuthority: options.timeAuthority })
 }
 
 interface ReplaceOptions extends StoreReference {

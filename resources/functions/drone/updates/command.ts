@@ -44,7 +44,24 @@ export function storeCommandReference(options: { enrollment?: unknown, enrollmen
 }
 /** Waits for the statement and names both files on stderr, so the operator can carry them. */
 export function commandTimeExchange(path: string) {
-  return directoryTimeExchange(path, { onRequest: paths => printErrorAsync(`Waiting for a signed time statement\n  request:   ${paths.request}\n  statement: ${paths.statement}`) })
+  return {
+    async exchange(request: Uint8Array) {
+      const controller = new AbortController()
+      const cancel = () => controller.abort()
+      process.once('SIGINT', cancel)
+      process.once('SIGTERM', cancel)
+      try {
+        return await directoryTimeExchange(path, {
+          signal: controller.signal,
+          onRequest: paths => printErrorAsync(`Waiting for a signed time statement\n  request:   ${paths.request}\n  statement: ${paths.statement}`),
+        }).exchange(request)
+      }
+      finally {
+        process.off('SIGINT', cancel)
+        process.off('SIGTERM', cancel)
+      }
+    },
+  }
 }
 export function storeCommandClock(options: { trustedSystemClockSource?: unknown, timeExchange?: unknown }) {
   if (typeof options.timeExchange === 'string' && options.trustedSystemClockSource === undefined) return commandTimeExchange(options.timeExchange)

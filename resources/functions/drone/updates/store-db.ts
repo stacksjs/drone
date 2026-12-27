@@ -149,7 +149,7 @@ export function reachableRoles(rows: MetadataRow[]): Set<string> {
 export function activeMetadata(db: Database, generation: number) {
   const root = db.query<MetadataRow, [number]>("SELECT * FROM metadata WHERE role = 'root' AND generation <= ? ORDER BY generation DESC LIMIT 1").get(generation)
   if (!root) throw new Error('Missing protected root')
-  const rows = db.query<MetadataRow, [number, number]>("SELECT * FROM metadata WHERE generation IN (SELECT max(generation) FROM metadata WHERE generation <= ? AND (role = 'root' OR epoch = ?) GROUP BY role) ORDER BY role").all(generation, root.epoch)
+  const rows = db.query<MetadataRow, [number, number]>("SELECT * FROM metadata WHERE generation IN (SELECT max(generation) FROM metadata WHERE generation <= ? AND (role NOT IN ('timestamp', 'snapshot') OR epoch = ?) GROUP BY role) ORDER BY role").all(generation, root.epoch)
   const reachable = reachableRoles(rows)
   return rows.filter(row => reachable.has(row.role))
 }
