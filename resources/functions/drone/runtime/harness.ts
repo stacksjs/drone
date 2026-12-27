@@ -1,7 +1,7 @@
 import { decodeRuntimeFrame } from './protocol'
 import { randomBytes } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { closeSync, constants, fstatSync, lstatSync, mkdtempSync, openSync, rmSync, writeSync } from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdtempSync, openSync, rmSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -18,7 +18,8 @@ function runtimeInputPipe() {
   const root = mkdtempSync(join(tmpdir(), 'drone-runtime-input-')), path = join(root, 'stdin')
   let staged = -1, reader = -1, writer = -1
   try {
-    const result = spawnSync('mkfifo', ['-m', '600', path], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 1000, killSignal: 'SIGKILL' })
+    const mkfifoPath = ['/usr/bin/mkfifo', '/bin/mkfifo'].find(candidate => existsSync(candidate)) ?? 'mkfifo'
+    const result = spawnSync(mkfifoPath, ['-m', '600', path], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 1000, killSignal: 'SIGKILL' })
     if (result.error) throw result.error
     if (result.status !== 0) throw new Error('Runtime input pipe creation failed', { cause: { exitCode: result.status, signal: result.signal, stderr: result.stderr } })
     const before = lstatSync(path)
@@ -222,7 +223,7 @@ export function openRuntimeHarness(artifact: string) {
           const stderr = await stderrCompletion
           if (!stderr.ok) throw stderr.error
           const tail = await reader.read()
-          if (pending.length || !tail.done) throw new Error('Native harness produced unexpected output while closing')
+          if (!failed && (pending.length || !tail.done)) throw new Error('Native harness produced unexpected output while closing')
           return exit.value
         })().then(value => ({ ok: true, value } as const), error => ({ ok: false, error } as const))
         let result: Readonly<RuntimeHarnessExit> | undefined

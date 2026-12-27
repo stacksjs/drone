@@ -2,6 +2,15 @@ import { decodeRuntimeFrame, runtimeFlags, runtimeProtocol, type RuntimeFrame } 
 import { decodeSensorFrame, sensorFrameBytes } from '../sensors/protocol'
 
 export const maxRuntimeCaptureBytes = 1048576
+
+export function isValidRuntimeStatusFrame(frame: RuntimeFrame, options: { requireStateBytes?: boolean } = {}): boolean {
+  if (frame.kind !== 'status') return false
+  const leaseInconsistent = frame.leaseUs > runtimeProtocol.maxLeaseUs || Boolean(frame.flags & runtimeFlags.leased) !== (frame.leaseUs > 0)
+  const validStateBytes = options.requireStateBytes === false ? frame.stateBytes <= 128 : frame.stateBytes !== 0 && frame.stateBytes <= 128
+  return frame.bootId !== 0n && frame.sequence !== 0 && (frame.flags & (runtimeFlags.synthetic | runtimeFlags.neutralOnly)) === 3
+    && (frame.flags & ~127) === 0 && validStateBytes && !leaseInconsistent
+}
+
 /** Inspect receive-only UART evidence; never treats a recorded frame as live authority. */
 export function inspectRuntimeCapture(bytes: Uint8Array) {
   if (bytes.length > maxRuntimeCaptureBytes) throw new RangeError('Runtime capture exceeds 1 MiB')
@@ -24,9 +33,7 @@ export function inspectRuntimeCapture(bytes: Uint8Array) {
     try { frame = decodeRuntimeFrame(bytes.subarray(offset, offset + runtimeProtocol.frameBytes)) }
     catch { corruptCandidates++; offset++; discardedBytes++; continue }
     if (frame.kind !== 'status') { offset += runtimeProtocol.frameBytes; discardedBytes += runtimeProtocol.frameBytes; continue }
-    const leaseInconsistent = frame.leaseUs > runtimeProtocol.maxLeaseUs || Boolean(frame.flags & runtimeFlags.leased) !== (frame.leaseUs > 0)
-    if (frame.bootId === 0n || frame.sequence === 0 || (frame.flags & (runtimeFlags.synthetic | runtimeFlags.neutralOnly)) !== 3
-      || (frame.flags & ~127) !== 0 || frame.stateBytes === 0 || frame.stateBytes > 128 || leaseInconsistent) {
+    if (!isValidRuntimeStatusFrame(frame)) {
       corruptCandidates++; offset++; discardedBytes++; continue
     }
     const prev = highWater.get(frame.bootId)

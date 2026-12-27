@@ -71,8 +71,9 @@ export function decide(input: {
     || !Number.isFinite(target.accuracyMeters) || target.accuracyMeters < 0 || target.accuracyMeters > limits.maxTargetAccuracyMeters)
     return hold('Target quality insufficient')
   if (Math.hypot(target.position.north, target.position.east) > limits.radiusMeters) return hold('Target outside fence')
-  // Remain stopped when separation is already compromised. This is not obstacle avoidance.
-  if (horizontalDistance(t.position, target.position) < limits.minSeparationMeters) return hold('Minimum target separation reached')
+  // Remain stopped when separation is already compromised (including target uncertainty). This is not obstacle avoidance.
+  const requiredSeparation = limits.minSeparationMeters + target.accuracyMeters
+  if (horizontalDistance(t.position, target.position) < requiredSeparation) return hold('Minimum target separation reached')
   let requested
   try {
     requested = behavior.velocity({
@@ -100,7 +101,7 @@ export function decide(input: {
   const relativeEast = t.position.east - target.position.east
   const speedSquared = velocity.north ** 2 + velocity.east ** 2
   const closestTime = speedSquared === 0 ? 0 : Math.max(0, Math.min(horizon, -(relativeNorth * velocity.north + relativeEast * velocity.east) / speedSquared))
-  if (Math.hypot(relativeNorth + velocity.north * closestTime, relativeEast + velocity.east * closestTime) < limits.minSeparationMeters)
+  if (Math.hypot(relativeNorth + velocity.north * closestTime, relativeEast + velocity.east * closestTime) < requiredSeparation)
     return hold('Predicted target separation breach')
   return { kind: 'velocity', velocity, reason: behavior.name }
 }

@@ -101,12 +101,13 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     const movedM = report.finished ? 0 : Math.hypot(report.velocityMps[0], report.velocityMps[1]) * ageS
     const requiredM = o.protectedM + 3 * Math.hypot(own.positionSigmaM, report.positionSigmaM) + movedM
     const inside = !own.grounded && pointToSegment(a, c, d) - stoppingM < requiredM
+    const targetClear = pointToSegment(b, c, d) >= requiredM
     const distanceM = legDistanceM(a, b, c, d)
     if (!report.finished && own.nowMs - report.capturedAtMs > o.maximumAgeMs) {
-      return { state: 'unknown' as const, distanceM, requiredM }
+      return { state: 'unknown' as const, distanceM, requiredM, targetClear }
     }
-    if (distanceM >= requiredM) return { state: 'clear' as const, distanceM, requiredM }
-    return { state: inside ? 'leaving' as const : 'conflict' as const, distanceM, requiredM }
+    if (distanceM >= requiredM) return { state: 'clear' as const, distanceM, requiredM, targetClear }
+    return { state: inside ? 'leaving' as const : 'conflict' as const, distanceM, requiredM, targetClear }
   }
 
   /** Asked once per control step. Returns the action its own mission should take, if any. */
@@ -123,7 +124,7 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     if (found.state !== 'clear') clearSinceMs = null
     else clearSinceMs ??= own.nowMs
     if (own.missionState === 'running' && (found.state === 'conflict' || found.state === 'unknown')) { action = 'pause'; holdSinceMs ??= own.nowMs; pauseRequestedAtMs = own.nowMs }
-    else if (held && found.state === 'leaving') { action = 'resume'; holdSinceMs = null }
+    else if (held && found.state === 'leaving' && found.targetClear) { action = 'resume'; holdSinceMs = null }
     else if (held && own.nowMs - holdSinceMs! >= o.holdLimitMs) { action = 'abort'; diverted = true }
     // Only a hold this rule started. It never resumes an operator's pause.
     else if (held && clearSinceMs !== null && own.nowMs - clearSinceMs >= o.clearForMs) { action = 'resume'; holdSinceMs = null }

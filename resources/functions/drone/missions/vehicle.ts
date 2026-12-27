@@ -325,7 +325,7 @@ export function createVehicleMissionEngine(input: unknown) {
       else if (revised && active(state)) reason = replan(revised.plan, revised.worstCaseMs, o)
       else if (action === 'resume' && state === 'paused') { state = 'running'; settledMs = 0; reason = 'operator-resume' }
       if (state === 'paused') targetM = holdM ? [...holdM] : null
-      if (state === 'running' && recovery?.triggeredAtMs !== o.nowMs) {
+      if (state === 'running' && recovery?.triggeredAtMs !== o.nowMs && diversion?.triggeredAtMs !== o.nowMs) {
         const t = tasks.get(taskId)!, executionDt = previousState === 'ready' || previousState === 'paused' ? 0 : dt
         taskElapsedMs += executionDt
         if ('timeoutMs' in t && taskElapsedMs >= t.timeoutMs) {

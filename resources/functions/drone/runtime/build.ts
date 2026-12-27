@@ -139,6 +139,7 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
       const inputDigest = await hashFirmwareInputs(firmwareDir, env, profileScope, ['PICO_SDK_PATH', 'PICO_TOOLCHAIN_PATH'])
       const existingStamp = await readFile(stampPath, 'utf8').catch(() => '')
       const cacheMatches = existingStamp.trim() === inputDigest
+      if (!options.force && cacheMatches && await Bun.file(artifact).exists()) return
       if (options.force) await rm(directory, { recursive: true, force: true }).catch(() => {})
       else if (!cacheMatches) {
         await rm(join(directory, 'CMakeCache.txt'), { force: true }).catch(() => {})

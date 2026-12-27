@@ -42,7 +42,7 @@ export function observeVehicleBattery(measurement: VehicleMeasurement, model: Ve
 }
 /** Shared envelope qualification. Domain adapters still validate physical quantities and units. */
 export function createVehicleMeasurementQualifier(vehicle: VehicleKind, batteryModel?: VehicleBatteryModel) {
-  let reference: string | null = null, sequence = 0, captured = -Infinity, lastMeasurement: VehicleMeasurement | null = null, signature: string | null = null, now = -Infinity
+  let reference: string | null = null, sequence = 0, captured = -Infinity, signature: string | null = null, now = -Infinity
   let energyUsedWh = 0, batteryCutoff = false
   return {
     qualify(input: VehicleMeasurement | null, atMs: number, expectedReference: string): VehicleMeasurement | null {
@@ -52,11 +52,12 @@ export function createVehicleMeasurementQualifier(vehicle: VehicleKind, batteryM
       const m = structuredClone(input)
       if (m.version !== 1 || m.evidence !== 'modeled-vehicle-sensors' || m.vehicle !== vehicle || !Number.isSafeInteger(m.sequence) || m.sequence <= 0 || m.reference !== expectedReference || !/^[1-9][0-9]{0,19}:[0-9]+,[0-9]+,[0-9]+,[0-9]+,[0-9]+$/.test(m.reference) || !Number.isSafeInteger(m.capturedAtMs) || m.capturedAtMs < 0 || !Number.isSafeInteger(m.receivedAtMs) || m.receivedAtMs < m.capturedAtMs || m.receivedAtMs > atMs || atMs - m.capturedAtMs > 120 || m.receivedAtMs - m.capturedAtMs < 20 || m.receivedAtMs - m.capturedAtMs > 100 || !m.values || typeof m.values !== 'object' || Array.isArray(m.values) || Object.keys(m.values).length > 32 || typeof m.values.onSurface !== 'boolean' || typeof m.values.stopped !== 'boolean') throw new TypeError('Unqualified modeled vehicle measurement')
       for (const [key, value] of Object.entries(m.values)) if (key.length > 80 || !(typeof value === 'boolean' || typeof value === 'string' && value.length <= 160 || typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e8 || Array.isArray(value) && value.length <= 32 && value.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e8))) throw new TypeError('Invalid vehicle measurement values')
+      let encoded: string | null = null
       if (reference !== null) {
         if (reference !== m.reference || m.sequence < sequence) throw new TypeError('Replayed vehicle measurement or changed reference')
         if (m.sequence === sequence) {
-          signature ??= JSON.stringify(lastMeasurement)
-          if (JSON.stringify(m) !== signature) throw new TypeError('Replayed vehicle measurement or changed reference')
+          encoded = JSON.stringify(m)
+          if (encoded !== signature) throw new TypeError('Replayed vehicle measurement or changed reference')
         }
         else if (m.capturedAtMs <= captured) throw new TypeError('Replayed vehicle measurement or changed reference')
       }
@@ -69,7 +70,7 @@ export function createVehicleMeasurementQualifier(vehicle: VehicleKind, batteryM
         energyUsedWh = v.batteryEnergyUsedWh as number; batteryCutoff = v.batteryCutoff
       }
       if (m.sequence !== sequence || reference === null) {
-        reference = m.reference; sequence = m.sequence; captured = m.capturedAtMs; lastMeasurement = m; signature = null
+        reference = m.reference; sequence = m.sequence; captured = m.capturedAtMs; signature = encoded ?? JSON.stringify(m)
       }
       return m
     },

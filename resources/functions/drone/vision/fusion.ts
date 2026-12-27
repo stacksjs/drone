@@ -85,6 +85,8 @@ export function createVisionTargetFusion() {
   let previousVision: AcceptedMeasurement | null = null
   let previousFix: AcceptedMeasurement | null = null
   let previousDepthSequence = -1
+  let pairedFrameSequence = -1
+  let pairedCapturedAtMs = -1
   const snapshot = () => structuredClone(current)
   function lose(reason: string) {
     current = { ...current, state: 'lost', reason, target: null, innovationM: null }
@@ -98,6 +100,8 @@ export function createVisionTargetFusion() {
       previousVision = null
       previousFix = null
       previousDepthSequence = -1
+      pairedFrameSequence = -1
+      pairedCapturedAtMs = -1
       current = { state: 'unpaired', reason: 'Select and pair the visual lock and target source', pairing: null, target: null, innovationM: null, physicalFlightEnabled: false }
       return snapshot()
     },
@@ -107,6 +111,8 @@ export function createVisionTargetFusion() {
       if (!bounded(nowMs, 0, Number.MAX_SAFE_INTEGER) || nowMs < lastNow) return lose('Clock discontinuity; clear and pair again')
       lastNow = nowMs
       if (!validPairing(pairing) || !validTracking(tracking, pairing.lockId, nowMs)) return lose('Invalid pairing or selected visual lock; clear and pair again')
+      pairedFrameSequence = tracking.association!.frameSequence
+      pairedCapturedAtMs = tracking.association!.capturedAtMs
       current = { ...current, state: 'paired', reason: 'Awaiting paired measurements', pairing: structuredClone(pairing), target: null }
       return snapshot()
     },
@@ -123,6 +129,7 @@ export function createVisionTargetFusion() {
       const nextVision: AcceptedMeasurement = { sequence: vision.frameSequence, capturedAtMs: vision.capturedAtMs, positionM: [...vision.positionM], sigmaM: vision.sigmaM, signature: visionSignature(vision, tracking) }
       const nextFix: AcceptedMeasurement = { sequence: fix.sequence, capturedAtMs: fix.capturedAtMs, positionM: [...fix.positionM], sigmaM: fix.sigmaM, signature: fixSignature(fix) }
       if (!compatible(previousVision, nextVision) || !compatible(previousFix, nextFix)
+        || nextVision.sequence < pairedFrameSequence || nextVision.capturedAtMs < pairedCapturedAtMs
         || (previousVision !== null && nextVision.sequence > previousVision.sequence && vision.depthSequence <= previousDepthSequence)) return lose('Measurement replay, mutation or target speed exceeded; clear and pair again')
       const skewMs = Math.abs(vision.capturedAtMs - fix.capturedAtMs)
       if (skewMs > 80) return lose('Vision and selected target fix are not synchronized; clear and pair again')
