@@ -32,7 +32,7 @@ test('two carriers that fail in the same handover never leave a false record', (
         check({ failures: [{ carrier: 'source', kind: sourceKind, atMs: sourceAtMs }, { carrier: 'receiver', kind: receiverKind, atMs: receiverAtMs }], receipt: null })
     }
   }
-}, 180000)
+}, 300000)
 
 test('a carrier that fails after a spoiled receipt keeps that transfer uncertain', () => {
   for (const kind of cargoCarrierFailureKinds) {
@@ -41,7 +41,7 @@ test('a carrier that fails after a spoiled receipt keeps that transfer uncertain
     const delivery = check({ failures: [{ carrier: 'receiver', kind, atMs: deliveredAtMs + 3000 }], receipt: { transfer: 'delivery', kind: 'replayed', delayMs: 0 } })
     expect([kind, delivery.receiver.delivery.outcome, delivery.ownership.owner]).toEqual([kind, 'uncertain', 'final-parcel-actor'])
   }
-}, 120000)
+}, 180000)
 
 test('a source that fails after it has finished does not undo the handover', () => {
   const run = simulateCargoFleetFaults({ failures: [{ carrier: 'source', kind: 'kill', atMs: 26000 }], receipt: { transfer: 'delivery', kind: 'late', delayMs: 100 } })

@@ -38,8 +38,12 @@ export const cargoFleetScenarios = ['nominal', 'receiver-host-loss-before-intake
  */
 export const cargoFleetSeparation = Object.freeze({ protectedM: 2.5, reportEveryMs: 100, reportDelayMs: 40, sourceHoldMs: 15000, sourceBlockMs: 55000, rerouteAfterMs: 3000, detourMarginM: 1 })
 export type CargoFleetScenario = typeof cargoFleetScenarios[number]
-export const cargoCarrierFailureKinds = ['kill', 'host-loss', 'position-loss'] as const
-/** One carrier fails for good at one moment of the nominal handover, whatever it is doing then. */
+export const cargoCarrierFailureKinds = ['kill', 'host-loss', 'position-loss', 'rc-override'] as const
+const failureFaults = { 'kill': { kill: true }, 'host-loss': { hostLost: true }, 'position-loss': { dropPosition: true }, 'rc-override': { rcOverride: true } } as const
+/**
+ * One carrier is lost to the software for good at one moment of the nominal handover, whatever it is doing then.
+ * With `rc-override` a pilot takes over. The model has no pilot, so nothing flies the carrier after that.
+ */
 export interface CargoCarrierFailure { carrier: 'source' | 'receiver', kind: typeof cargoCarrierFailureKinds[number], atMs: number }
 function captureFailure(input: unknown): CargoCarrierFailure {
   try {
@@ -264,8 +268,7 @@ export function openCargoFleetWorld(scenario: CargoFleetScenario, operatorContex
   }
   for (const failure of failures) {
     const profile = failure.carrier === 'source' ? profileA : profileB, faults = profile.faults
-    const fault = failure.kind === 'kill' ? { kill: true } : failure.kind === 'host-loss' ? { hostLost: true } : { dropPosition: true }
-    profile.faults = (selected, atMs, phase) => ({ ...faults(selected, atMs, phase), ...(atMs >= failure.atMs ? fault : {}) })
+    profile.faults = (selected, atMs, phase) => ({ ...faults(selected, atMs, phase), ...(atMs >= failure.atMs ? failureFaults[failure.kind] : {}) })
   }
   const link = createCarrierReportLink({ carrierId: 'carrier-a', everyMs: cargoFleetSeparation.reportEveryMs, delayMs: cargoFleetSeparation.reportDelayMs })
   const traffic = createCarrierTraffic({ ownId: 'carrier-b', otherId: 'carrier-a', protectedM: cargoFleetSeparation.protectedM })
