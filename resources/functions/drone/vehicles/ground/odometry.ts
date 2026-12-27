@@ -83,8 +83,9 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
         const left = (counts[0]! - before[0]!) * 2 * Math.PI * cfg.radiusM / cfg.encoderCountsPerRev
         const right = (counts[1]! - before[1]!) * 2 * Math.PI * cfg.radiusM / cfg.encoderCountsPerRev
         if (dt <= 0 || dt > 0.14 || Math.abs(left) > 0.7 || Math.abs(right) > 0.7) return invalid('ground-encoder-jump')
-        wheelSpeed = (left + right) / (2 * dt); wheelYawRate = (left - right) / (dt * cfg.trackM)
-        if (!Number.isFinite(wheelSpeed) || Math.abs(wheelSpeed) > 5 || !Number.isFinite(wheelYawRate)) return invalid('ground-speed-envelope')
+        const nextWheelSpeed = (left + right) / (2 * dt), nextWheelYawRate = (left - right) / (dt * cfg.trackM)
+        if (!Number.isFinite(nextWheelSpeed) || Math.abs(nextWheelSpeed) > 5 || !Number.isFinite(nextWheelYawRate)) return invalid('ground-speed-envelope')
+        wheelSpeed = nextWheelSpeed; wheelYawRate = nextWheelYawRate
         position = [
           0.8 * (position[0] + (left + right) / 2 * Math.cos(yaw)) + 0.2 * p.positionM[0]!,
           0.8 * (position[1] + (left + right) / 2 * Math.sin(yaw)) + 0.2 * p.positionM[1]!,

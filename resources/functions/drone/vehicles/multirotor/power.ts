@@ -12,6 +12,7 @@ export function multirotorElectricalLoad(motorsN: readonly number[]) {
 /** Every rotor at full thrust from the lowest declared source voltage. */
 export const multirotorMaximumSourceW = Math.ceil(electricalSupply(multirotorElectricalLoad(Array.from({ length: 4 }, () => multirotorModel.maxMotorThrustN)), 0).sourceW)
 export function multirotorBatteryModel(capacityWh: number): VehicleBatteryModel {
+  if (!Number.isFinite(capacityWh) || capacityWh < 0.01 || capacityWh > 10000) throw new RangeError('Invalid fictional multirotor battery capacity')
   return Object.freeze({ evidence: 'modeled-vehicle-battery-v1' as const, capacityWh, maximumSourceW: multirotorMaximumSourceW })
 }
 

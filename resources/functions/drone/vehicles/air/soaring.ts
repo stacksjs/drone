@@ -136,7 +136,7 @@ export function createThermalCentring(config: AirSoaringConfig = airSoaringConfi
         if (laggedPos.atS <= laggedTargetS) break
       }
       samples.push({ atS: input.atS, x: laggedPos.x, y: laggedPos.y, lift: input.liftMps })
-      const sampleCutoff = input.atS - circleS
+      const sampleCutoff = input.atS - Math.max(circleS, cfg.peakWindowS, cfg.averagingS)
       let dropSamples = 0
       while (dropSamples < samples.length && (samples[dropSamples]!.atS < sampleCutoff || samples.length - dropSamples > maxSoaringBuffer)) dropSamples++
       if (dropSamples > 0) samples.splice(0, dropSamples)
@@ -162,15 +162,19 @@ export function createThermalCentring(config: AirSoaringConfig = airSoaringConfi
         else if (input.atS - enteredAtS >= cfg.minimumClimbS && circleLift < cfg.exitLiftMps) { mode = 'search'; centre = null; reason = 'lift-lost' }
         else if (input.atS - enteredAtS >= circleS && centre) {
           // Lift-weighted centroid of the last circle; the floor keeps even lift from moving it.
+          const circleCutoff = input.atS - circleS
           let minLift = Infinity
           for (let i = 0; i < samples.length; i++) {
-            const lift = samples[i]!.lift
-            if (lift < minLift) minLift = lift
+            const s = samples[i]!
+            if (s.atS < circleCutoff) continue
+            if (s.lift < minLift) minLift = s.lift
           }
           const floor = minLift - 0.1
           let weight = 0, weightedX = 0, weightedY = 0
           for (let i = 0; i < samples.length; i++) {
-            const s = samples[i]!, w = s.lift - floor
+            const s = samples[i]!
+            if (s.atS < circleCutoff) continue
+            const w = s.lift - floor
             weight += w; weightedX += w * s.x; weightedY += w * s.y
           }
           const dx = weightedX / weight - centre[0], dy = weightedY / weight - centre[1], distance = Math.hypot(dx, dy), limit = cfg.centreSlewMps * dtS

@@ -36,22 +36,45 @@ export function lqrDesignModel(axis: ControlAxis, periodS: number = liftControlG
 export function discreteLqrGain(a: readonly number[], b: readonly number[], q: readonly number[], r: number): { gain: number[], cost: number[], iterations: number } {
   const n = b.length
   if (a.length !== n * n || q.length !== n || !(r > 0) || ![...a, ...b, ...q].every(Number.isFinite) || q.some(v => v < 0)) throw new RangeError('Invalid LQR problem')
-  let p = Array.from({ length: n * n }, (_, i) => i % (n + 1) === 0 ? q[i / (n + 1)]! : 0)
-  let gain = Array.from({ length: n }, () => 0)
+  let p = new Float64Array(n * n)
+  let next = new Float64Array(n * n)
+  const pa = new Float64Array(n * n)
+  const pb = new Float64Array(n)
+  const bpa = new Float64Array(n)
+  const gain = new Float64Array(n)
+  for (let i = 0; i < n; i++) p[i * n + i] = q[i]!
   for (let iteration = 1; iteration <= 100000; iteration++) {
     // PA and PB, then B'PB and B'PA.
-    const pa = Array.from({ length: n * n }, (_, k) => { const i = Math.floor(k / n), j = k % n; let s = 0; for (let m = 0; m < n; m++) s += p[i * n + m]! * a[m * n + j]!; return s })
-    const pb = Array.from({ length: n }, (_, i) => { let s = 0; for (let m = 0; m < n; m++) s += p[i * n + m]! * b[m]!; return s })
-    const bpb = b.reduce((s, v, i) => s + v * pb[i]!, 0)
-    if (!Number.isFinite(bpb) || !(r + bpb > 0)) throw new RangeError('LQR Riccati recursion diverged')
-    const bpa = Array.from({ length: n }, (_, j) => { let s = 0; for (let m = 0; m < n; m++) s += b[m]! * pa[m * n + j]!; return s })
-    gain = bpa.map(v => v / (r + bpb))
-    const next = Array.from({ length: n * n }, (_, k) => {
-      const i = Math.floor(k / n), j = k % n
-      let apa = 0
-      for (let m = 0; m < n; m++) apa += a[m * n + i]! * pa[m * n + j]!
-      return (i === j ? q[i]! : 0) + apa - bpa[i]! * gain[j]!
-    })
+    for (let i = 0; i < n; i++) {
+      const iOff = i * n
+      let sPb = 0
+      for (let m = 0; m < n; m++) sPb += p[iOff + m]! * b[m]!
+      pb[i] = sPb
+      for (let j = 0; j < n; j++) {
+        let sPa = 0
+        for (let m = 0; m < n; m++) sPa += p[iOff + m]! * a[m * n + j]!
+        pa[iOff + j] = sPa
+      }
+    }
+    let bpb = 0
+    for (let i = 0; i < n; i++) bpb += b[i]! * pb[i]!
+    const denom = r + bpb
+    if (!Number.isFinite(bpb) || !(denom > 0)) throw new RangeError('LQR Riccati recursion diverged')
+    for (let j = 0; j < n; j++) {
+      let s = 0
+      for (let m = 0; m < n; m++) s += b[m]! * pa[m * n + j]!
+      bpa[j] = s
+      gain[j] = s / denom
+    }
+    for (let i = 0; i < n; i++) {
+      const iOff = i * n
+      const bpaI = bpa[i]!
+      for (let j = 0; j < n; j++) {
+        let apa = 0
+        for (let m = 0; m < n; m++) apa += a[m * n + i]! * pa[m * n + j]!
+        next[iOff + j] = (i === j ? q[i]! : 0) + apa - bpaI * gain[j]!
+      }
+    }
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         const sym = 0.5 * (next[i * n + j]! + next[j * n + i]!)
@@ -68,8 +91,10 @@ export function discreteLqrGain(a: readonly number[], b: readonly number[], q: r
       if (mag > maxMag) maxMag = mag
     }
     const change = maxDiff / Math.max(1e-300, maxMag)
+    const tmp = p
     p = next
-    if (change < 1e-12) return { gain, cost: p, iterations: iteration }
+    next = tmp
+    if (change < 1e-12) return { gain: Array.from(gain), cost: Array.from(p), iterations: iteration }
   }
   throw new RangeError('LQR Riccati recursion did not converge')
 }

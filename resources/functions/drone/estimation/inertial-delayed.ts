@@ -27,6 +27,7 @@ interface Entry {
   /** State after predicting to atUs and before any measurement at this epoch. */
   predicted: InertialEkfState
   measurements: Measurement[]
+  headingRejections: number
 }
 
 export type DelayedFusionResult =
@@ -39,7 +40,7 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
   if (!Number.isSafeInteger(historySamples) || historySamples < 2 || historySamples > delayedFusionModel.maximumHistorySamples) throw new RangeError('Invalid delayed fusion history length')
   if (!Number.isSafeInteger(tolerance) || tolerance < 0 || tolerance > 50000) throw new RangeError('Invalid delayed fusion epoch tolerance')
   if (!ekf.snapshot().valid) throw new TypeError('Delayed fusion needs a valid filter')
-  const history: Entry[] = [{ atUs: ekf.state().atUs, imu: null, predicted: ekf.state(), measurements: [] }]
+  const history: Entry[] = [{ atUs: ekf.state().atUs, imu: null, predicted: ekf.state(), measurements: [], headingRejections: 0 }]
   let head = 0
   let sequence = 0, replayedTotal = 0, invalid = false
   const count = () => history.length - head
@@ -56,7 +57,7 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
     if (invalid) return { accepted: false, reason: 'filter-invalid' }
     const result = ekf.predict(sample)
     if (!result.accepted) { invalid = true; return result }
-    history.push({ atUs: sample.atUs, imu: { atUs: sample.atUs, angularRateRadS: [...sample.angularRateRadS], specificForceMps2: [...sample.specificForceMps2] }, predicted: ekf.state(), measurements: [] })
+    history.push({ atUs: sample.atUs, imu: { atUs: sample.atUs, angularRateRadS: [...sample.angularRateRadS], specificForceMps2: [...sample.specificForceMps2] }, predicted: ekf.state(), measurements: [], headingRejections: 0 })
     if (count() > historySamples) {
       head++
       if (head >= 64 && head * 2 >= history.length) {
@@ -93,7 +94,8 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
     const onTimeTip = index === history.length - 1 && entry.measurements.length === 0
     if (!onTimeTip) ekf.restore(entry.predicted)
     const stagedMeasurements = [...entry.measurements, measurement].sort((a, b) => a.capturedAtUs - b.capturedAtUs || a.sequence - b.sequence)
-    let own: InertialUpdateResult | null = null, replayRejected = 0, acceptedHeadingInReplay = false, replayedHeadingRejections = 0
+    let own: InertialUpdateResult | null = null, replayRejected = 0
+    let runningHeadingRejections = entry.predicted.consecutiveHeadingRejections + entry.headingRejections
     for (const earlier of stagedMeasurements) {
       const result = apply(earlier, earlier !== measurement)
       if (!ekf.snapshot().valid) {
@@ -103,16 +105,18 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
       if (earlier === measurement) {
         own = result
         if (!result.accepted) break
-        if (earlier.kind === 'heading') { acceptedHeadingInReplay = true; replayedHeadingRejections = 0 }
+        if (earlier.kind === 'heading') runningHeadingRejections = 0
       }
       else if (!result.accepted) {
         replayRejected++
-        if (earlier.kind === 'heading' && result.reason === 'innovation-gate') replayedHeadingRejections++
+        if (earlier.kind === 'heading' && result.reason === 'innovation-gate') runningHeadingRejections++
       }
-      else if (earlier.kind === 'heading') { acceptedHeadingInReplay = true; replayedHeadingRejections = 0 }
+      else if (earlier.kind === 'heading') runningHeadingRejections = 0
     }
     if (!own!.accepted) {
-      const restored = measurement.kind === 'heading' && own!.reason === 'innovation-gate'
+      const isHeadingGate = measurement.kind === 'heading' && own!.reason === 'innovation-gate'
+      if (isHeadingGate) entry.headingRejections++
+      const restored = isHeadingGate
         ? { ...beforeState, consecutiveHeadingRejections: beforeState.consecutiveHeadingRejections + 1 }
         : beforeState
       ekf.restore(restored)
@@ -126,7 +130,9 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
         ekf.restore(beforeState, { counters: beforeCounters })
         return reject('filter-invalid', delayUs)
       }
-      stagedPredicted.push(ekf.state())
+      const snapState = ekf.state()
+      stagedPredicted.push({ ...snapState, consecutiveHeadingRejections: runningHeadingRejections })
+      runningHeadingRejections += later.headingRejections
       for (const replay of later.measurements) {
         const applied = apply(replay, true)
         if (!ekf.snapshot().valid) {
@@ -135,19 +141,14 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
         }
         if (!applied.accepted) {
           replayRejected++
-          if (replay.kind === 'heading' && applied.reason === 'innovation-gate') replayedHeadingRejections++
+          if (replay.kind === 'heading' && applied.reason === 'innovation-gate') runningHeadingRejections++
         }
-        else if (replay.kind === 'heading') { acceptedHeadingInReplay = true; replayedHeadingRejections = 0 }
+        else if (replay.kind === 'heading') runningHeadingRejections = 0
       }
     }
-    // Preserve consecutive heading rejections accumulated since the last accepted heading and
-    // include any replayed headings newly rejected by the innovation gate.
     const current = ekf.state()
-    const expectedRejections = acceptedHeadingInReplay
-      ? replayedHeadingRejections
-      : Math.max(current.consecutiveHeadingRejections, beforeState.consecutiveHeadingRejections) + replayedHeadingRejections
-    if (current.consecutiveHeadingRejections !== expectedRejections) {
-      ekf.restore({ ...current, consecutiveHeadingRejections: expectedRejections })
+    if (current.consecutiveHeadingRejections !== runningHeadingRejections) {
+      ekf.restore({ ...current, consecutiveHeadingRejections: runningHeadingRejections })
     }
     entry.measurements = stagedMeasurements
     for (let i = 0; i < stagedPredicted.length; i++) history[index + 1 + i]!.predicted = stagedPredicted[i]!

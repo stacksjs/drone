@@ -58,6 +58,9 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
   }
   function clear(reason: string) {
     resetTilt(reason)
+    gyroBias = [0, 0, 0]
+    aidingStats.corrections = 0
+    aidingStats.rejected = 0
     if (axes) { resets.position++; event(reason) }
     axes = null; gpsAtMs = null; gpsUs = null; gpsExpires = -Infinity; gpsFault = reason
     velocityHistory = []
@@ -267,7 +270,7 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
           continue
         }
         if (previous && (previous.deviceId !== o.deviceId || previous.calibrationId !== o.calibrationId)) {
-          if (kind === 'imu') resetTilt('imu-identity-changed')
+          if (kind === 'imu') { gyroBias = [0, 0, 0]; resetTilt('imu-identity-changed') }
           else if (kind === 'gnss') { axes = null; gpsAtMs = null; gpsUs = null; gpsExpires = -Infinity; gpsFault = ''; velocityHistory.length = 0; resets.position++; event('gnss-identity-changed') }
           else { pressure0 = null; pressureDown = null }
         }

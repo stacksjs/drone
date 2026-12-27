@@ -53,7 +53,7 @@ export function createPhysicsSensorFeed(additionalDelayMs: number, bootId = 55n,
   const declared = capturePhysicsSensorErrors(errorsInput), draw = declared ? seededNormal(declared.seed) : null
   const errorsAt = (atMs: number) => declared && atMs >= (declared.startsAtMs ?? 0) ? declared : null
   const noisy = (n: number, bias: number | undefined, sigma: number | undefined) => n + (bias ?? 0) + (sigma ? sigma * draw!.normal() : 0)
-  let lastDeliveryMs = -Infinity
+  const lastDeliveryByKind = new Map<number, number>()
   const pipeline = createSensorPipeline({ anchor: { bootId, boardUs: boardOrigin, localMs: 0, uncertaintyUs: 0, driftPpm: 0, source: 'fixture' }, calibrations: { imu: {
     id: 'physics-frd-synthetic', provenance: 'fixture', axes: [1, 2, 3], referenceC: 25, minC: -20, maxC: 60, accelBias: [0, 0, 0], gyroBias: [0, 0, 0], accelScale: [1, 1, 1], gyroScale: [1, 1, 1], accelTempSlope: [0, 0, 0], gyroTempSlope: [0, 0, 0], accelNoiseStd: declaredNoise(0.005, errorsInput?.accelNoiseMps2), gyroNoiseStd: declaredNoise(0.001, errorsInput?.gyroNoiseRadS),
   } } })
@@ -69,9 +69,12 @@ export function createPhysicsSensorFeed(additionalDelayMs: number, bootId = 55n,
     bytes.set(payload, 44); v.setUint32(124, runtimeCrc32(bytes.subarray(0, 124)), true)
     const nominal = atMs + 4 + additionalDelayMs
     const errors = errorsAt(atMs)
-    const deliveryMs = errors?.jitterMs ? Math.max(lastDeliveryMs, nominal + Math.floor(draw!.uniform() * (errors.jitterMs + 1))) : nominal
-    lastDeliveryMs = deliveryMs
-    queue.push({ atMs: deliveryMs, bytes })
+    const previousDeliveryMs = lastDeliveryByKind.get(kind) ?? -Infinity
+    const deliveryMs = errors?.jitterMs ? Math.max(previousDeliveryMs, nominal + Math.floor(draw!.uniform() * (errors.jitterMs + 1))) : nominal
+    lastDeliveryByKind.set(kind, deliveryMs)
+    let insertAt = queue.length
+    while (insertAt > 0 && queue[insertAt - 1]!.atMs > deliveryMs) insertAt--
+    queue.splice(insertAt, 0, { atMs: deliveryMs, bytes })
   }
   return {
     capture(state: Pick<RigidBodyState, 'positionM' | 'velocityMps' | 'accelerationMps2' | 'quaternionWxyz' | 'angularRateRadS'>, atMs: number, dropImu = false, dropPosition = false) {

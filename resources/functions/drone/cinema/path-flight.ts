@@ -217,7 +217,7 @@ export function flyCameraPath(options: { case?: CameraPathFlightCase, shape?: Ca
   // Realized horizontal acceleration and its 20 ms difference stand in for jerk; vertical includes thrust noise.
   const accelerations = moving.map(r => Math.hypot(r.accelerationMps2[0], r.accelerationMps2[1]))
   const jerks = moving.slice(1).map((r, i) => Math.hypot(r.accelerationMps2[0] - moving[i]!.accelerationMps2[0], r.accelerationMps2[1] - moving[i]!.accelerationMps2[1]) / 0.02)
-  const sorted = (v: number[]) => [...v].sort((a, b) => a - b), p95 = (v: number[]) => sorted(v)[Math.floor(0.95 * (v.length - 1))]!
+  const sorted = (v: number[]) => [...v].sort((a, b) => a - b), p95 = (v: number[]) => v.length === 0 ? 0 : sorted(v)[Math.floor(0.95 * (v.length - 1))]!
   const pointing = moving.map(r => r.pointingErrorRad)
   return {
     evidence: 'owned-camera-path-flight-simulation' as const, physicalFlightEnabled: false as const, feasible: true as const, case: chosen,

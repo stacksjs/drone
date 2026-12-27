@@ -33,6 +33,7 @@ export interface CameraCommandPolicy {
 
 /** `time-sync` does nothing at the camera; its acknowledgement only feeds the clock map. */
 export type CameraCommandKind = 'start-recording' | 'stop-recording' | 'trigger-still' | 'time-sync'
+const validCameraCommandKinds: readonly CameraCommandKind[] = ['start-recording', 'stop-recording', 'trigger-still', 'time-sync']
 
 export interface CameraCommandRecord {
   sequence: number
@@ -75,7 +76,7 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
   let sequence = 0, lastAtMs = -Infinity
   const rejected = { unknown: 0, duplicate: 0, late: 0 }
   const advance = (nowMs: number) => {
-    if (!Number.isFinite(nowMs) || nowMs < lastAtMs) throw new RangeError('Camera link time must not go backwards')
+    if (!Number.isFinite(nowMs) || nowMs < 0 || nowMs < lastAtMs) throw new RangeError('Camera link time must be non-negative and must not go backwards')
     lastAtMs = nowMs
   }
   const markSettled = (seq: number) => {
@@ -123,6 +124,7 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
 
   return {
     send(kind: CameraCommandKind, nowMs: number): CameraCommandRecord {
+      if (!validCameraCommandKinds.includes(kind)) throw new RangeError('Invalid camera command kind')
       advance(nowMs)
       if (pending.size >= maxRetainedCameraRecords) throw new RangeError('Too many pending camera commands')
       const record: CameraCommandRecord = { sequence: ++sequence, kind, issuedAtMs: nowMs, attempts: [nowMs], state: 'pending', acknowledgedAtMs: null, cameraClockUs: null, captureTimecode: null, roundTripMs: null }

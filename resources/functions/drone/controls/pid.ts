@@ -9,8 +9,17 @@ export interface BoundedPid {
 }
 /** Derivative on measurement, conditional integral and bounded allocation tracking feedback. */
 export function createBoundedPid(input: PidGains): BoundedPid {
-  const g = { ...input }
-  if (!Object.values(g).every(n => Number.isFinite(n) && n >= 0) || g.outputLimit <= 0 || g.derivativeTauS <= 0) throw new RangeError('Invalid simulated PID gains')
+  if (!input || typeof input !== 'object') throw new RangeError('Invalid simulated PID gains')
+  const g: PidGains = {
+    kp: input.kp,
+    ki: input.ki,
+    kd: input.kd,
+    integralLimit: input.integralLimit,
+    outputLimit: input.outputLimit,
+    derivativeTauS: input.derivativeTauS,
+    trackingGain: input.trackingGain,
+  }
+  if (![g.kp, g.ki, g.kd, g.integralLimit, g.outputLimit, g.derivativeTauS, g.trackingGain].every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0) || g.outputLimit <= 0 || g.derivativeTauS <= 0) throw new RangeError('Invalid simulated PID gains')
   return initializePid(g, { integral: 0, derivative: 0, previous: null })
 }
 function initializePid(g: PidGains, initial: { integral: number, derivative: number, previous: number | null }): BoundedPid {

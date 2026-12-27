@@ -40,16 +40,17 @@ export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialE
   let primary = lanes[0]!
   const switches: { atUs: number, from: string, to: string }[] = []
 
-  function score(lane: typeof lanes[number], result: InertialUpdateResult) {
+  function score(lane: typeof lanes[number], result: InertialUpdateResult): boolean {
     if (!lane.ekf.snapshot().valid || (!result.accepted && result.reason === 'innovation-not-positive-definite')) {
       lane.valid = false
-      return
+      return true
     }
-    if (!result.accepted && result.reason === 'invalid-input') return
-    if (result.accepted && result.nis === null) return
+    if (!result.accepted && result.reason === 'invalid-input') return false
+    if (result.accepted && result.nis === null) return false
     const ratio = result.accepted && result.nis !== null ? result.nis / result.dof : inertialEkfModel.gnssGate
     if (!result.accepted) lane.gated++
     lane.score = (1 - cfg.scoreWeight) * lane.score + cfg.scoreWeight * ratio
+    return true
   }
 
   function choose(atUs: number) {
@@ -85,8 +86,9 @@ export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialE
     },
     gnss(sample: InertialGnssSample, atUs: number) {
       if (!Number.isSafeInteger(atUs) || atUs < 0) throw new RangeError('Invalid GNSS update timestamp')
-      for (const lane of lanes) if (lane.valid) score(lane, lane.ekf.correctGnss(sample))
-      choose(atUs)
+      let scored = false
+      for (const lane of lanes) if (lane.valid && score(lane, lane.ekf.correctGnss(sample))) scored = true
+      if (scored || !primary.valid) choose(atUs)
     },
     primary: () => primary.laneId,
     valid: () => primary.valid,

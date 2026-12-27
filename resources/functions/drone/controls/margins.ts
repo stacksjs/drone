@@ -32,7 +32,12 @@ export interface MarginOptions {
 }
 export interface Complex { re: number, im: number }
 
-const axisIndex = (axis: ControlAxis) => ({ roll: 0, pitch: 1, yaw: 2 } as const)[axis]
+function axisIndex(axis: ControlAxis): 0 | 1 | 2 {
+  if (axis === 'roll') return 0
+  if (axis === 'pitch') return 1
+  if (axis === 'yaw') return 2
+  throw new RangeError(`Invalid control axis: ${String(axis)}`)
+}
 
 /** Control periods between IMU capture and the first control tick that can use the sample. */
 export function measurementPeriods(sensorDelayMs: number): number {
@@ -69,8 +74,10 @@ function expm(a: number[], n: number): number[] {
 
 /** Exact zero-order-hold discretization of [torque, rate, angle] driven by the torque command. */
 export function discreteAxisPlant(axis: ControlAxis, periodS: number = liftControlGains.controlPeriodS, rotorLeadS = 0) {
+  const idx = axisIndex(axis)
+  if (!Number.isFinite(periodS) || periodS <= 0 || periodS > 1) throw new RangeError('Discrete axis period must be finite and in (0, 1] s')
   if (!Number.isFinite(rotorLeadS) || rotorLeadS < 0 || rotorLeadS > 2 || rotorLeadS > 0 && axis !== 'yaw') throw new RangeError('Rotor lead applies to yaw, 0..2 s')
-  const inertia = multirotorModel.inertiaKgM2[axisIndex(axis)]!, lag = multirotorModel.motorTimeConstantS, drag = multirotorModel.angularDragNms
+  const inertia = multirotorModel.inertiaKgM2[idx]!, lag = multirotorModel.motorTimeConstantS, drag = multirotorModel.angularDragNms
   const kick = rotorLeadS / lag
   // Augmented [A B; 0 0] so one exponential gives both Phi and Gamma.
   const a = [
@@ -333,6 +340,7 @@ export interface CascadeOptions extends MarginOptions {
  * cycle rather than divergence.
  */
 export function cascadeClosedLoopMatrix(axis: 'roll' | 'pitch', options: CascadeOptions) {
+  if (axis !== 'roll' && axis !== 'pitch') throw new RangeError(`Invalid horizontal cascade axis: ${String(axis)}`)
   const inertiaScale = options.inertiaScale ?? 1
   if (!Number.isFinite(inertiaScale) || inertiaScale < 0.25 || inertiaScale > 4) throw new RangeError('Invalid inertia scale')
   const c = axisController(axis, options), period = c.period, index = axisIndex(axis)

@@ -21,9 +21,10 @@ export function cinemaOffset(atMs: number): number {
   return 8 * Math.PI / 180 * fraction
 }
 export function cinemaGoal(position: SensorVector, body: Quaternion, target: SensorVector, offset: number): SensorVector | null {
-  const d = target.map((n, i) => n - position[i]!) as SensorVector
-  const distance = Math.hypot(...d), horizontal = Math.hypot(d[0], d[1])
-  if (!d.every(Number.isFinite) || distance < 1 || distance > 10 || horizontal < 1 || Math.abs(Math.hypot(...body) - 1) > 1e-6) return null
+  if (!Array.isArray(position) || position.length !== 3 || !Array.isArray(target) || target.length !== 3 || !Array.isArray(body) || body.length !== 4 || !Number.isFinite(offset) || !position.every(Number.isFinite) || !target.every(Number.isFinite) || !body.every(Number.isFinite)) return null
+  const d: SensorVector = [target[0] - position[0], target[1] - position[1], target[2] - position[2]]
+  const distance = Math.hypot(d[0], d[1], d[2]), horizontal = Math.hypot(d[0], d[1])
+  if (!d.every(Number.isFinite) || distance < 1 || distance > 10 || horizontal < 1 || Math.abs(Math.hypot(body[0], body[1], body[2], body[3]) - 1) > 1e-6) return null
   const look = multiplyQuaternion(multiplyQuaternion(axisQuaternion(2, Math.atan2(d[1], d[0])), axisQuaternion(1, -Math.atan2(d[2], horizontal))), neutralOptical)
   const desired = multiplyQuaternion(axisQuaternion(2, offset), look)
   const inverseBody: Quaternion = [body[0], -body[1], -body[2], -body[3]]

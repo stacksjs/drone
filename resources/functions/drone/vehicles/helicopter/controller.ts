@@ -129,11 +129,13 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
     return { kind: 'simulated-vehicle-control', vehicle: 'helicopter', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true }
   }
   /** Unpowered descent: collective governs rotor speed, cyclic stops horizontal motion, then a flare. */
-  function autorotate(c: VehicleControllerContext, s: { omega: number, grounded: boolean, pd: number, vn: number, ve: number, vd: number, roll: number, pitch: number, yaw: number, wx: number, wy: number, wz: number, dt: number }): VehicleControlOutput {
+  function autorotate(c: VehicleControllerContext, s: { omega: number, grounded: boolean, pd: number, vn: number, ve: number, vd: number, roll: number, pitch: number, yaw: number, q: [number, number, number, number], wx: number, wy: number, wz: number, dt: number }): VehicleControlOutput {
     if (s.grounded) throw new Error('helicopter-autorotation-landed')
     if (s.omega < auto.minimumRotorFraction * m.nominalRotorSpeedRadS) throw new Error('helicopter-rotor-speed')
     throttle = 0
-    const height = -s.pd, bodyClimb = -(s.vd * Math.cos(s.roll) * Math.cos(s.pitch)), inPlane = Math.hypot(s.vn, s.ve)
+    const height = -s.pd
+    const bodyVel = rotateNedToBody(s.q, [s.vn, s.ve, s.vd])
+    const bodyClimb = -bodyVel[2], inPlane = Math.hypot(bodyVel[0], bodyVel[1])
     if (!flaring && s.vd > 1 && height <= s.vd * s.vd / (2 * auto.flareDecelerationMps2) + auto.flareMarginM) flaring = true
     let collective: number
     if (flaring) {
@@ -159,8 +161,8 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
     const thrustEstimate = m.massKg * m.gravityMps2, stiffness = Math.max(5, thrustEstimate * m.mastHeightM + m.hubStiffnessNmRad), inertia = m.inertiaKgM2
     const cyclicForward = clamp(-(inertia[1] * alpha[1]) / stiffness, m.cyclicRad), cyclicRight = clamp(inertia[0] * alpha[0] / stiffness, m.cyclicRad)
     // No motor reaction to cancel: the tail only answers the yaw acceleration demand.
-    const tailSpeed = Math.max(s.omega, 1) * m.tailGearRatio, bodySway = -s0 * s.vn + c0 * s.ve
-    const tailPitch = clamp(collectiveForThrust(-inertia[2] * alpha[2] / m.tailArmM, tailSpeed, bodySway - s.wz * m.tailArmM, 0, m.tailRadiusM, m.tailSolidity), m.tailPitchRad)
+    const tailSpeed = Math.max(s.omega, 1) * m.tailGearRatio, bodySway = bodyVel[1], tailInPlane = Math.hypot(bodyVel[0], bodyVel[2])
+    const tailPitch = clamp(collectiveForThrust(-inertia[2] * alpha[2] / m.tailArmM, tailSpeed, bodySway - s.wz * m.tailArmM, tailInPlane, m.tailRadiusM, m.tailSolidity), m.tailPitchRad)
     return result(c, [collective, cyclicForward, cyclicRight, tailPitch, 0], flaring ? 'helicopter-autorotation-flare' : 'helicopter-autorotation', false)
   }
   return { step(c) {
@@ -180,7 +182,13 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
       const e = c.estimate, p = e.localPosition, a = e.attitude, rate = c.controlRate
       if (c.mission.vehicle !== 'helicopter' || e.physicalFlightEnabled !== false || !e.health.tilt || !e.health.localPosition || !p || !a || e.evidence !== 'fixture') throw new Error('helicopter-estimate-unavailable')
       const fresh = (at: number | null | undefined, max: number) => at !== null && at !== undefined && Number.isFinite(at) && at <= c.nowMs && c.nowMs - at <= max
-      if (e.nowMs !== c.nowMs || !fresh(a.capturedAtMs, 60) || !fresh(p.capturedAtMs, 200) || !fresh(p.predictedToMs, 40) || [...p.positionM, ...p.velocityMps, ...a.eulerRad].some(v => !Number.isFinite(v))) throw new Error('helicopter-estimate-epoch')
+      if (e.nowMs !== c.nowMs || !fresh(a.capturedAtMs, 60) || !fresh(p.capturedAtMs, 200) || !fresh(p.predictedToMs, 40)
+        || !Array.isArray(p.positionM) || p.positionM.length !== 3
+        || !Array.isArray(p.velocityMps) || p.velocityMps.length !== 3
+        || !Array.isArray(a.eulerRad) || a.eulerRad.length !== 3
+        || !Array.isArray(a.quaternionWxyz) || a.quaternionWxyz.length !== 4
+        || [...p.positionM, ...p.velocityMps, ...a.eulerRad, ...a.quaternionWxyz].some(v => !Number.isFinite(v))
+        || Math.abs(Math.hypot(...a.quaternionWxyz) - 1) > 1e-6) throw new Error('helicopter-estimate-epoch')
       const estimateReference = vehicleReference(e)
       if (!rate || rate.evidence !== 'modeled-qualified-imu' || rate.reference !== estimateReference || !fresh(rate.capturedAtMs, 40) || !Array.isArray(rate.angularRateRadS) || rate.angularRateRadS.length !== 3 || !rate.angularRateRadS.every(Number.isFinite)) throw new Error('helicopter-rate-unavailable')
       if (!Array.isArray(c.mission.targetM) || c.mission.targetM.length !== 3 || !c.mission.targetM.every(Number.isFinite)) throw new Error('helicopter-target-invalid')
@@ -200,7 +208,7 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
         lowTorqueSinceMs = lowTorque ? lowTorqueSinceMs ?? c.nowMs : null
         if (lowTorqueSinceMs !== null && c.nowMs - lowTorqueSinceMs >= auto.detectMs) { autorotating = true; autoCollective = k.flatPitchRad }
       }
-      if (autorotating) return autorotate(c, { omega, grounded, pd, vn, ve, vd, roll, pitch, yaw, wx, wy, wz, dt })
+      if (autorotating) return autorotate(c, { omega, grounded, pd, vn, ve, vd, roll, pitch, yaw, q: a.quaternionWxyz, wx, wy, wz, dt })
       if (airborne && !grounded && (omega < k.rotorSpeedBand[0] * m.nominalRotorSpeedRadS || omega > k.rotorSpeedBand[1] * m.nominalRotorSpeedRadS)) throw new Error('helicopter-rotor-speed')
       const target = c.mission.targetM
       heading ??= yaw

@@ -40,34 +40,46 @@ export function allocateQuadXPriority(wrench: Wrench, previous: Motors, dtS: num
   quadXWrench(previous)
   if (!Number.isFinite(wrench.thrustN) || !validVector(wrench.torqueNm) || !Number.isFinite(dtS) || dtS <= 0 || dtS > 0.1) throw new RangeError('Invalid allocation input or interval')
   const t = wrench.thrustN / 4, r = wrench.torqueNm[0] / (4 * model.armProjectionM), p = wrench.torqueNm[1] / (4 * model.armProjectionM), y = wrench.torqueNm[2] / (4 * model.reactionTorqueM)
-  const rp = [-r + p, -r - p, r - p, r + p], yaw = [y, -y, y, -y]
-  const step = model.motorSlewNPerS * dtS
-  const lo = previous.map(n => Math.max(0, n - step)), hi = previous.map(n => Math.min(model.maxMotorThrustN, n + step))
+  const rp0 = -r + p, rp1 = -r - p, rp2 = r - p, rp3 = r + p
+  const step = model.motorSlewNPerS * dtS, maxN = model.maxMotorThrustN
+  const lo0 = Math.max(0, previous[0] - step), lo1 = Math.max(0, previous[1] - step), lo2 = Math.max(0, previous[2] - step), lo3 = Math.max(0, previous[3] - step)
+  const hi0 = Math.min(maxN, previous[0] + step), hi1 = Math.min(maxN, previous[1] + step), hi2 = Math.min(maxN, previous[2] + step), hi3 = Math.min(maxN, previous[3] + step)
   // Feasible roll/pitch scales a: a common collective c exists with lo_i <= c + a rp_i <= hi_i.
   let aLow = -Infinity, aHigh = Infinity, feasible = true
-  for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 4; j++) {
-      const slope = rp[j]! - rp[i]!, room = hi[j]! - lo[i]!
-      if (Math.abs(slope) < 1e-12) { if (room < -1e-12) feasible = false }
-      else if (slope > 0) aHigh = Math.min(aHigh, room / slope)
-      else aLow = Math.max(aLow, room / slope)
-    }
+  const checkPair = (rpi: number, rpj: number, loi: number, hij: number) => {
+    const slope = rpj - rpi, room = hij - loi
+    if (Math.abs(slope) < 1e-12) { if (room < -1e-12) feasible = false }
+    else if (slope > 0) { const ratio = room / slope; if (ratio < aHigh) aHigh = ratio }
+    else { const ratio = room / slope; if (ratio > aLow) aLow = ratio }
   }
+  checkPair(rp0, rp0, lo0, hi0); checkPair(rp0, rp1, lo0, hi1); checkPair(rp0, rp2, lo0, hi2); checkPair(rp0, rp3, lo0, hi3)
+  checkPair(rp1, rp0, lo1, hi0); checkPair(rp1, rp1, lo1, hi1); checkPair(rp1, rp2, lo1, hi2); checkPair(rp1, rp3, lo1, hi3)
+  checkPair(rp2, rp0, lo2, hi0); checkPair(rp2, rp1, lo2, hi1); checkPair(rp2, rp2, lo2, hi2); checkPair(rp2, rp3, lo2, hi3)
+  checkPair(rp3, rp0, lo3, hi0); checkPair(rp3, rp1, lo3, hi1); checkPair(rp3, rp2, lo3, hi2); checkPair(rp3, rp3, lo3, hi3)
   if (!feasible || aLow > aHigh + 1e-12 || aLow > 1 + 1e-12 || aHigh < -1e-12) {
     const clipped = allocateQuadX(wrench, previous, dtS)
     return { ...clipped, rollPitchScale: Number.NaN, yawScale: Number.NaN, collectiveShiftN: Number.NaN, clipped: true }
   }
   const a = Math.min(1, Math.max(0, aLow, Math.min(1, aHigh)))
-  const cLow = Math.max(...lo.map((n, i) => n - a * rp[i]!)), cHigh = Math.min(...hi.map((n, i) => n - a * rp[i]!))
+  const cLow = Math.max(lo0 - a * rp0, lo1 - a * rp1, lo2 - a * rp2, lo3 - a * rp3)
+  const cHigh = Math.min(hi0 - a * rp0, hi1 - a * rp1, hi2 - a * rp2, hi3 - a * rp3)
   const c = Math.max(cLow, Math.min(cHigh, t))
+  const b0 = c + a * rp0, b1 = c + a * rp1, b2 = c + a * rp2, b3 = c + a * rp3
   let b = 1
-  for (let i = 0; i < 4; i++) {
-    const base = c + a * rp[i]!
-    if (yaw[i]! > 1e-12) b = Math.min(b, (hi[i]! - base) / yaw[i]!)
-    else if (yaw[i]! < -1e-12) b = Math.min(b, (base - lo[i]!) / -yaw[i]!)
+  if (y > 1e-12) {
+    b = Math.min(b, (hi0 - b0) / y, (b1 - lo1) / y, (hi2 - b2) / y, (b3 - lo3) / y)
+  }
+  else if (y < -1e-12) {
+    const negY = -y
+    b = Math.min(b, (b0 - lo0) / negY, (hi1 - b1) / negY, (b2 - lo2) / negY, (hi3 - b3) / negY)
   }
   b = Math.max(0, b)
-  const motorsN = rp.map((n, i) => Math.max(lo[i]!, Math.min(hi[i]!, c + a * n + b * yaw[i]!))) as Motors
+  const motorsN: Motors = [
+    Math.max(lo0, Math.min(hi0, b0 + b * y)),
+    Math.max(lo1, Math.min(hi1, b1 - b * y)),
+    Math.max(lo2, Math.min(hi2, b2 + b * y)),
+    Math.max(lo3, Math.min(hi3, b3 - b * y)),
+  ]
   const limited = Math.abs(a - 1) > 1e-9 || Math.abs(b - 1) > 1e-9 || Math.abs(c - t) > 1e-9
   return { motorsN, achieved: quadXWrench(motorsN), limited, rollPitchScale: a, yawScale: b, collectiveShiftN: c - t, clipped: false }
 }

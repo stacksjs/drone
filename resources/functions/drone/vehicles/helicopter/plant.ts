@@ -57,7 +57,20 @@ function solveEmpiricalInflow(thrustCoefficient: (lambda: number) => number, cli
     if (hover < 1e-9) return lambda - climb
     return lambda - climb - Math.sign(ct) * hover * empiricalInducedRatio(Math.sign(ct) * climb / hover)
   }
-  const low = climb - 0.5, high = climb + 0.5, steps = 200
+  const low = climb - 0.5, high = climb + 0.5
+  // In hover and climb with positive thrust, the empirical inflow curve reduces to monotonic momentum theory.
+  if (climb >= 0 && thrustCoefficient(climb) >= 0) {
+    let a = climb, b = high
+    if (residual(a) <= 0 && residual(b) >= 0) {
+      for (let k = 0; k < 40; k++) {
+        const mid = (a + b) / 2
+        if (residual(mid) > 0) b = mid
+        else a = mid
+      }
+      return (a + b) / 2
+    }
+  }
+  const steps = 200
   let lo = low, previous = residual(low)
   for (let i = 1; i <= steps; i++) {
     const at = low + (high - low) * i / steps, value = residual(at)

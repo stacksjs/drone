@@ -166,10 +166,11 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
       // Only active (non-isolated) passing receivers may vote. Falling back to isolated
       // receivers would allow an isolated spoofing receiver to outvote healthy receivers.
       const voters = results.filter(r => r.passes && !states.get(r.receiverId)!.isolated)
+      const votersConsistent = voters.length > 0 && voters.every(v => consistentWith(v, voters))
       for (const r of results) {
         const state = states.get(r.receiverId)!
-        const outvoted = !r.passes && voters.some(p => !agree(r.sample, p.sample, q, omega))
-        const clean = r.passes && (!state.isolated || voters.length > 0) && consistentWith(r, voters)
+        const outvoted = votersConsistent && !r.passes && voters.some(p => !agree(r.sample, p.sample, q, omega))
+        const clean = r.passes && (!state.isolated || votersConsistent) && consistentWith(r, voters)
         state.votes = outvoted ? state.votes + 1 : 0
         state.clean = clean ? state.clean + 1 : 0
         if (!state.isolated && state.votes >= cfg.isolateAfter) state.isolated = true

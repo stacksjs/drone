@@ -122,13 +122,14 @@ export function forecastVtolBackCapture(c: VehicleControllerContext, request: Ve
       if (elapsed > 0) state = model.step(actuators, 0.004, { windMps: predictedWind, currentMps: [0, 0, 0] })
       if (elapsed % 20 !== 0) continue
       history.set(now, state)
-      const captured = history.get(now - 60)
-      if (captured) {
+      const desiredCapturedAt = now - 60 >= c.nowMs ? now - 60 : now - measurement.capturedAtMs > 120 && now - c.nowMs >= 20 ? c.nowMs : null
+      const captured = desiredCapturedAt !== null && desiredCapturedAt > measurement.capturedAtMs ? history.get(desiredCapturedAt) : undefined
+      if (captured && desiredCapturedAt !== null) {
         const relative = rotateNedToBody(captured.quaternionWxyz, captured.velocityMps.map((n, i) => n - predictedWind[i]!) as SensorVector)
         const speed = Math.hypot(...relative)
-        measurement = { version: 1, vehicle: 'vtol', evidence: 'modeled-vehicle-sensors', reference: request.reference, sequence: ++sequence, capturedAtMs: now - 60, receivedAtMs: now,
+        measurement = { version: 1, vehicle: 'vtol', evidence: 'modeled-vehicle-sensors', reference: request.reference, sequence: ++sequence, capturedAtMs: desiredCapturedAt, receivedAtMs: now,
           values: { onSurface: captured.onSurface, stopped: Math.hypot(...captured.velocityMps) <= 0.2, airspeedMps: speed, differentialPressurePa: 0.5 * vtolModel.wing.densityKgM3 * speed ** 2, alphaRad: Math.atan2(relative[2], relative[0]), betaRad: Math.atan2(relative[1], Math.hypot(relative[0], relative[2])), rotorThrustN: captured.details.rotorThrustN as number, pusherThrustN: captured.details.pusherThrustN as number, ...renderVtolElectricalMeasurement(captured) } }
-        measurementPose = { capturedAtMs: now - 60, reference: request.reference, positionM: [...captured.positionM], velocityMps: [...captured.velocityMps], covarianceBlocks: covCopy, quaternionWxyz: [...captured.quaternionWxyz], positionCapturedAtMs: now - 60, positionPredictedToMs: now - 60, attitudeCapturedAtMs: now - 60, attitudePredictedToMs: now - 60, gyroCapturedAtMs: now - 60, attitudePrediction: 'qualified-gyro-hold' }
+        measurementPose = { capturedAtMs: desiredCapturedAt, reference: request.reference, positionM: [...captured.positionM], velocityMps: [...captured.velocityMps], covarianceBlocks: covCopy, quaternionWxyz: [...captured.quaternionWxyz], positionCapturedAtMs: desiredCapturedAt, positionPredictedToMs: desiredCapturedAt, attitudeCapturedAtMs: desiredCapturedAt, attitudePredictedToMs: desiredCapturedAt, gyroCapturedAtMs: desiredCapturedAt, attitudePrediction: 'qualified-gyro-hold' }
       }
       const previous = history.get(now - 20) ?? state
       const estimate = {

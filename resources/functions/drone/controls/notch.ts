@@ -93,7 +93,11 @@ export function createDynamicNotch(options: DynamicNotchOptions) {
       return filter.step(x)
     },
     centerFor,
-    reset: filter.reset,
+    reset() {
+      filter.reset()
+      currentCenterHz = minimumHz
+      filter.retune(designNotch({ sampleHz, centerHz: minimumHz, q }))
+    },
     get centerHz() { return currentCenterHz },
   }
 }

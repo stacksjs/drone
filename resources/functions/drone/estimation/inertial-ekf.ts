@@ -405,6 +405,9 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   const gainScratch = new Float64Array(n * maxFastM)
   const grScratch = new Float64Array(n * maxFastM)
   const sScratch = new Float64Array(maxFastM * maxFastM)
+  const solvedScratch = new Float64Array(maxFastM)
+  const gnssHScratch = new Float64Array(6 * n)
+  const gnssNoiseScratch = new Float64Array(36)
   const dxScratch = new Float64Array(n)
   const diagonal = [s.positionM, s.positionM, s.positionM, s.velocityMps, s.velocityMps, s.velocityMps, ...s.attitudeRad, s.gyroBiasRadS, s.gyroBiasRadS, s.gyroBiasRadS, s.accelBiasMps2, s.accelBiasMps2, s.accelBiasMps2]
   if (baro) diagonal.push(baro.offsetSigmaM)
@@ -457,7 +460,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     if (!vec3(p) || !vec3(v, 1e3) || !vec3(bg, 1) || !vec3(ba, 10) || (baro && !finite(offset, 1e4))) fail('state-out-of-bounds')
   }
 
-  function correct(h: number[], residual: number[], r: number[], gate: number, apply = true, count = true): InertialUpdateResult {
+  function correct(h: ArrayLike<number>, residual: number[], r: ArrayLike<number>, gate: number, apply = true, count = true): InertialUpdateResult {
     const m = residual.length
     if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: m }
     const pht = m <= maxFastM ? phtScratch : new Float64Array(n * m)
@@ -480,9 +483,19 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       }
     }
     symmetrize(innovation, m)
-    const l = cholesky(innovation, m)
-    if (!l) { if (apply && count) updates.rejected++; return { accepted: false, reason: 'innovation-not-positive-definite', nis: null, dof: m } }
-    const solved = choleskySolve(l, residual, m, 1)
+    const l = m <= n ? cholScratch.subarray(0, m * m) : new Float64Array(m * m)
+    if (!choleskyInto(innovation, m, l)) { if (apply && count) updates.rejected++; return { accepted: false, reason: 'innovation-not-positive-definite', nis: null, dof: m } }
+    const solved = m <= maxFastM ? solvedScratch : new Float64Array(m)
+    for (let i = 0; i < m; i++) {
+      let sum = residual[i]!
+      for (let k = 0; k < i; k++) sum -= l[i * m + k]! * solved[k]!
+      solved[i] = sum / l[i * m + i]!
+    }
+    for (let i = m - 1; i >= 0; i--) {
+      let sum = solved[i]!
+      for (let k = i + 1; k < m; k++) sum -= l[k * m + i]! * solved[k]!
+      solved[i] = sum / l[i * m + i]!
+    }
     let nis = 0
     for (let i = 0; i < m; i++) nis += residual[i]! * solved[i]!
     if (!(nis <= gate)) { if (apply && count) updates.rejected++; return { accepted: false, reason: 'innovation-gate', nis, dof: m } }
@@ -728,24 +741,32 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const r = quaternionMatrix(q)
     const omega = sub(rate, bg)
     const swept: SensorVector = [omega[1] * lever[2] - omega[2] * lever[1], omega[2] * lever[0] - omega[0] * lever[2], omega[0] * lever[1] - omega[1] * lever[0]]
-    const h = Array.from({ length: 6 * n }, () => 0)
-    for (let i = 0; i < 6; i++) h[i * n + i] = 1
+    gnssHScratch.fill(0)
+    for (let i = 0; i < 6; i++) gnssHScratch[i * n + i] = 1
     // p_ant = p + R l and v_ant = v + R (w x l); the local attitude error enters through R (I + [dtheta]x).
-    const block = (row: number, column: number, values: number[]) => {
-      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) h[(row + i) * n + column + j] = values[i * 3 + j]!
+    const rSkewLever = multiply(r, skew(lever), 3, 3, 3)
+    const rSkewSwept = multiply(r, skew(swept), 3, 3, 3)
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        const rl = rSkewLever[i * 3 + j]!
+        gnssHScratch[i * n + TH + j] = -rl
+        gnssHScratch[(3 + i) * n + TH + j] = -rSkewSwept[i * 3 + j]!
+        gnssHScratch[(3 + i) * n + BG + j] = rl
+      }
     }
-    block(0, TH, multiply(r, skew(lever), 3, 3, 3).map(x => -x))
-    block(3, TH, multiply(r, skew(swept), 3, 3, 3).map(x => -x))
-    block(3, BG, multiply(r, skew(lever), 3, 3, 3))
     const antennaPosition = rotateBodyToNed(q, lever), antennaVelocity = rotateBodyToNed(q, swept)
     const residual = [
       ...sub(sample.positionM, [p[0] + antennaPosition[0], p[1] + antennaPosition[1], p[2] + antennaPosition[2]]),
       ...sub(sample.velocityMps, [v[0] + antennaVelocity[0], v[1] + antennaVelocity[1], v[2] + antennaVelocity[2]]),
     ]
-    const noise = Array.from({ length: 36 }, () => 0)
-    const variances = [...sample.positionVariance, ...sample.velocityVariance]
-    variances.forEach((value, i) => { noise[i * 6 + i] = value })
-    const result = correct(h, residual, noise, inertialEkfModel.gnssGate, apply, count)
+    gnssNoiseScratch.fill(0)
+    gnssNoiseScratch[0] = sample.positionVariance[0]
+    gnssNoiseScratch[7] = sample.positionVariance[1]
+    gnssNoiseScratch[14] = sample.positionVariance[2]
+    gnssNoiseScratch[21] = sample.velocityVariance[0]
+    gnssNoiseScratch[28] = sample.velocityVariance[1]
+    gnssNoiseScratch[35] = sample.velocityVariance[2]
+    const result = correct(gnssHScratch, residual, gnssNoiseScratch, inertialEkfModel.gnssGate, apply, count)
     if (apply && count && result.accepted) updates.gnss++
     return result
   }

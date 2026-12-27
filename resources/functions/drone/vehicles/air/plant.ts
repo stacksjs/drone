@@ -52,7 +52,13 @@ export function airAerodynamics(relativeBodyMps: SensorVector, rateRadS: SensorV
  */
 export interface AirThermal { centerM: [number, number], coreMps: number, radiusM: number }
 export function airThermalUpdraftMps(thermals: readonly AirThermal[], positionM: SensorVector): number {
-  return thermals.reduce((total, t) => total + t.coreMps * Math.exp(-((positionM[0] - t.centerM[0]) ** 2 + (positionM[1] - t.centerM[1]) ** 2) / t.radiusM ** 2), 0)
+  if (!validVector(positionM) || !Array.isArray(thermals)) throw new RangeError('Invalid air thermal query')
+  let total = 0
+  for (const t of thermals) {
+    if (!t || !Array.isArray(t.centerM) || t.centerM.length !== 2 || !t.centerM.every(Number.isFinite) || !Number.isFinite(t.coreMps) || t.coreMps < 0 || !Number.isFinite(t.radiusM) || t.radiusM <= 0) throw new RangeError('Invalid air thermal')
+    total += t.coreMps * Math.exp(-((positionM[0] - t.centerM[0]) ** 2 + (positionM[1] - t.centerM[1]) ** 2) / t.radiusM ** 2)
+  }
+  return total
 }
 export function createAirPlant(initial: { positionM?: SensorVector, velocityMps?: SensorVector, quaternionWxyz?: Quaternion } = {}, options: { thermals?: readonly AirThermal[] } = {}): VehiclePlant {
   const thermals = structuredClone(options.thermals ?? [])
