@@ -40,17 +40,22 @@ const visibleMapPlots = derived(() => {
   return sliceFilteredItems(
     plots,
     zoneFilter(),
-    (plot, query) => plot.id.toLowerCase().includes(query) || plot.status.toLowerCase().includes(query) || String(plot.label).toLowerCase().includes(query),
+    (plot, query) => plot.id.toLowerCase().includes(query) || plot.status.toLowerCase().includes(query) || String(plot.number).includes(query) || String(plot.label).toLowerCase().includes(query),
     { pinned: focused, sameItem: (a, b) => a.id === b.id },
   )
 })
 const visibleRows = derived(() => {
   const all = rows()
+  const numberByZone = new Map((map()?.plots ?? []).map(plot => [plot.id, String(plot.number)]))
   const focused = all.find(row => row.zone === selected()) ?? null
   return sliceFilteredItems(
     all,
     zoneFilter(),
-    (row, query) => row.zone.toLowerCase().includes(query) || row.decision.toLowerCase().includes(query) || row.comparison.toLowerCase().includes(query),
+    (row, query) => row.zone.toLowerCase().includes(query)
+      || row.decision.toLowerCase().includes(query)
+      || row.comparison.toLowerCase().includes(query)
+      || (numberByZone.get(row.zone) ?? '').includes(query)
+      || (row.verifyRecordedUtc ? 'verify harvest' : '').includes(query),
     { pinned: focused, sameItem: (a, b) => a.zone === b.zone },
   )
 })
@@ -266,6 +271,7 @@ async function openFiles(event: Event) {
           <p class="mt-2 font-mono text-neutral-300 text-xs">{{ row.readings }}</p>
         </li>
       </ol>
+      <p :if="rows().length > visibleRows().length" class="mt-2 text-amber-200 text-sm">Showing {{ visibleRows().length }} of {{ rows().length }} zones. Use the zone filter above to locate hidden zones.</p>
     </div>
   </section>
 </template>

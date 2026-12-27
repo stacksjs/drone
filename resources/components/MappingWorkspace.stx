@@ -46,7 +46,15 @@ function plotPoint(point: number[]) {
   return `${180 + (point[1]! - extent.east) / extent.span * 280},${180 - (point[0]! - extent.north) / extent.span * 280}`
 }
 function polygon(points: SurveyPoint[]) { return points.map(plotPoint).join(' ') }
-function track() { return rows().flatMap(row => row.positionM ? [plotPoint(row.positionM)] : []).join(' ') }
+const boundaryPolygon = derived(() => polygon(recording()?.plan.config.boundary ?? []))
+const holePolygons = derived(() => (recording()?.plan.config.holes ?? []).map(hole => polygon(hole)))
+const lanePolylines = derived(() => (recording()?.plan.lanes ?? []).map(lane => ({ id: lane.id, points: `${plotPoint(lane.fromM)} ${plotPoint(lane.toM)}` })))
+const allCapturePolygons = derived(() => (recording()?.captures ?? []).map(capture => ({ filename: capture.filename, acknowledgedAtMs: capture.acknowledgedAtMs, points: polygon(capture.footprintM) })))
+const capturePolygons = derived(() => {
+  const atMs = current()?.atMs ?? -1
+  return allCapturePolygons().filter(capture => capture.acknowledgedAtMs <= atMs)
+})
+const track = derived(() => rows().flatMap(row => row.positionM ? [plotPoint(row.positionM)] : []).join(' '))
 function vector(value: number[] | null | undefined) { return formatVector(value, 2) }
 const runner = createSimulationRunner(cb => useTimeout(cb, 16))
 onDestroy(() => runner.cancel())
@@ -118,10 +126,10 @@ function clear() { runner.cancel(); result.set(null); resultScenario.set(null); 
         <h3 class="font-semibold text-lg">Planned lanes and recorded collection</h3>
         <svg width="360" height="360" viewBox="0 0 360 360" role="img" aria-label="North-up survey plot of planned boundary and lanes, estimated flight track, and acknowledged exposure footprints" class="mt-4 max-h-96 w-full bg-neutral-900 border border-neutral-700 rounded">
           <text x="180" y="18" text-anchor="middle" fill="#a3a3a3" font-size="11">North</text><text x="340" y="184" text-anchor="middle" fill="#a3a3a3" font-size="11">East</text>
-          <polygon :points="polygon(recording()?.plan.config.boundary ?? [])" fill="#262626" stroke="#a3a3a3" stroke-width="1.5" />
-          <polygon :for="hole in recording()?.plan.config.holes ?? []" :key="polygon(hole)" :points="polygon(hole)" fill="#171717" stroke="#a3a3a3" stroke-width="1" stroke-dasharray="3 3" />
-          <polyline :for="lane in recording()?.plan.lanes ?? []" :key="lane.id" :points="plotPoint(lane.fromM) + ' ' + plotPoint(lane.toM)" fill="none" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4" />
-          <polygon :for="capture in captures()" :key="capture.filename" :points="polygon(capture.footprintM)" fill="none" stroke="#fde68a" stroke-width="1" opacity="0.55" />
+          <polygon :points="boundaryPolygon()" fill="#262626" stroke="#a3a3a3" stroke-width="1.5" />
+          <polygon :for="hole in holePolygons()" :key="hole" :points="hole" fill="#171717" stroke="#a3a3a3" stroke-width="1" stroke-dasharray="3 3" />
+          <polyline :for="lane in lanePolylines()" :key="lane.id" :points="lane.points" fill="none" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4" />
+          <polygon :for="capture in capturePolygons()" :key="capture.filename" :points="capture.points" fill="none" stroke="#fde68a" stroke-width="1" opacity="0.55" />
           <polyline :points="track()" fill="none" stroke="#a7f3d0" stroke-width="2" />
         </svg>
         <p class="mt-2 text-neutral-400 text-xs">{{ plotExtent().span.toFixed(1) }} m square extent, north up. Grey: plan. Emerald: vehicle estimate. Amber: acknowledged exposure footprints from estimated camera poses.</p>

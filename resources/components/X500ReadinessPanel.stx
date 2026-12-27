@@ -51,7 +51,7 @@ async function refreshReadiness() {
     headers.authorization = `Bearer ${token}`
   }
   try {
-    const response = await fetch('/api/x500/readiness', { cache: 'no-store', headers, signal: timeout.signal })
+    const response = await fetch('/api/x500/readiness', { cache: 'no-store', credentials: 'omit', redirect: 'error', mode: 'same-origin', headers, signal: timeout.signal })
     if (response.status === 401) {
       throw new Error('Operator token required. Enter DRONE_CAMERA_TOKEN above or run ./buddy x500:doctor locally.')
     }

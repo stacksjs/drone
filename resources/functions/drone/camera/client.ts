@@ -31,7 +31,7 @@ export async function cameraRequest(token: string, command?: Record<string, unkn
   let text: string
   try {
     response = await fetch(command ? '/api/camera/command' : '/api/camera/state', {
-      method: command ? 'POST' : 'GET', credentials: 'omit', cache: 'no-store', signal: combined,
+      method: command ? 'POST' : 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', mode: 'same-origin', signal: combined,
       headers: { Authorization: `Bearer ${token}`, ...(command ? { 'Content-Type': 'application/json' } : {}) },
       ...(command ? { body: JSON.stringify(command) } : {}),
     })

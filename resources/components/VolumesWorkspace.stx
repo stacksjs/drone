@@ -86,6 +86,7 @@ const renderedFacets = derived(() => {
     fill: facetColor(facet.deltaM, scale),
   }))
 })
+const belowBaseFacets = derived(() => renderedFacets().filter(item => item.belowBase))
 function quantity(value: number | null | undefined, unit = 'm³') { return value === null || value === undefined ? 'unavailable' : `${value.toFixed(3)} ${unit}` }
 function vector(value: number[] | undefined) { return value ? value.map(component => component.toFixed(3)).join(', ') : 'unavailable' }
 const runner = createSimulationRunner(cb => useTimeout(cb, 16))
@@ -165,7 +166,7 @@ function execute() {
             <path :d="boundaryPath()" fill="url(#volume-missing-hatch)" fill-rule="evenodd" />
             <g clip-path="url(#volume-boundary-clip)">
               <polygon :for="facet in renderedFacets()" :key="facet.id" :points="facet.pointsAttr" :fill="facet.fill" stroke="#737373" stroke-width="0.7"><title>{{ facet.id }} / centroid top minus base {{ facet.deltaM.toFixed(3) }} m</title></polygon>
-              <polygon :for="facet in renderedFacets().filter(item => item.belowBase)" :key="facet.id + '-hatch'" :points="facet.pointsAttr" fill="url(#volume-below-hatch)" pointer-events="none" />
+              <polygon :for="facet in belowBaseFacets()" :key="facet.id + '-hatch'" :points="facet.pointsAttr" fill="url(#volume-below-hatch)" pointer-events="none" />
             </g>
             <path :d="boundaryPath()" fill="none" stroke="#e5e5e5" stroke-width="1.6" />
           </svg>

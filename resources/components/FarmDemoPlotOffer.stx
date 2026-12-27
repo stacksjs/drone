@@ -16,7 +16,7 @@ const visitMargin = derived(() => {
   const minutes = Math.floor(seconds / 60)
   return (minutes ? minutes + ' min ' : '') + (seconds % 60) + ' seconds ' + (visitCase().marginSeconds < 0 ? 'over' : 'spare')
 })
-const plotOffer = derived(() => plotComparison(visitCase(), plotRetry(), plotQuote()))
+const plotOffer = derived(() => plotComparison(visitCase(), plotRetry(), plotQuote().trim()))
 const plotQuoteValid = derived(() => {
   const raw = plotQuote().trim()
   return /^(?:0|[1-9]\d{0,4})(?:\.\d{1,2})?$/.test(raw)

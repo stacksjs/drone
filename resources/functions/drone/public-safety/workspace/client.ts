@@ -52,6 +52,9 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   let retry: { scope: string, path: string, body: RetryableCommand } | null = null
   const requestTimeoutMs = settings.requestTimeoutMs ?? 15000
   const pending = new Set<AbortController>()
+  const mutations = new Set<AbortController>()
+  let refreshAbort: AbortController | null = null
+  let mutationEpoch = 0
   let sourceAbort: AbortController | null = null, reviewsAbort: AbortController | null = null
   let reviewSelection = 0, authority = '', fieldRefusal = false, preserveExecution = false
   const executionClient = openIncidentExecution({ endpoint: () => `${base()}/workspace/execution`, request: (path, init) => request(path, init, true), stream: settings.stream, refreshWorkspace: refresh,
@@ -85,6 +88,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     preserveExecution = false
     if (clearDrafts) { fieldRefusal = false; executionClient.clear() }
     activity++
+    refreshAbort?.abort(); refreshAbort = null
     abortDetailReads()
     for (const request of pending) request.abort()
     pending.clear()
@@ -97,6 +101,8 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     clearInterval(poll); clearTimeout(expiry)
     detachVisibility?.(); detachVisibility = null
     const previous = stream; stream = null; previous?.close()
+    for (const controller of mutations) controller.abort()
+    mutations.clear()
     reading = null; options = { limit: 30 }; discard()
     publish({ status: refused ? 'refused' : 'disconnected', error: message, notice: '' })
   }
@@ -114,16 +120,17 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     if (generation === identity && disconnectStatuses.includes(response.status)) refused(response.status)
     return response
   }
-  async function json<T>(path: string, init?: RequestInit, allowNotFound = false, externalController?: AbortController): Promise<T> {
+  async function json<T>(path: string, init?: RequestInit, allowNotFound = false, externalController?: AbortController, isMutation = false): Promise<T> {
     const controller = externalController ?? new AbortController()
-    pending.add(controller)
+    const bucket = isMutation ? mutations : pending
+    bucket.add(controller)
     const { signal, cleanup } = withTimeoutSignal(controller.signal, requestTimeoutMs)
     try {
       const response = await request(path, { ...init, signal }, allowNotFound)
       if (!response.ok) throw new WireFailure(response.status)
       return await response.json() as T
     }
-    finally { cleanup(); pending.delete(controller) }
+    finally { cleanup(); bucket.delete(controller) }
   }
   function deadline(snapshot: WorkspaceSnapshot, generation: number) {
     clearTimeout(expiry)
@@ -143,18 +150,23 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   }
   let savedNotice = false
   async function refresh(): Promise<void> {
-    if (!credential || !connected) return
+    if (!credential || !connected || view.busy) return
     dirty = true
     if (reading) return reading
     const generation = identity
     const operation = (async () => {
       let conflictRetries = 0
-      while (dirty && generation === identity && credential && connected) {
+      while (dirty && generation === identity && credential && connected && !view.busy) {
         dirty = false
         const version = activity
+        const writeVersion = mutationEpoch
+        const offerRequested = Boolean(options.offerKey)
+        const controller = new AbortController()
+        refreshAbort = controller
         try {
-          const snapshot = await json<WorkspaceSnapshot>(query())
-          if (generation !== identity || version !== activity || !connected) continue
+          const snapshot = await json<WorkspaceSnapshot>(query(), undefined, offerRequested, controller)
+          if (generation !== identity || version !== activity || !connected || view.busy) break
+          if (writeVersion !== mutationEpoch) continue
           if (snapshot.profile !== 'incident-workspace-v1' || snapshot.incident.key !== incident || !Number.isSafeInteger(snapshot.viewer.accountId) || !snapshot.scope) throw new Error('Invalid workspace response')
           if (scope !== null && scope !== snapshot.scope || accountId !== null && accountId !== snapshot.viewer.accountId) {
             disconnect('Incident scope or account changed. Connect again to review its current identity.', true)
@@ -174,7 +186,15 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
           publish({ snapshot, status: 'current', error: view.confirmationRequired || fieldRefusal ? view.error : '', notice: view.confirmationRequired || keepNotice ? view.notice : '' })
         }
         catch (failure) {
-          if (generation !== identity || version !== activity) continue
+          if (generation !== identity || version !== activity || view.busy) break
+          if (writeVersion !== mutationEpoch) continue
+          if (failure instanceof WireFailure && failure.status === 404 && offerRequested) {
+            options = { ...options, offerKey: undefined, handoverAfterSequence: undefined }
+            fieldRefusal = true
+            publish({ error: 'That offer key is unavailable or expired.', notice: '' })
+            dirty = true
+            continue
+          }
           if (failure instanceof WireFailure && [401, 403, 404].includes(failure.status)) return
           if (failure instanceof WireFailure && failure.status === 409) {
             if (conflictRetries < 2) {
@@ -191,6 +211,9 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
           publish({ status: 'reconnecting', error: 'The workspace could not be refreshed. Private content has been cleared.' })
           return
         }
+        finally {
+          if (refreshAbort === controller) refreshAbort = null
+        }
       }
     })()
     reading = operation
@@ -205,7 +228,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     const created = createStream({
       endpoint: `${base()}/workspace/events`, request,
       onConnected() { if (generation === identity) { connected = true; publish({ status: 'synchronizing' }); void refresh() } },
-      onMessage(frame) { if (generation === identity && frame.event === 'refresh') void refresh() },
+      onMessage(frame) { if (generation === identity && frame.event === 'refresh' && !view.busy) void refresh() },
       onStatus(value) {
         if (generation !== identity) return
         connected = value
@@ -216,11 +239,11 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     stream = created
     poll = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      void refresh()
+      if (!view.busy) void refresh()
     }, settings.refreshMs ?? 10000)
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       const onVisibility = () => {
-        if (generation === identity && document.visibilityState === 'visible') void refresh()
+        if (generation === identity && document.visibilityState === 'visible' && !view.busy) void refresh()
       }
       document.addEventListener('visibilitychange', onVisibility)
       detachVisibility = () => document.removeEventListener('visibilitychange', onVisibility)
@@ -256,7 +279,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     options = { ...options, offerKey: normalized, handoverAfterSequence: undefined }
     retry = null
     preserveExecution = view.status === 'current' && !!view.snapshot?.actions.canRegisterSource
-    publish({ loadingSource: false, loadingReviews: false, confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, snapshot: null, error: '', status: 'synchronizing' })
+    publish({ snapshot: null, source: null, reviewTarget: null, reviewObservation: null, reviews: null, loadingSource: false, loadingReviews: false, confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, error: '', status: 'synchronizing' })
     void refresh()
   }
   async function loadSource(): Promise<void> {
@@ -296,18 +319,21 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   async function command(path: string, body: object, retryable = false): Promise<boolean> {
     if (!ready()) return false
     const generation = identity, version = activity, binding = scope
+    mutationEpoch++
+    refreshAbort?.abort(); refreshAbort = null
     fieldRefusal = false
     publish({ busy: true, error: '', notice: '' })
     if (retryable && binding) retry = { scope: binding, path, body: body as RetryableCommand }
     try {
-      await json(path, { method: 'POST', body: JSON.stringify(body) })
+      await json(path, { method: 'POST', body: JSON.stringify(body) }, false, undefined, true)
       if (generation !== identity || version !== activity) return false
+      const accepted = generation === identity && version === activity
       retry = null
       options.contextCursor = undefined
       savedNotice = true
       publish({ busy: false, canRetryHandover: false, notice: 'Saved. Reading current responsibility and records.' })
       await refresh()
-      return generation === identity && version === activity
+      return accepted && generation === identity
     }
     catch (failure) {
       if (generation !== identity || version !== activity) return false

@@ -229,7 +229,7 @@ export function openIncidentExecution(settings: ExecutionClientOptions) {
       if (!current(version, scope)) return false
       publish({ busy: false, notice: 'Admission response received. Read the current source catalog; source selection remains explicit.' })
       await settings.refreshWorkspace(); await refresh()
-      await reconcileSource(value, version, scope)
+      try { await reconcileSource(value, version, scope) } catch {}
       return current(version, scope)
     }
     catch (failure) {

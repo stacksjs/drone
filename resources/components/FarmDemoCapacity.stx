@@ -42,7 +42,7 @@ const reviewSecondsValid = derived(() => {
 })
 const lostRun = state(16)
 const recovery = derived(() => demoFieldRepeat(seed.sharedLedger, { ...seed.capacity.twelve, ...seed.capacity.recovery },
-  trip(), moveMinutes(), fieldWindow(), chargedPacks(), packSeconds(), reviewSeconds(), lostRun()))
+  trip(), moveMinutes(), fieldWindow(), chargedPacks(), packSeconds(), reviewSeconds().trim(), lostRun()))
 function chooseLoss(event: Event) {
   requestFarmDemoPause()
   lostRun.set(Number((event.target as HTMLInputElement).value))

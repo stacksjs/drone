@@ -121,6 +121,7 @@ function recordReading(event: Event) {
     const nextRows = recordSoilSample(current, samples(), form)
     update(current, nextRows)
     lastRemoved.set(null)
+    cellFilter.set('')
     form.reset()
   }
   catch (cause) {

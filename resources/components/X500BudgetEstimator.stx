@@ -78,35 +78,35 @@ function resetBudgetDefaults() {
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mt-5 text-sm">
       <label class="block">
         <span class="text-neutral-400 text-xs">Airframe + Pixhawk (g)</span>
-        <input type="number" min="200" max="5000" step="1" x-model="airframeGrams" :aria-invalid="fieldErrors().airframe" :aria-describedby="fieldErrors().airframe && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="200" max="5000" step="any" x-model="airframeGrams" :aria-invalid="fieldErrors().airframe" :aria-describedby="fieldErrors().airframe && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 min-h-11 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Battery weight (g)</span>
-        <input type="number" min="50" max="3000" step="1" x-model="batteryGrams" :aria-invalid="fieldErrors().battery" :aria-describedby="fieldErrors().battery && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="50" max="3000" step="any" x-model="batteryGrams" :aria-invalid="fieldErrors().battery" :aria-describedby="fieldErrors().battery && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 min-h-11 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Battery capacity (mAh)</span>
-        <input type="number" min="500" max="30000" step="1" x-model="batteryMah" :aria-invalid="fieldErrors().mah" :aria-describedby="fieldErrors().mah && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="500" max="30000" step="any" x-model="batteryMah" :aria-invalid="fieldErrors().mah" :aria-describedby="fieldErrors().mah && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 min-h-11 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">LiPo cells (4S for stock ESCs)</span>
-        <input type="number" min="2" max="12" step="1" x-model="batteryCells" :aria-invalid="fieldErrors().cells" :aria-describedby="fieldErrors().cells && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="2" max="12" step="1" x-model="batteryCells" :aria-invalid="fieldErrors().cells" :aria-describedby="fieldErrors().cells && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 min-h-11 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Pi 5 + cooler + AI camera + mount (g)</span>
-        <input type="number" min="0" max="2000" step="1" x-model="companionGrams" :aria-invalid="fieldErrors().companion" :aria-describedby="fieldErrors().companion && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="0" max="2000" step="any" x-model="companionGrams" :aria-invalid="fieldErrors().companion" :aria-describedby="fieldErrors().companion && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 min-h-11 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Extra payload (g)</span>
-        <input type="number" min="0" max="5000" step="1" x-model="extraPayloadGrams" :aria-invalid="fieldErrors().extra" :aria-describedby="fieldErrors().extra && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="0" max="5000" step="any" x-model="extraPayloadGrams" :aria-invalid="fieldErrors().extra" :aria-describedby="fieldErrors().extra && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 min-h-11 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Battery reserve (%)</span>
-        <input type="number" min="10" max="60" step="1" x-model="reservePercent" :aria-invalid="fieldErrors().reserve" :aria-describedby="fieldErrors().reserve && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <input type="number" min="10" max="60" step="any" x-model="reservePercent" :aria-invalid="fieldErrors().reserve" :aria-describedby="fieldErrors().reserve && budgetResult().error ? 'budget-error' : undefined" class="mt-1 px-3 py-2.5 min-h-11 w-full font-mono bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
       </label>
       <label class="block">
         <span class="text-neutral-400 text-xs">Pi 5 power rail</span>
-        <select x-model="piPower" class="mt-1 px-3 py-2.5 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+        <select x-model="piPower" class="mt-1 px-3 py-2.5 min-h-11 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
           <option value="pololu-gpio">Pololu D24V50F5 (5 V GPIO)</option>
           <option value="usb-pd-5v5a">5 V / 5 A USB-C PD converter</option>
           <option value="bench-27w">Official 27 W AC bench supply</option>

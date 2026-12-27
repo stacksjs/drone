@@ -41,6 +41,8 @@ const confirmClear = state(false)
 const groundFiles = useRef<HTMLInputElement>('groundFiles')
 const clearWalkBtn = useRef<HTMLButtonElement>('clearWalkBtn')
 const discardWalkBtn = useRef<HTMLButtonElement>('discardWalkBtn')
+const railFromInput = useRef<HTMLInputElement>('railFromInput')
+const groundPlantsInput = useRef<HTMLInputElement>('groundPlantsInput')
 function setError(text: string, target: 'query' | 'gap' | 'count' | 'general' = 'general') {
   errorTarget.set(target)
   message.set(text)
@@ -152,10 +154,11 @@ function mark(finding: Finding, key: 'finding' | 'weeds' | 'damage' = 'finding')
   }
   show({ ...current, detailed: current.detailed || key !== 'finding', sites: current.sites.map((s, i) => i === index() ? { ...s, [key]: finding } : s) })
 }
-function discardGap() {
+function discardGap(restoreFocus = false) {
   gapFrom.set('')
   gapTo.set('')
   clearError()
+  if (restoreFocus) void nextTick(() => railFromInput.current?.focus())
 }
 function recordGap(remove: boolean) {
   const current = walk(), selected = site()
@@ -164,14 +167,15 @@ function recordGap(remove: boolean) {
     const gaps = remove ? selected.gaps.slice(0, -1) : measuredGaps(
       [gapText(selected.gaps), gapFrom() + '-' + gapTo()].filter(Boolean).join('|'), selected.lengthMm, selected.finding)
     show({ ...current, sites: current.sites.map((s, i) => i === index() ? { ...s, gaps } : s) })
-    discardGap()
+    discardGap(true)
   }
   catch { setError('Enter whole millimetres within this span. Start after the previous gap and end after the start. Limit 64 gaps.', 'gap') }
 }
-function discardCount() {
+function discardCount(restoreFocus = false) {
   checked.set('')
   pests.set('')
   clearError()
+  if (restoreFocus) void nextTick(() => groundPlantsInput.current?.focus())
 }
 function saveCount(remove: boolean) {
   const current = walk(), selected = site()
@@ -179,7 +183,7 @@ function saveCount(remove: boolean) {
   try {
     const count = remove ? null : pestCount(unit(), checked(), pests(), selected.finding)
     show({ ...current, detailed: true, countUnit: unit(), sites: current.sites.map((s, i) => i === index() ? { ...s, count } : s) })
-    discardCount()
+    discardCount(true)
   }
   catch { setError('Enter 1 to 99999 ' + unit() + ' and 0 to 999999 pests as whole numbers. Choose Present for a positive count or Absent for zero.', 'count') }
 }
@@ -300,14 +304,14 @@ onDestroy(() => { generation++; release() })
           <p class="mt-1 text-sm">Optional. Measure both ends from the first coordinate, from 0 to {{ site()?.lengthMm }} mm. Work in order and combine touching gaps.</p>
           <p :for="gap in site()?.gaps ?? []" :key="gap.fromMm + '-' + gap.toMm" data-rail-measure class="mt-2 text-emerald-200">{{ gap.fromMm }} to {{ gap.toMm }} mm</p>
           <div class="grid gap-3 grid-cols-2 mt-3">
-            <label>Start in mm<input id="rail-from" x-model="gapFrom" inputmode="numeric" :aria-invalid="!!message() && errorTarget() === 'gap'" :aria-describedby="message() && errorTarget() === 'gap' ? 'ground-error' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
+            <label>Start in mm<input ref="railFromInput" id="rail-from" x-model="gapFrom" inputmode="numeric" :aria-invalid="!!message() && errorTarget() === 'gap'" :aria-describedby="message() && errorTarget() === 'gap' ? 'ground-error' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
             <label>End in mm<input id="rail-to" x-model="gapTo" inputmode="numeric" :aria-invalid="!!message() && errorTarget() === 'gap'" :aria-describedby="message() && errorTarget() === 'gap' ? 'ground-error' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
           </div>
           <div :if="gapDraft()" class="mt-2">
-            <button type="button" :disabled="!!query().trim()" @click="recordGap(false)" class="px-3 py-3 border border-neutral-500 rounded">Record gap</button>
-            <button type="button" @click="discardGap()" class="px-3 py-3 underline">Discard gap</button>
+            <button type="button" :disabled="!!query().trim()" @click="recordGap(false)" class="px-3 py-3 border border-neutral-500 rounded disabled:opacity-50">Record gap</button>
+            <button type="button" @click="discardGap(true)" class="px-3 py-3 underline">Discard gap</button>
           </div>
-          <button :if="site()?.gaps.length && !gapDraft()" type="button" @click="recordGap(true)" class="py-3 underline">Remove last gap</button>
+          <button :if="site()?.gaps.length && !gapDraft()" type="button" :disabled="!!query().trim()" @click="recordGap(true)" class="py-3 underline disabled:opacity-50">Remove last gap</button>
         </div>
         <div :if="site()?.task === 'Pest inspection'" class="mt-4">
           <p data-ground-weeds role="status" class="font-semibold text-emerald-200">Weeds / {{ site()?.weeds }}</p>
@@ -335,14 +339,14 @@ onDestroy(() => { generation++; release() })
           <p data-ground-count role="status" class="text-emerald-200">{{ site()?.count ? site()?.count?.pests + ' pests on ' + site()?.count?.checked + ' ' + site()?.count?.unit : 'No count recorded' }}</p>
           <p class="mt-1 text-sm">Optional. Mark presence first. Only enter zero if you checked the entire sample and found none.</p>
           <div class="grid gap-3 grid-cols-2 mt-3">
-            <label>{{ unit() === 'tillers' ? 'Tillers checked' : 'Plants checked' }}<input id="ground-plants" x-model="checked" inputmode="numeric" :aria-invalid="!!message() && errorTarget() === 'count'" :aria-describedby="message() && errorTarget() === 'count' ? 'ground-error' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
+            <label>{{ unit() === 'tillers' ? 'Tillers checked' : 'Plants checked' }}<input ref="groundPlantsInput" id="ground-plants" x-model="checked" inputmode="numeric" :aria-invalid="!!message() && errorTarget() === 'count'" :aria-describedby="message() && errorTarget() === 'count' ? 'ground-error' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
             <label>Pests found<input id="ground-pests" x-model="pests" inputmode="numeric" :aria-invalid="!!message() && errorTarget() === 'count'" :aria-describedby="message() && errorTarget() === 'count' ? 'ground-error' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
           </div>
           <div :if="draft()" class="mt-2">
-            <button type="button" :disabled="!!query().trim()" @click="saveCount(false)" class="px-3 py-3 border border-neutral-500 rounded">Record count</button>
-            <button type="button" @click="discardCount()" class="px-3 py-3 underline">Discard entry</button>
+            <button type="button" :disabled="!!query().trim()" @click="saveCount(false)" class="px-3 py-3 border border-neutral-500 rounded disabled:opacity-50">Record count</button>
+            <button type="button" @click="discardCount(true)" class="px-3 py-3 underline">Discard entry</button>
           </div>
-          <button :if="site()?.count && !draft()" type="button" @click="saveCount(true)" class="py-3 underline">Remove count</button>
+          <button :if="site()?.count && !draft()" type="button" :disabled="!!query().trim()" @click="saveCount(true)" class="py-3 underline disabled:opacity-50">Remove count</button>
         </div>
         <button type="button" @click="next()" class="mt-3 py-3 text-emerald-200 underline">Next unchecked site</button>
       </div>

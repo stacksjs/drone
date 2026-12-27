@@ -27,6 +27,14 @@ const config = derived(() => {
 const unit = derived(() => config().material.unit)
 const minimumEpoch = derived(() => run()?.inputs[0]?.atMs ?? 600)
 const maximumEpoch = derived(() => run()?.final.atMs ?? 600)
+const epochs = derived(() => {
+  const current = run()
+  if (!current) return [600]
+  const set = new Set<number>()
+  for (const row of current.inputs) set.add(row.atMs)
+  for (const row of current.probes) set.add(row.atMs)
+  return set.size ? Array.from(set).sort((a, b) => a - b) : [current.final.atMs]
+})
 const indexedRun = derived(() => {
   const current = run()
   if (!current) return null
@@ -42,6 +50,16 @@ const validEpoch = derived(() => {
   return Number.isSafeInteger(t) && (idx.inputs.has(t) || idx.probes.has(t))
 })
 const playbackEpoch = derived(() => validEpoch() ? parseStrictNumber(epoch()) : (run()?.inputs[0]?.atMs ?? 600))
+const epochIndex = derived(() => {
+  const list = epochs()
+  const idx = list.indexOf(playbackEpoch())
+  return idx >= 0 ? idx : 0
+})
+function selectEpochIndex(index: number) {
+  const list = epochs()
+  const clamped = Math.max(0, Math.min(list.length - 1, Math.trunc(index)))
+  if (list[clamped] !== undefined) epoch.set(list[clamped])
+}
 const input = derived(() => validEpoch() ? indexedRun()?.inputs.get(playbackEpoch()) ?? null : null)
 const decision = derived(() => validEpoch() ? indexedRun()?.decisions.get(playbackEpoch()) ?? null : null)
 const probe = derived(() => validEpoch() ? indexedRun()?.probes.get(playbackEpoch()) ?? null : null)
@@ -139,7 +157,7 @@ function execute() {
         <h2 id="application-rate" class="font-semibold text-lg">Rate and independent metering</h2>
         <p class="mt-2 text-neutral-400 text-sm">Full host recording: green is requested rate, white is the measured 400 ms window. Gaps have no measured line. Vertical scale: 0 to {{ quantity(rateMaximum()) }} {{ unit() }}/s.</p>
         <svg width="600" height="160" viewBox="0 0 600 160" role="img" aria-label="Recorded target and independently measured material rates on a shared time and flow scale" class="block mt-4 h-auto w-full bg-neutral-900 border border-neutral-700 rounded"><path :d="ratePlot().targetPath" fill="none" stroke="#6ee7b7" stroke-width="1.5"/><path :d="ratePlot().measuredPath" fill="none" stroke="#ffffff" stroke-width="1.25"/></svg>
-        <label for="application-time" class="flex flex-wrap gap-3 justify-between mt-5 text-sm">Recorded epoch <span aria-live="polite" class="font-mono">{{ validEpoch() ? playbackEpoch() + ' / ' + maximumEpoch() + ' ms' : 'Invalid epoch (valid ' + minimumEpoch() + '..' + maximumEpoch() + ' ms)' }}</span></label><input id="application-time" type="range" :min="minimumEpoch()" :max="maximumEpoch()" step="1" :value="playbackEpoch()" @input="epoch.set(Number(($event.target as HTMLInputElement).value))" class="mt-3 min-h-11 w-full accent-emerald-200 cursor-pointer">
+        <label for="application-time" class="flex flex-wrap gap-3 justify-between mt-5 text-sm">Recorded epoch <span aria-live="polite" class="font-mono">{{ validEpoch() ? playbackEpoch() + ' / ' + maximumEpoch() + ' ms' : 'Invalid epoch (valid ' + minimumEpoch() + '..' + maximumEpoch() + ' ms)' }}</span></label><input id="application-time" type="range" min="0" :max="Math.max(0, epochs().length - 1)" step="1" :value="epochIndex()" :aria-valuetext="validEpoch() ? playbackEpoch() + ' ms of ' + maximumEpoch() + ' ms' : 'Invalid epoch'" @input="selectEpochIndex(Number(($event.target as HTMLInputElement).value))" class="mt-3 min-h-11 w-full accent-emerald-200 cursor-pointer">
         <div class="flex flex-wrap gap-3 items-end mt-3"><div><label for="application-epoch" class="block mb-2 text-sm">Exact epoch, ms</label><input id="application-epoch" type="number" :min="minimumEpoch()" :max="maximumEpoch()" step="1" x-model.number="epoch" :aria-invalid="!validEpoch()" :aria-describedby="!validEpoch() ? 'application-epoch-error' : undefined" class="px-3 py-2.5 min-h-11 w-36 bg-neutral-900 border border-neutral-500 rounded"></div><button type="button" @click="epoch.set(run()?.inputs.at(-1)?.atMs ?? minimumEpoch())" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded">Last host input</button><button type="button" @click="epoch.set(maximumEpoch())" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-500 rounded">Independent tail end</button></div>
         <p :if="!validEpoch()" id="application-epoch-error" role="alert" class="mt-3 text-red-200 text-sm">Choose an exact retained epoch. No observation is inferred between records.</p>
         <div class="grid gap-5 md:grid-cols-2 mt-5 text-sm"><div class="min-w-0"><h3 class="font-medium">Host policy at this epoch</h3><p :if="!input()" class="mt-2 text-neutral-400">No host observation at this epoch. Independent tail probes do not extend the host estimator or decisions.</p><dl :if="input()" class="mt-3 space-y-2 break-words"><div><dt class="text-neutral-400">Decision / task</dt><dd>{{ decision()?.state }} / {{ decision()?.reason }} / {{ input()?.taskId }}</dd></div><div><dt class="text-neutral-400">Estimated north, east, down</dt><dd class="font-mono">{{ decision()?.estimatedPositionM ? vector(decision()?.estimatedPositionM) + ' m' : 'unavailable' }}</dd></div><div><dt class="text-neutral-400">Speed / lease expiry</dt><dd class="font-mono">{{ quantityWithUnit(selectedSpeed(), 'm/s') }} / {{ decision()?.grantExpiresAtMs !== undefined && decision()?.grantExpiresAtMs !== null ? decision()?.grantExpiresAtMs + ' ms' : 'no lease' }}</dd></div><div><dt class="text-neutral-400">Measured delivered estimate</dt><dd class="font-mono">{{ decision()?.measuredDeliveredAmount !== undefined && decision()?.measuredDeliveredAmount !== null ? quantity(decision()?.measuredDeliveredAmount) + ' +/- ' + quantity(decision()?.measurementUncertainty) + ' ' + unit() : 'unavailable' }}</dd></div><div><dt class="text-neutral-400">Meter capture / raw pulse / scale</dt><dd class="font-mono">{{ input()?.feedback?.capturedAtMs !== undefined && input()?.feedback?.capturedAtMs !== null ? input()?.feedback?.capturedAtMs + ' ms' : 'missing' }} / {{ input()?.feedback?.pulseCount ?? 'missing' }} / {{ input()?.feedback?.scaleRaw ?? 'missing' }}</dd></div><div><dt class="text-neutral-400">Primary, master, energy command</dt><dd class="font-mono">{{ vector(decision()?.channels) }}</dd></div></dl></div><div class="min-w-0"><h3 class="font-medium">Independent modeled plant probe</h3><p :if="!probe()" class="mt-2 text-neutral-400">No model probe at this exact epoch.</p><dl :if="probe()" class="mt-3 space-y-2"><div><dt class="text-neutral-400">Actual model flow / inventory</dt><dd class="font-mono">{{ quantityWithUnit(probe()?.state.flowPerSecond, unit() + '/s') }} / {{ quantityWithUnit(probe()?.state.remainingAmount, unit()) }}</dd></div><div><dt class="text-neutral-400">Primary / master position</dt><dd class="font-mono">{{ quantity(probe()?.state.primaryPosition) }} / {{ quantity(probe()?.state.masterPosition) }}</dd></div><div><dt class="text-neutral-400">Actual model emitted / unmetered loss</dt><dd class="font-mono">{{ quantity(probe()?.state.emittedAmount) }} / {{ quantityWithUnit(probe()?.state.unmeteredLossAmount, unit()) }}</dd></div><div><dt class="text-neutral-400">Host available to model</dt><dd>{{ probe()?.hostAvailable ? 'yes' : 'no' }}</dd></div></dl></div></div>

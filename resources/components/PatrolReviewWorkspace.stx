@@ -17,6 +17,7 @@ const confirmDenyDue = state<number | null>(null)
 const patrolKeyInput = useRef<HTMLInputElement>('patrolKeyInput')
 const disconnectBtn = useRef<HTMLButtonElement>('disconnectBtn')
 const confirmDenyBtn = useRef<HTMLButtonElement>('confirmDenyBtn')
+const patrolFlightsHeading = useRef<HTMLHeadingElement>('patrolFlightsHeading')
 const record = derived(() => review().record)
 const hasActiveApproval = derived(() => (record()?.occurrences ?? []).some(entry => entry.state === 'approved' && entry.expiresAt !== null))
 let hadLiveApproval = false
@@ -71,6 +72,13 @@ effect(() => {
     void nextTick(() => (isConnected ? disconnectBtn.current : patrolKeyInput.current)?.focus())
   }
 })
+effect(() => {
+  const due = confirmDenyDue()
+  if (due !== null) {
+    const match = record()?.occurrences.find(entry => entry.dueUtcMs === due)
+    if (!match || match.state !== 'awaiting-review') confirmDenyDue.set(null)
+  }
+})
 onDestroy(() => { approvalTimer.pause(); unsubscribe(); token.set(''); model.close() })
 function submit() {
   if (review().busy || connected()) return
@@ -88,6 +96,10 @@ function disconnect() { confirmDenyDue.set(null); token.set(''); model.disconnec
 function requestDeny(dueUtcMs: number) {
   confirmDenyDue.set(dueUtcMs)
   void nextTick(() => confirmDenyBtn.current?.focus())
+}
+function cancelDeny() {
+  confirmDenyDue.set(null)
+  void nextTick(() => patrolFlightsHeading.current?.focus())
 }
 function decide(occurrence: PatrolReviewOccurrence, operation: PatrolReviewOperation) {
   confirmDenyDue.set(null)
@@ -147,7 +159,7 @@ function utc(value: string | number | null) {
 
     <div :if="record()" class="mt-8">
       <section aria-labelledby="patrol-flights" class="py-5 border-neutral-700 border-t">
-        <h2 id="patrol-flights" class="font-semibold text-lg">Flights</h2>
+        <h2 ref="patrolFlightsHeading" id="patrol-flights" tabindex="-1" class="font-semibold text-lg focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Flights</h2>
         <p class="mt-2 max-w-3xl leading-relaxed text-neutral-400 text-sm">An approval lasts up to two minutes and can be used once, with the credential that approved it. Denying a flight is final.</p>
         <ul class="grid gap-5 md:grid-cols-2 mt-5">
           <li :for="occurrence in record()?.occurrences ?? []" :key="occurrence.dueUtcMs" class="p-5 min-w-0 bg-neutral-900 border border-neutral-700 rounded" data-patrol-flight>
@@ -165,7 +177,7 @@ function utc(value: string | number | null) {
             </div>
             <div :if="occurrence.state === 'awaiting-review' && confirmDenyDue() === occurrence.dueUtcMs" class="flex flex-wrap gap-3 items-center mt-5">
               <button ref="confirmDenyBtn" type="button" @click="decide(occurrence, 'deny')" :disabled="!ready()" :aria-label="'Confirm deny ' + flightName(occurrence.dueUtcMs)" class="px-4 py-3 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-amber-200 disabled:opacity-40">Confirm deny</button>
-              <button type="button" @click="confirmDenyDue.set(null)" :aria-label="'Cancel deny ' + flightName(occurrence.dueUtcMs)" class="px-3 py-3 text-sm underline focus-visible:outline-emerald-200">Cancel</button>
+              <button type="button" @click="cancelDeny()" :aria-label="'Cancel deny ' + flightName(occurrence.dueUtcMs)" class="px-3 py-3 text-sm underline focus-visible:outline-emerald-200">Cancel</button>
             </div>
             <button :if="occurrence.state === 'approved'" type="button" @click="decide(occurrence, 'consume')" :disabled="!ready() || isExpired(occurrence)" :aria-label="'Record approval used for ' + flightName(occurrence.dueUtcMs)" class="mt-5 px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Record approval used</button>
           </li>

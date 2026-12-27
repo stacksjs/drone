@@ -54,7 +54,7 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
   const transport = settings.request ?? ((path: string, init?: RequestInit) => fetch(path, init))
   const listeners = new Set<(view: PatrolReviewView) => void>()
   const empty: PatrolReviewView = { status: 'disconnected', scheduleKey: '', record: null, busy: false, error: '', notice: '', unresolved: null }
-  let view = empty, credential: string | null = null, owner: number | null = null, generation = 0
+  let view = empty, credential: string | null = null, owner: number | null = null, generation = 0, writeEpoch = 0
   let write: PendingWrite | null = null, reading: Promise<void> | null = null
   let poll: ReturnType<typeof setInterval> | undefined
   let detachVisibility: (() => void) | null = null
@@ -96,9 +96,10 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
   }
   async function read(clearError = false): Promise<void> {
     const current = generation
+    const readWriteEpoch = writeEpoch
     try {
       const record = checked(await send(`${root}/${view.scheduleKey}`))
-      if (current !== generation) return
+      if (current !== generation || readWriteEpoch !== writeEpoch || view.busy) return
       if (owner !== null && owner !== record.ownerUserId) { disconnect('The account changed. Connect again.', true); return }
       owner = record.ownerUserId
       const saved = write && !view.busy && record.audit.some(entry => entry.requestId === write!.requestId)
@@ -115,7 +116,7 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
       })
     }
     catch (failure) {
-      if (current !== generation) return
+      if (current !== generation || readWriteEpoch !== writeEpoch || view.busy) return
       if (failure instanceof PatrolWireFailure && [401, 403, 404].includes(failure.status)) {
         // An unresolved create has no schedule to read yet. Keep it so the same request can be sent again.
         if (failure.status === 404 && write?.path === root) { publish({ status: 'stale' }); return }
@@ -154,6 +155,7 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
   }
   async function submit(request: PendingWrite): Promise<boolean> {
     const current = generation
+    writeEpoch++
     write = request
     publish({ busy: true, error: '', notice: '', unresolved: null })
     let error = ''

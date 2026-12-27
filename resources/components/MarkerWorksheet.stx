@@ -12,6 +12,7 @@ const busy = state(false)
 const ready = state(false)
 const confirmingDiscard = state(false)
 const message = state('')
+const statusMessage = state('')
 const errorTarget = state<'code' | 'general'>('general')
 const download = state('')
 const enlarged = state(false)
@@ -27,6 +28,7 @@ const unknownBtn = useRef<HTMLButtonElement>('unknownBtn')
 const lastRemovedMark = state<MarkerPoint | null>(null)
 function setError(text: string, target: 'code' | 'general' = 'general') {
   errorTarget.set(target)
+  statusMessage.set('')
   message.set(text)
 }
 function clearError() {
@@ -51,7 +53,8 @@ async function folder(event: Event) {
   input.value = ''
   if (!files.length || busy() || photo()) return
   busy.set(true)
-  message.set('')
+  clearError()
+  statusMessage.set('')
   try {
     const queued = await labelQueue(files, frames())
     if (closed) return
@@ -59,9 +62,9 @@ async function folder(event: Event) {
     remaining.set(pending.length)
     failedPair.set(null)
     skippedPairs.set([])
-    if (!pending.length) message.set('All photos in this folder are already recorded.')
+    if (!pending.length) statusMessage.set('All photos in this folder are already recorded.')
   }
-  catch { if (!closed) message.set('Choose a visit folder with one folder per photo, each containing only image.png and manifest.json. Include all previously recorded pairs.') }
+  catch { if (!closed) setError('Choose a visit folder with one folder per photo, each containing only image.png and manifest.json. Include all previously recorded pairs.') }
   finally { if (!closed) busy.set(false) }
 }
 
@@ -69,7 +72,8 @@ async function nextPhoto() {
   const next = pending[0]
   if (!next || busy() || photo()) return
   busy.set(true)
-  message.set('')
+  clearError()
+  statusMessage.set('')
   failedPair.set(null)
   try {
     const image = await openLabelPhoto(next.pair)
@@ -83,7 +87,7 @@ async function nextPhoto() {
   catch {
     if (!closed) {
       failedPair.set(next.name)
-      message.set('Could not verify ' + next.name + '. Save your progress and check this pair, or skip it to continue the folder queue.')
+      setError('Could not verify ' + next.name + '. Save your progress and check this pair, or skip it to continue the folder queue.')
     }
   }
   finally { if (!closed) busy.set(false) }
@@ -95,14 +99,16 @@ function skipBrokenPair() {
   remaining.set(pending.length)
   failedPair.set(null)
   skippedPairs.set([...skippedPairs(), broken.name])
-  message.set(`Skipped unreadable pair ${broken.name}.`)
+  clearError()
+  statusMessage.set(`Skipped unreadable pair ${broken.name}.`)
 }
 
 function unload() {
   pending = []
   remaining.set(0)
   failedPair.set(null)
-  message.set('')
+  clearError()
+  statusMessage.set('')
 }
 onDestroy(() => { closed = true; releaseMarkerUrl(photo()?.url ?? ''); releaseMarkerUrl(download()) })
 
@@ -119,7 +125,8 @@ async function load(event: Event, resume: boolean) {
   input.value = ''
   if (!files.length || busy() || photo()) return
   busy.set(true)
-  message.set('')
+  clearError()
+  statusMessage.set('')
   try {
     if (resume) {
       if (frames().length || files.length !== 1) throw new Error()
@@ -291,6 +298,7 @@ function finish(unknown: boolean) {
     <div><p class="text-emerald-200 text-sm">Field 6 · Independent review</p><h1 id="marker-title" class="mt-1 font-semibold text-3xl">Survey marks</h1></div>
     <p id="count" class="text-sm" role="status">{{ frames().length }} {{ frames().length === 1 ? 'photo' : 'photos' }} recorded · {{ frames().filter(f => f.marks === null).length }} unsure</p>
   </div>
+  <p :if="statusMessage()" id="marker-status" role="status" class="py-3 text-emerald-200">{{ statusMessage() }}</p>
   <p :if="message()" id="marker-error" role="alert" class="py-3 text-amber-200">{{ message() }}</p>
   <div :if="!photo()" class="grid gap-6 mt-6 max-w-2xl">
     <p>Work from the corrected photo and your independent field notes. Keep the scan and planned IDs closed. Record every photo, including empty or uncertain ones.</p>

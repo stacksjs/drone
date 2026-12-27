@@ -43,18 +43,28 @@ const sectorBoardError = derived(() => {
 })
 
 let lastReset = -1, lastRoster = ''
+let confirmActionTrigger: HTMLButtonElement | null = null
 effect(() => {
   if (workspace().reset !== lastReset) {
     lastReset = workspace().reset
-    sectorRecipient.set(''); chances.set({}); contactMinutes.set(15); offerMinutes.set(5); sectorsPerMember.set(1); sectorCoverage.set(1); confirmOpen.set(false); confirmAction.set(null)
+    sectorRecipient.set(''); chances.set({}); contactMinutes.set(15); offerMinutes.set(5); sectorsPerMember.set(1); sectorCoverage.set(1); confirmOpen.set(false); confirmAction.set(null); confirmActionTrigger = null
   }
 })
 effect(() => {
   const snapshot = current()
   if (snapshot) {
     if (snapshot.sectors.opened) confirmOpen.set(false)
+    const pending = confirmAction()
+    if (pending && (!snapshot.sectors.opened || !snapshot.sectors.sectors.some(row => row.id === pending.sectorId && row.actions.includes(pending.kind)))) {
+      confirmAction.set(null)
+      confirmActionTrigger = null
+    }
     const roster = JSON.stringify(snapshot.recipients)
     if (roster !== lastRoster) { lastRoster = roster; sectorRecipient.set('') }
+  }
+  else if (confirmAction()) {
+    confirmAction.set(null)
+    confirmActionTrigger = null
   }
 })
 onDestroy(() => { unsubscribe() })
@@ -88,13 +98,15 @@ function confirmOpenSectors() {
   const sectors = current()?.incident.config.sectors ?? []
   void model.openSectors({ chances: sectors.map(sector => ({ sectorId: sector.id, chance: Number(chances()[sector.id] ?? '0') / 100 })), contactTimeoutSeconds: Number(contactMinutes()) * 60, offerSeconds: Number(offerMinutes()) * 60, maxSectorsPerMember: Number(sectorsPerMember()) })
 }
-function sectorAction(sectorId: string, kind: SectorRow['actions'][number]) {
+function sectorAction(sectorId: string, kind: SectorRow['actions'][number], event?: Event) {
   if (kind === 'revoke' || kind === 'release' || kind === 'find') {
+    confirmActionTrigger = (event?.currentTarget as HTMLButtonElement | null) ?? null
     confirmAction.set({ sectorId, kind })
     void nextTick(() => confirmActionBtn.current?.focus())
     return
   }
   confirmAction.set(null)
+  confirmActionTrigger = null
   if (kind === 'report') {
     if (!validSectorCoverage()) return
     void model.changeSector({ kind, sectorId, coverage: Number(sectorCoverage()) })
@@ -104,10 +116,17 @@ function sectorAction(sectorId: string, kind: SectorRow['actions'][number]) {
   const recipient = current()?.recipients?.entries.find(member => `${member.userId}:${member.role}:${member.membershipVersion}` === sectorRecipient())
   if (recipient) void model.changeSector({ kind, sectorId, recipientUserId: recipient.userId, recipientMembershipVersion: recipient.membershipVersion })
 }
+function cancelSectorAction() {
+  const trigger = confirmActionTrigger
+  confirmAction.set(null)
+  confirmActionTrigger = null
+  void nextTick(() => trigger?.focus())
+}
 function confirmSectorAction() {
   const pending = confirmAction()
   if (!pending) return
   confirmAction.set(null)
+  confirmActionTrigger = null
   void model.changeSector({ kind: pending.kind, sectorId: pending.sectorId })
 }
 </script>
@@ -149,10 +168,10 @@ function confirmSectorAction() {
             <div><dt class="text-neutral-400">Reported coverage</dt><dd class="mt-1">{{ sector.coverage.toFixed(2) }}</dd></div>
             <div><dt class="text-neutral-400">Chance the subject is here</dt><dd class="mt-1">{{ sectorPercent(sector.remainingChance) }}</dd></div>
           </dl>
-          <div class="flex flex-wrap gap-3 mt-4"><button :for="action in sector.actions" :key="action" type="button" @click="sectorAction(sector.id, action)" :disabled="!ready() || (action === 'offer' && !sectorRecipient()) || (action === 'report' && !validSectorCoverage())" :aria-label="`${sectorActionText(action)} for ${sector.id}`" :data-sector-action="action" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">{{ sectorActionText(action) }}</button></div>
+          <div class="flex flex-wrap gap-3 mt-4"><button :for="action in sector.actions" :key="action" type="button" @click="sectorAction(sector.id, action, $event)" :disabled="!ready() || (action === 'offer' && !sectorRecipient()) || (action === 'report' && !validSectorCoverage())" :aria-label="`${sectorActionText(action)} for ${sector.id}`" :data-sector-action="action" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">{{ sectorActionText(action) }}</button></div>
           <div :if="confirmAction()?.sectorId === sector.id" class="flex flex-wrap gap-3 items-center mt-3">
             <button ref="confirmActionBtn" type="button" @click="confirmSectorAction()" :disabled="!ready()" :aria-label="`Confirm ${sectorActionText(confirmAction()!.kind).toLowerCase()} for ${sector.id}`" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-amber-200 disabled:opacity-40">Confirm {{ sectorActionText(confirmAction()!.kind).toLowerCase() }}</button>
-            <button type="button" @click="confirmAction.set(null)" :aria-label="`Cancel ${sectorActionText(confirmAction()!.kind).toLowerCase()} for ${sector.id}`" class="px-3 py-2.5 min-h-11 text-sm underline focus-visible:outline-emerald-200">Cancel</button>
+            <button type="button" @click="cancelSectorAction()" :aria-label="`Cancel ${sectorActionText(confirmAction()!.kind).toLowerCase()} for ${sector.id}`" class="px-3 py-2.5 min-h-11 text-sm underline focus-visible:outline-emerald-200">Cancel</button>
           </div>
           <p :if="sector.actions.includes('offer') && !sectorRecipient()" class="mt-2 text-neutral-400 text-xs">Choose a member in Offer to above before offering this sector.</p>
         </li>

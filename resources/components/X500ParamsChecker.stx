@@ -7,13 +7,24 @@ const controller = state<X500ControllerModel>('pixhawk-6c')
 const includePm02 = state(true)
 const paramsText = state('')
 const checkedParamsText = state('')
-const paramsReview = state<Px4BrowserReviewResult | null>(null)
 const paramsError = state('')
 const loadingParams = state(false)
 const paramsFile = useRef<HTMLInputElement>('paramsFile')
 
 const activeReceiverNote = derived(() => x500ReceiverNotes[controller()])
 const activeParams = derived(() => includePm02() ? [...x500CoreParams, ...x500Pm02Params] : [...x500CoreParams])
+const paramsEval = derived<{ review: Px4BrowserReviewResult | null, error: string }>(() => {
+  const checked = checkedParamsText()
+  if (!checked) return { review: null, error: '' }
+  try {
+    return { review: reviewPx4ParamsText(checked, { pm02: includePm02() }), error: '' }
+  }
+  catch (failure) {
+    return { review: null, error: failure instanceof Error ? failure.message : 'Unable to parse QGroundControl parameter export' }
+  }
+})
+const paramsReview = derived(() => paramsEval().review)
+const displayedParamsError = derived(() => paramsError() || paramsEval().error)
 const fixPatch = derived(() => {
   const rev = paramsReview()
   if (!rev || rev.concerns.length === 0) return null
@@ -24,35 +35,12 @@ function runParamsCheck() {
   const raw = paramsText().trim()
   if (!raw) {
     checkedParamsText.set('')
-    paramsReview.set(null)
     paramsError.set('Paste a QGroundControl .params export or choose a local file first.')
     return
   }
-  try {
-    paramsReview.set(reviewPx4ParamsText(raw, { pm02: includePm02() }))
-    checkedParamsText.set(raw)
-    paramsError.set('')
-  }
-  catch (failure) {
-    checkedParamsText.set('')
-    paramsReview.set(null)
-    paramsError.set(failure instanceof Error ? failure.message : 'Unable to parse QGroundControl parameter export')
-  }
+  paramsError.set('')
+  checkedParamsText.set(raw)
 }
-
-effect(() => {
-  const pm02 = includePm02()
-  const checked = checkedParamsText()
-  if (!checked) return
-  try {
-    paramsReview.set(reviewPx4ParamsText(checked, { pm02 }))
-    paramsError.set('')
-  }
-  catch (failure) {
-    paramsReview.set(null)
-    paramsError.set(failure instanceof Error ? failure.message : 'Unable to parse QGroundControl parameter export')
-  }
-})
 
 let paramsReadEpoch = 0
 async function openParamsFile(event: Event) {
@@ -73,7 +61,6 @@ async function openParamsFile(event: Event) {
     if (epoch === paramsReadEpoch) {
       paramsText.set('')
       checkedParamsText.set('')
-      paramsReview.set(null)
       paramsError.set(failure instanceof Error ? failure.message : 'Unable to read the selected file.')
     }
   }
@@ -83,9 +70,8 @@ async function openParamsFile(event: Event) {
 }
 
 function invalidateParams() {
-  if (checkedParamsText() || paramsReview() || paramsError()) {
+  if (checkedParamsText() || paramsError()) {
     checkedParamsText.set('')
-    paramsReview.set(null)
     paramsError.set('')
   }
 }
@@ -95,7 +81,6 @@ function clearParams() {
   loadingParams.set(false)
   paramsText.set('')
   checkedParamsText.set('')
-  paramsReview.set(null)
   paramsError.set('')
   void nextTick(() => paramsFile.current?.focus())
 }
@@ -171,15 +156,15 @@ onDestroy(() => { paramsReadEpoch++ })
 
     <div class="mt-4">
       <label for="qgc-params-text" class="block mb-2 text-neutral-400 text-xs">Or paste parameter export lines directly</label>
-      <textarea id="qgc-params-text" x-model="paramsText" @input="invalidateParams()" :aria-invalid="!!paramsError()" :aria-describedby="paramsError() ? 'qgc-params-error' : undefined" rows="5" placeholder="# Onboard parameters for Vehicle 1&#10;# Stack: PX4 Pro&#10;# Version: 1.18.0 Stable" class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
+      <textarea id="qgc-params-text" x-model="paramsText" @input="invalidateParams()" :aria-invalid="!!displayedParamsError()" :aria-describedby="displayedParamsError() ? 'qgc-params-error' : undefined" rows="5" placeholder="# Onboard parameters for Vehicle 1&#10;# Stack: PX4 Pro&#10;# Version: 1.18.0 Stable" class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200"></textarea>
       <div class="flex flex-wrap gap-3 mt-3">
         <button type="button" @click="runParamsCheck()" :disabled="loadingParams()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ loadingParams() ? 'Reading file...' : 'Check parameters' }}</button>
-        <button :if="paramsText() || paramsReview() || paramsError()" type="button" @click="clearParams()" class="px-4 py-2.5 min-h-11 text-neutral-400 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear</button>
+        <button :if="paramsText() || paramsReview() || displayedParamsError()" type="button" @click="clearParams()" class="px-4 py-2.5 min-h-11 text-neutral-400 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear</button>
       </div>
     </div>
 
     <p :if="loadingParams()" role="status" class="mt-4 text-emerald-200 text-sm">Reading and checking QGroundControl parameter export...</p>
-    <p :if="paramsError()" id="qgc-params-error" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ paramsError() }}</p>
+    <p :if="displayedParamsError()" id="qgc-params-error" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ displayedParamsError() }}</p>
 
     <div :if="paramsReview()" class="mt-6 p-5 space-y-4 bg-neutral-900 border border-neutral-700 rounded-lg">
       <div class="flex flex-wrap gap-4 items-baseline justify-between">

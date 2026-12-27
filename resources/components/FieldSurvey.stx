@@ -39,6 +39,7 @@ function showHeading(angle: string) {
     releaseField(downloads())
     downloads.set(next)
     fieldPlan.set(plan)
+    rejectedStart.set('')
     fieldError.set('')
   }
   catch (failure) {
