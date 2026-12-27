@@ -116,6 +116,6 @@ async function publishReview(directory: string, route: string, history: string, 
   const files = entries.map(entry => ({ path: entry.path, sha256: pestHash(entry.contents), bytes: Buffer.byteLength(entry.contents) }))
   const manifest = JSON.stringify({ profile: report.plan.profile, files }) + '\n'
   progress?.('publication')
-  await writeCompletedArtifact(directory, entries, manifest)
+  await writeCompletedArtifact(directory, entries, manifest, { owned: true })
   return { kind: 'canopy-loss-review', ...summary, ...sampling, pending: pending.length, manifestSha256: pestHash(manifest) }
 }

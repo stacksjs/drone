@@ -42,6 +42,11 @@ function apply(matrix: number[], x: SensorVector): SensorVector {
 }
 
 export function applyMagnetometerCalibration(calibration: MagnetometerCalibration, raw: SensorVector): SensorVector {
+  if (!calibration || !Array.isArray(calibration.softIron) || calibration.softIron.length !== 9 || !calibration.softIron.every(Number.isFinite)
+    || !Array.isArray(calibration.hardIronGauss) || calibration.hardIronGauss.length !== 3 || !calibration.hardIronGauss.every(Number.isFinite)
+    || !Array.isArray(raw) || raw.length !== 3 || !raw.every(Number.isFinite)) {
+    throw new RangeError('Invalid magnetometer calibration or sample')
+  }
   return apply(calibration.softIron, [raw[0] - calibration.hardIronGauss[0], raw[1] - calibration.hardIronGauss[1], raw[2] - calibration.hardIronGauss[2]])
 }
 

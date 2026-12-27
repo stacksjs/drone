@@ -27,7 +27,10 @@ async function evidenceDigest(path: string, remainingBytes: number): Promise<{ s
     const hash = createHash('sha256'), chunk = new Uint8Array(65536)
     for (let total = 0; ;) {
       const { bytesRead } = await file.read(chunk, 0, chunk.length, null)
-      if (!bytesRead) return { sha256: hash.digest('hex'), bytes: total }
+      if (!bytesRead) {
+        if (total < 1 || total !== stat.size) throw new RangeError('Commissioning evidence size changed during its check')
+        return { sha256: hash.digest('hex'), bytes: total }
+      }
       total += bytesRead
       if (total > cap) throw new RangeError('Commissioning evidence grew during its check')
       hash.update(chunk.subarray(0, bytesRead))
@@ -46,15 +49,22 @@ export async function reviewCommissioningFolder(folder: string, expectedPlanSha2
   const recordText = await readMissionFile(join(root, 'record.json'), { preserveBom: true, maxBytes: commissioningLimits.fileBytes })
   const record = parseCommissioningRecord(recordText)
   if (record.planSha256 !== planSha256) throw new TypeError('The commissioning record belongs to another plan')
-  const claimed = new Map<string, string>()
+  const claimed = new Map<string, { path: string, sha256: string }>()
   for (const { path, sha256 } of record.results.flatMap(row => row.evidence)) {
-    if (claimed.has(path) && claimed.get(path) !== sha256) throw new TypeError('One evidence file has two digests')
-    claimed.set(path, sha256)
-    if (claimed.size > commissioningLimits.distinctEvidenceFiles) throw new RangeError('Commissioning evidence file count exceeds budget')
+    const key = path.toLowerCase()
+    const existing = claimed.get(key)
+    if (existing) {
+      if (existing.sha256 !== sha256) throw new TypeError('One evidence file has two digests')
+      if (existing.path !== path) throw new TypeError('Conflicting case aliases for commissioning evidence file')
+    }
+    else {
+      claimed.set(key, { path, sha256 })
+      if (claimed.size > commissioningLimits.distinctEvidenceFiles) throw new RangeError('Commissioning evidence file count exceeds budget')
+    }
   }
   const verifiedEvidence = new Set<string>()
   let remainingBytes = commissioningLimits.totalEvidenceBytes
-  for (const [path, sha256] of claimed) {
+  for (const { path, sha256 } of claimed.values()) {
     const result = await evidenceDigest(join(root, path), remainingBytes)
     if (result) {
       remainingBytes -= result.bytes

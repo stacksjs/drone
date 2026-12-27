@@ -123,8 +123,13 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
   const perMotorHoverGrams = Number((totalGrams / x500Ref.motorCount).toFixed(1))
   const companionAndPayloadGrams = resolved.companionGrams + resolved.extraPayloadGrams
 
-  const maxTotalThrustGrams = x500Ref.motorCount * x500Ref.propThrustLimitGramsPerMotor
+  const rawNominalVoltage = resolved.batteryCells * x500Ref.nominalCellVolts
+  const refVoltage4s = 4 * x500Ref.nominalCellVolts
+  // Lower-voltage packs reduce maximum static thrust roughly with (V / V_ref)^2; higher cell counts stay capped at the 4S rated prop ceiling.
+  const thrustVoltageScale = Math.min(1, Math.pow(rawNominalVoltage / refVoltage4s, 2))
+  const maxTotalThrustGrams = Math.round(x500Ref.motorCount * x500Ref.propThrustLimitGramsPerMotor * thrustVoltageScale)
   const seventyPercentThrustGrams = x500Ref.motorCount * x500Ref.seventyPercentThrustPerMotorGrams
+  const scaledSeventyPercentThrustGrams = seventyPercentThrustGrams * thrustVoltageScale
   // Conservative 70%-throttle planning ceiling for X500 v2 (around 2,500 g all-up with 4S pack).
   const maxRecommendedTakeoffGrams = 2500
   const remainingMarginGrams = Math.round(maxRecommendedTakeoffGrams - totalGrams)
@@ -133,9 +138,9 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
   const thrustToWeight = Number(rawThrustToWeight.toFixed(2))
   // Momentum-theory hover scaling: thrust scales roughly with power^(2/3) -> power scales with mass^(3/2).
   const massRatioTo70 = totalGrams / seventyPercentThrustGrams
-  const estimatedHoverThrottlePercent = Number(Math.min(100, Math.max(15, 70 * Math.sqrt(massRatioTo70))).toFixed(1))
+  const throttleRatioTo70 = scaledSeventyPercentThrustGrams > 0 ? totalGrams / scaledSeventyPercentThrustGrams : Infinity
+  const estimatedHoverThrottlePercent = Number(Math.min(100, Math.max(15, 70 * Math.sqrt(throttleRatioTo70))).toFixed(1))
 
-  const rawNominalVoltage = resolved.batteryCells * x500Ref.nominalCellVolts
   const nominalVoltage = Number(rawNominalVoltage.toFixed(2))
   const rawNominalWh = (resolved.batteryMah / 1000) * rawNominalVoltage
   const nominalWh = Number(rawNominalWh.toFixed(2))
@@ -144,7 +149,6 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
 
   // Reference propulsion power at 70% thrust on the 4S baseline (14.8 V); mechanical hover power
   // depends on airframe mass, so lower cell voltage draws proportionally higher current.
-  const refVoltage4s = 4 * x500Ref.nominalCellVolts
   const refPropulsionWattsAt70 = x500Ref.motorCount * x500Ref.seventyPercentAmpsPerMotor * refVoltage4s
   const hoverPropulsionWatts = refPropulsionWattsAt70 * Math.pow(massRatioTo70, 1.5)
   const hoverPropulsionAmps = hoverPropulsionWatts / rawNominalVoltage

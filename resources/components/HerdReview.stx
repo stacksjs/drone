@@ -40,6 +40,9 @@ const formError = state('')
 const busy = state(false)
 const enlarged = state(false)
 const confirmClear = state(false)
+const lastRemovedMark = state<{ mark: HerdMark, index: number } | null>(null)
+const clearReviewBtn = useRef<HTMLButtonElement>('clearReviewBtn')
+const discardCountBtn = useRef<HTMLButtonElement>('discardCountBtn')
 let generation = 0
 function invalidate() {
   releaseHerdFile(download())
@@ -58,8 +61,31 @@ function edit(active: boolean) {
 function removeSelected() {
   const index = selected()
   if (index === undefined || moving()) return
+  const removed = marks()[index]
+  if (!removed) return
+  lastRemovedMark.set({ mark: removed, index })
   marks.set(marks().filter((_, i) => i !== index))
   edit(false)
+}
+function undoRemoveSelected() {
+  const removed = lastRemovedMark()
+  if (!removed || editing()) return
+  invalidate()
+  const current = marks()
+  const insertAt = Math.min(removed.index, current.length)
+  if (!current.some(item => item.x === removed.mark.x && item.y === removed.mark.y)) {
+    const next = [...current.slice(0, insertAt), removed.mark, ...current.slice(insertAt)]
+    marks.set(next)
+  }
+  lastRemovedMark.set(null)
+}
+function openConfirmClear() {
+  confirmClear.set(true)
+  void nextTick(() => discardCountBtn.current?.focus())
+}
+function cancelConfirmClear() {
+  confirmClear.set(false)
+  void nextTick(() => clearReviewBtn.current?.focus())
 }
 function reset() {
   generation++
@@ -68,6 +94,7 @@ function reset() {
   image.set('')
   sheet.set(null)
   marks.set([])
+  lastRemovedMark.set(null)
   busy.set(false)
   enlarged.set(false)
   cursorX.set(0.5)
@@ -152,10 +179,10 @@ function prepare(event: Event) {
     <div :if="!sheet()" class="mt-5">
       <p class="text-neutral-300">Select herd-sheet.json and view.png from the blind folder together. To resume, include your saved marks. Confirm the review details again before exporting.</p>
       <label for="herd-files" class="block mb-2 mt-5 text-sm">Worksheet, photograph and optional saved marks</label>
-      <input ref="herdFiles" type="file" multiple accept=".json,.png" id="herd-files" :disabled="busy()" @change="load($event)" class="p-3 w-full border border-neutral-600 rounded">
+      <input ref="herdFiles" type="file" multiple accept=".json,.png" id="herd-files" :disabled="busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'herd-error' : undefined" @change="load($event)" class="p-3 w-full border border-neutral-500 rounded">
       <label for="herd-jpeg" class="block mb-2 mt-6 font-medium">Count in a single JPEG instead</label>
       <p class="mb-2 text-neutral-300 text-sm">Choose a JPEG up to 16 MiB and 32 megapixels. You can include its saved photo marks. Locations stay in the image.</p>
-      <input type="file" multiple accept=".jpg,.jpeg,.json" id="herd-jpeg" :disabled="busy()" @change="load($event, true)" class="p-3 w-full border border-neutral-600 rounded">
+      <input type="file" multiple accept=".jpg,.jpeg,.json" id="herd-jpeg" :disabled="busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'herd-error' : undefined" @change="load($event, true)" class="p-3 w-full border border-neutral-500 rounded">
       <p :if="busy()" role="status" class="mt-3 text-emerald-200 text-sm">Checking photograph and worksheet files...</p>
       <p class="mt-3 text-neutral-400 text-sm">Open this page over HTTPS or localhost before going offline. Files stay in this tab. Closing or refreshing loses unsaved work.</p>
     </div>
@@ -168,6 +195,10 @@ function prepare(event: Event) {
         <button :if="editing()" type="button" @click="edit(false)" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel edit</button>
         <button :if="!editing()" type="button" @click="undo()" :disabled="!marks().length" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Undo last</button>
         <button type="button" :aria-pressed="enlarged()" @click="enlarged.set(!enlarged())" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ enlarged() ? 'Fit view' : 'Enlarge' }}</button>
+      </div>
+      <div :if="lastRemovedMark() && !editing()" role="status" class="flex flex-wrap gap-3 items-center mb-3 p-3 text-sm bg-neutral-900 border border-amber-300/60 rounded">
+        <span>Removed mark at {{ lastRemovedMark()?.mark.x }}, {{ lastRemovedMark()?.mark.y }} px.</span>
+        <button type="button" @click="undoRemoveSelected()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Undo remove</button>
       </div>
       <div :if="editing()" class="mb-3 p-3 bg-neutral-900 border border-amber-200 rounded">
         <p role="status" data-edit-status>{{ selected() === undefined ? 'Tap a mark to select it.' : 'Mark ' + ((selected() ?? 0) + 1) + (moving() ? ' · Tap the new centre.' : ' · Check the white ring before changing this mark.') }}</p>
@@ -190,19 +221,19 @@ function prepare(event: Event) {
       </div>
       <p :if="cursorActive() && sheet()" aria-live="polite" class="mt-2 font-mono text-neutral-300 text-xs">Keyboard cursor: {{ Math.min((sheet()?.width ?? 1) - 1, Math.floor(cursorX() * (sheet()?.width ?? 1))) }}, {{ Math.min((sheet()?.height ?? 1) - 1, Math.floor(cursorY() * (sheet()?.height ?? 1))) }} px</p>
       <form @submit.prevent="prepare($event)" @input="invalidate()" class="grid gap-4 mt-5" autocomplete="off">
-        <label>Observer ID<input name="observer" id="herd-observer" required :aria-invalid="!!formError()" :aria-describedby="formError() ? 'herd-form-error' : undefined" placeholder="observer-b" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
-        <label>Follow-up time in seconds<input name="seconds" id="herd-seconds" required :aria-invalid="!!formError()" :aria-describedby="formError() ? 'herd-form-error' : undefined" inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
-        <label>Visibility<select name="visibility" id="herd-visibility" required class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+        <label>Observer ID<input name="observer" id="herd-observer" required :aria-invalid="!!formError()" :aria-describedby="formError() ? 'herd-form-error' : undefined" placeholder="observer-b" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
+        <label>Follow-up time in seconds<input name="seconds" id="herd-seconds" required :aria-invalid="!!formError()" :aria-describedby="formError() ? 'herd-form-error' : undefined" inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
+        <label>Visibility<select name="visibility" id="herd-visibility" required :aria-invalid="!!formError()" :aria-describedby="formError() ? 'herd-form-error' : undefined" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
           <option value="">Choose visibility</option><option value="partial">Partial or uncertain</option><option value="full">{{ registered() ? 'Entire block visible' : 'Whole photo checked' }}</option>
         </select></label>
-        <label :if="registered()" class="flex gap-3 items-center py-2 min-h-11 cursor-pointer"><input id="herd-independent" name="independent" type="checkbox" value="yes" required> I counted independently before seeing the thermal results.</label>
+        <label :if="registered()" class="flex gap-3 items-center py-2 min-h-11 cursor-pointer"><input id="herd-independent" name="independent" type="checkbox" value="yes" required :aria-invalid="!!formError()" :aria-describedby="formError() ? 'herd-form-error' : undefined"> I counted independently before seeing the thermal results.</label>
         <button type="submit" :disabled="editing()" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Prepare count</button>
       </form>
       <a :if="download()" :href="download()" :download="registered() ? 'herd-marks.json' : 'herd-photo-marks.json'" data-herd-download class="inline-block mt-3 py-3 text-emerald-200 underline">Download marks</a>
-      <button :if="!confirmClear()" type="button" @click="confirmClear.set(true)" class="block mt-4 py-3 underline">Clear review</button>
+      <button :if="!confirmClear()" ref="clearReviewBtn" type="button" @click="openConfirmClear()" class="block mt-4 py-3 underline">Clear review</button>
       <div :if="confirmClear()" class="flex flex-wrap gap-4 items-center mt-4">
-        <button type="button" @click="reset()" class="py-3 text-amber-200 underline">Discard this count</button>
-        <button type="button" @click="confirmClear.set(false)" class="py-3 text-neutral-300 underline">Cancel</button>
+        <button ref="discardCountBtn" type="button" @click="reset()" class="py-3 text-amber-200 underline">Discard this count</button>
+        <button type="button" @click="cancelConfirmClear()" class="py-3 text-neutral-300 underline">Cancel</button>
       </div>
     </div>
     <p :if="formError() && !editing()" id="herd-form-error" data-herd-error role="alert" class="mt-4 text-red-200">{{ formError() }}</p>

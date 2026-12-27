@@ -1,6 +1,7 @@
 import { herdGridPaths, herdOverlay } from './herd-overlay'
 import { prepareHerdView } from './herd-view'
-import { compareHerdReference, herdMapMatches } from './herd-reference'
+import type { HerdReferencePoint } from './herd-reference'
+import { compareHerdReferenceWithPoints, herdMapMatches } from './herd-reference'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { registeredGeoTiff } from '../mapping/geotiff'
 import { utmPoint } from '../mapping/utm'
@@ -81,9 +82,8 @@ function coverage(report: Report) {
   return registeredGeoTiff({ ...report, samplesPerSide: 1 }, pixels)
 }
 
-function referenceMap(report: Report, reference: string, comparison: ReturnType<typeof compareHerdReference>) {
+function referenceMap(report: Report, points: readonly HerdReferencePoint[], comparison: ReturnType<typeof compareHerdReferenceWithPoints>['comparison']) {
   const matches = herdMapMatches(comparison)
-  const points: { pointId: string, eastMm: number, northMm: number }[] = JSON.parse(reference).points
   const features = points.map(({ pointId, eastMm, northMm }) => {
     const pair = matches.get(pointId)
     return {
@@ -108,7 +108,8 @@ export async function writeHerdReview(directory: string, block: string, patrol: 
   }
   const view = viewPath === undefined ? undefined : await prepareHerdView(report, viewPath, input)
   const reference = view ? view.reference : input
-  const comparison = reference === undefined ? undefined : compareHerdReference(report, reference)
+  const compared = reference === undefined ? undefined : compareHerdReferenceWithPoints(report, reference)
+  const comparison = compared?.comparison
   const assessment = { ...report, ...summary, history, comparison }
   const entries = [
     ...(view?.entries ?? []),
@@ -117,9 +118,9 @@ export async function writeHerdReview(directory: string, block: string, patrol: 
     { path: 'report.json', contents: JSON.stringify(assessment) + '\n' }, { path: 'inspection.svg', contents: inspectionMap(assessment) },
     { path: 'locations.geojson', contents: locations(report, history) },
     { path: 'coverage.tif', contents: coverage(report) },
-    ...(reference === undefined || !comparison ? [] : [
+    ...(reference === undefined || !compared || !comparison ? [] : [
       { path: 'reference.json', contents: reference },
-      { path: 'reference.geojson', contents: referenceMap(report, reference, comparison) },
+      { path: 'reference.geojson', contents: referenceMap(report, compared.points, comparison) },
     ]),
     ...(earlier === undefined ? [] : [{ path: 'history.json', contents: earlier }]),
   ]

@@ -16,7 +16,7 @@ interface IndexGrid {
 }
 
 /** Partition the actual exported Float32 values. Never fill holes or pad edge blocks. */
-export function indexBlocks(raw: string, values: Buffer, grid: IndexGrid) {
+export function indexBlocks(raw: string, values: Uint8Array, grid: IndexGrid) {
   const { width, height, pitchM, crs, source, visit, inputSha256 } = grid
   const rowPitch = grid.rowPitchM ?? pitchM
   if (!Number.isSafeInteger(width) || width < 1 || width > 16384
@@ -24,8 +24,11 @@ export function indexBlocks(raw: string, values: Buffer, grid: IndexGrid) {
     || !Number.isFinite(pitchM) || pitchM <= 0
     || !Number.isFinite(rowPitch) || rowPitch <= 0
     || !Number.isFinite(grid.westM) || !Number.isFinite(grid.northM)
-    || !(values instanceof Uint8Array) || values.length !== width * height * 4)
+    || !(values instanceof Uint8Array)
+    || (typeof SharedArrayBuffer !== 'undefined' && values.buffer instanceof SharedArrayBuffer)
+    || values.length !== width * height * 4)
     throw new RangeError('Invalid index grid')
+  const view = new DataView(values.buffer, values.byteOffset, values.byteLength)
   if (typeof raw !== 'string' || !/^[1-9]\d{0,4}$/.test(raw) || Number(raw) > 16384)
     throw new RangeError('Invalid block size')
   const pixels = Number(raw), columns = Math.ceil(width / pixels), rows = Math.ceil(height / pixels)
@@ -47,7 +50,7 @@ export function indexBlocks(raw: string, values: Buffer, grid: IndexGrid) {
       let observed = 0, sum = 0
       for (let j = y; j < bottom; j++) {
         for (let i = x; i < right; i++) {
-          const value = values.readFloatLE(4 * (j * width + i))
+          const value = view.getFloat32(4 * (j * width + i), true)
           if (!Number.isFinite(value)) continue
           observed++
           sum += value

@@ -270,7 +270,7 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
   placeInto([0, 0, homeDownM], home)
   const homeZ = look(exact, home.eastM, home.northM), besideHome = look(nearby, home.eastM, home.northM), reliefM = besideHome - homeZ
   const requiredClearanceM = request.clearanceM + request.verticalM, legs: TerrainLeg[] = []
-  let lowGround = Infinity, highGround = -Infinity, imagingUnknown = false, samples = 0, laneSamples = 0, overlapping = 0
+  let lowGround = Infinity, highGround = -Infinity, imagingUnknown = false, anyLost = false, samples = 0, laneSamples = 0, overlapping = 0
   const maxUnderSamples = 16384
   let underStride = 1
   const under: [number, number, number][] = []
@@ -309,17 +309,27 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
         under.push([stepPos[0], stepPos[1], homeZ - look(exact, here.eastM, here.northM)])
       }
     }
-    const ptEastM = hasLost ? lostEastM : atEastM, ptNorthM = hasLost ? lostNorthM : atNorthM
+    if (hasLost) anyLost = true
+    const tooLow = worst < requiredClearanceM
+    const ptEastM = tooLow ? atEastM : hasLost ? lostEastM : atEastM
+    const ptNorthM = tooLow ? atNorthM : hasLost ? lostNorthM : atNorthM
     const [longitude, latitude] = utmPoint(crs.id, ptEastM, ptNorthM)
-    legs.push({ id: leg.id, clearanceM: hasLost ? null : worst, status: hasLost ? 'unknown' : worst < requiredClearanceM ? 'too-low' : 'clear', at: { eastM: ptEastM, northM: ptNorthM, longitude, latitude } })
+    legs.push({
+      id: leg.id,
+      clearanceM: tooLow ? worst : hasLost ? null : worst,
+      status: tooLow ? 'too-low' : hasLost ? 'unknown' : 'clear',
+      at: { eastM: ptEastM, northM: ptNorthM, longitude, latitude },
+    })
   }
 
-  let known = true, minClearance = Infinity
-  for (const leg of legs) {
-    if (leg.clearanceM === null) { known = false; break }
-    if (leg.clearanceM < minClearance) minClearance = leg.clearanceM
+  const known = !anyLost
+  let minClearance = Infinity
+  if (known) {
+    for (const leg of legs) {
+      if (leg.clearanceM !== null && leg.clearanceM < minClearance) minClearance = leg.clearanceM
+    }
   }
-  const minimumClearanceM = known ? minClearance : null
+  const minimumClearanceM = known && Number.isFinite(minClearance) ? minClearance : null
   // Scale the planner's own bound by depth. On a declared slope that bound already includes some relief.
   const gsdAt = (heightM: number) => heightM <= lensM ? Infinity : plan.gsdM * (heightM - lensM) / plannedDepthM
   const imaging = imagingUnknown || !laneSamples ? null : { groundHeightM: [lowGround, highGround] as [number, number], gsdM: gsdAt(highGround), frontOverlap: overlapAt(config.overlap.front, lowGround), sideOverlap: overlapAt(config.overlap.side, lowGround), shareWithinOverlap: overlapping / laneSamples }

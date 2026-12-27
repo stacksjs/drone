@@ -102,6 +102,11 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
       lastClockMs = c.nowMs
       if (!c.enabled) {
         lastNow = null
+        stableSource = null
+        stableDecision = null
+        loiterCenter = null
+        landingTask = ''
+        approachDownM = null
         for (const pid of ratePid) pid.reset()
         for (const pid of velocityPid) pid.reset()
         hover.step(c)

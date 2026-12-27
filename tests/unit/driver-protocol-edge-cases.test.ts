@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { createCorrectionReader } from '../../resources/functions/drone/drivers/corrections'
-import { describeVehicleEvent, parseEventCatalog } from '../../resources/functions/drone/drivers/event-descriptions'
+import { describeVehicleEvent, eventCatalogLimits, parseEventCatalog } from '../../resources/functions/drone/drivers/event-descriptions'
 import { parseGimbalAttitude } from '../../resources/functions/drone/drivers/gimbal'
 import { parameterResponsePrefix, parseParameter } from '../../resources/functions/drone/drivers/messages'
 import { samePlan } from '../../resources/functions/drone/drivers/mission-items'
@@ -233,7 +233,7 @@ describe('Wave 4 MAVLink and driver protocol hardening', () => {
     // Event catalog rejects oversized templates.
     const oversized = new TextEncoder().encode(JSON.stringify({
       version: 2,
-      components: { '1': { namespace: 'px4', event_groups: { default: { events: { '1': { name: 'big', message: 'a'.repeat(5000) } } } } } },
+      components: { '1': { namespace: 'px4', event_groups: { default: { events: { '1': { name: 'big', message: 'a'.repeat(eventCatalogLimits.maxTemplateChars + 1) } } } } } },
     }))
     expect(() => parseEventCatalog(oversized)).toThrow('Invalid event description')
   })

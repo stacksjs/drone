@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import { buildRuntime } from '../../../resources/functions/drone/runtime/build'
 import { enrollRuntimeTrust } from '../../../resources/functions/drone/updates/enrollment'
 import { abandonRuntimeFirmwareTrial, createRuntimeTrustStore, inspectRuntimeFirmwareSlots, inspectRuntimeTrustStore, recoverRuntimeTrustStore, reserveRuntimeFirmwareCandidate, rollbackRuntimeFirmwareSlot, trialRuntimeFirmwareCandidate } from '../../../resources/functions/drone/updates/store'
-import { collectStream, reapPidGroup, runTestSpawnSync, waitForClose } from '../../helpers/spawn-isolated'
+import { collectStream, reapPidGroup, runBoundedProcess, runTestSpawnSync, waitForClose } from '../../helpers/spawn-isolated'
 import { repository, target } from './repository'
 
 type Reference = Parameters<typeof inspectRuntimeTrustStore>[0]
@@ -60,11 +60,12 @@ export async function qualifyHostSlotInterruptions(directory: string, project: s
       stdout = firstLine.value
       if (stdout.length > 4096) throw new Error('Host trial worker output exceeded bounds')
       const ready = JSON.parse(stdout.trim()); assert.equal(ready.ready, true); assert.equal(ready.phase, cut)
-      const contender = runTestSpawnSync(process.execPath, [import.meta.path, 'contend', file], { cwd: root, encoding: 'utf8', timeout: 10000 })
+      const contender = await runBoundedProcess(process.execPath, [import.meta.path, 'contend', file], { cwd: root, timeoutMs: 10000 })
       await writeFile(join(root, 'contender.stdout'), contender.stdout ?? '')
       await writeFile(join(root, 'contender.stderr'), contender.stderr ?? '')
-      await writeFile(join(root, 'contender.json'), JSON.stringify({ status: contender.status, signal: contender.signal, error: contender.error?.message }))
-      assert.equal(contender.status, 17)
+      await writeFile(join(root, 'contender.json'), JSON.stringify({ status: contender.code, signal: contender.signal, timedOut: contender.timedOut }))
+      assert.equal(contender.timedOut, false)
+      assert.equal(contender.code, 17)
       reapPidGroup(child.pid, 'SIGKILL'); const exit = await exited
       assert.equal(child.signalCode, 'SIGKILL'); assert.notEqual(exit, 0)
       const stopped = await inspectRuntimeFirmwareSlots(reference), confirmed = cut === 'runtime-confirmed'
@@ -89,7 +90,7 @@ export async function qualifyHostSlotInterruptions(directory: string, project: s
       assert.notEqual(rollback.knownGood!.health!.sessionId, stopped.knownGood!.health!.sessionId)
       assert.equal(rollback.installed!.id, rollback.knownGood!.id)
       assert.equal(rollback.physicalDeploymentAllowed, false)
-      results.push({ cut, exit, signal: child.signalCode, contender: contender.status, stoppedPhase: stopped.trial!.phase, confirmedBeforeCut: confirmed, recoveredWithoutPromotion: true, freshRollback: true })
+      results.push({ cut, exit, signal: child.signalCode, contender: contender.code, stoppedPhase: stopped.trial!.phase, confirmedBeforeCut: confirmed, recoveredWithoutPromotion: true, freshRollback: true })
     }
     finally {
       clearTimeout(timer)
@@ -104,4 +105,7 @@ export async function qualifyHostSlotInterruptions(directory: string, project: s
   return results
 }
 
-if (import.meta.main) await worker(Bun.argv[2]!, Bun.argv[3]!)
+if (import.meta.main) {
+  assert.equal(Bun.argv.length, 4, 'Usage: host-slot-interruptions.ts <hold|contend> <worker.json>')
+  await worker(Bun.argv[2]!, Bun.argv[3]!)
+}

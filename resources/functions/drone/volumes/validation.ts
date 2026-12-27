@@ -1,15 +1,12 @@
 import type { KnownSurface, SurfaceMetadata, SurfaceReference, VolumeBase, VolumeBoundary, VolumeReference, VolumeRequest, VolumeXY } from './types'
 import { isWgs84UtmCrs } from '../mapping/utm'
+import { expectPlainRecord } from '../shared/plain-data'
 import { volumeBounds, volumeBoundsOverlap, volumeCross2D, volumeGeometryEpsilon, volumeInsideRing, volumeIntersectConvex, volumeOnSegment, volumeSamePoint, volumeSegmentsTouch, volumeSignedArea } from './geometry'
 
 export const volumeLimits = Object.freeze({ vertices: 32768, primitives: 16384, gridCells: 32768, boundaryVertices: 64, holes: 8, integrationPieces: 32768, candidatePairs: 500000, clippingCandidates: 1000000 })
 function fail(message: string): never { throw new Error(`Volume input: ${message}`) }
 function object(input: unknown, name: string, keys: string[]): Record<string, unknown> {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) fail(`${name} must be an object`)
-  const out = input as Record<string, unknown>
-  if (Object.keys(out).some(key => !keys.includes(key))) fail(`${name} contains unsupported fields`)
-  if (keys.some(key => !Object.hasOwn(out, key))) fail(`${name} is missing required fields`)
-  return out
+  return expectPlainRecord(input, keys, () => fail(`${name} must be a plain object with exact required fields`))
 }
 function text(input: unknown, name: string): string {
   if (typeof input !== 'string' || !input.trim() || input.length > 1024 || /[\u0000-\u001f]/.test(input)) fail(`${name} must be nonempty bounded text`)
@@ -201,11 +198,15 @@ function canonicalBoundary(value: VolumeBoundary): string {
 }
 export function validateVolumeRequest(input: unknown): VolumeRequest {
   const r = object(input, 'request', ['version', 'id', 'surface', 'boundary', 'base', 'reference']); exact(r.version, 1, 'request version')
+  const reqId = text(r.id, 'request id')
   const surface = validateKnownSurface(r.surface), domain = boundary(r.boundary), plane = base(r.base)
   if (surface.metadata.provenance.evidence === 'synthetic' && plane.evidence !== 'synthetic') fail('synthetic surface cannot claim a physical base survey')
   let reference: VolumeReference | null = null
   if (r.reference !== null) {
     const v = object(r.reference, 'comparison reference', ['id', 'evidence', 'sourceSha256', 'surveyedAt', 'method', 'independence', 'reference', 'boundary', 'base', 'aboveBaseM3', 'belowBaseM3', 'volumeBoundM3'])
+    const refId = text(v.id, 'reference id')
+    const refSha256 = hash(v.sourceSha256)
+    const independence = literal(v.independence, 'reference independence', ['declared-independent', 'not-independent'])
     const refFrame = validateSurfaceReference(v.reference), refBoundary = boundary(v.boundary), refBase = base(v.base), evidence = literal(v.evidence, 'reference evidence', ['synthetic', 'operator-declared-survey'])
     if (JSON.stringify(refFrame) !== JSON.stringify(surface.metadata.reference)) fail('comparison CRS, datum, units or coordinate epoch mismatch')
     if (canonicalBoundary(refBoundary) !== canonicalBoundary(domain)) fail('comparison boundary mismatch')
@@ -215,8 +216,8 @@ export function validateVolumeRequest(input: unknown): VolumeRequest {
     if (surface.metadata.provenance.evidence === 'synthetic' && evidence !== 'synthetic') fail('synthetic surface cannot be promoted to surveyed comparison evidence')
     const surveyedAt = text(v.surveyedAt, 'reference survey date')
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(surveyedAt) || !Number.isFinite(Date.parse(surveyedAt)) || new Date(surveyedAt).toISOString().slice(0, 19) !== surveyedAt.slice(0, 19)) fail('reference surveyedAt must be a valid ISO UTC calendar date')
-    if (v.independence === 'declared-independent' && (v.id === surface.metadata.id || v.id === r.id || v.sourceSha256 === surface.metadata.provenance.sourceSha256)) fail('independent comparison requires a distinct source identity and digest')
-    reference = { id: text(v.id, 'reference id'), evidence, sourceSha256: hash(v.sourceSha256), surveyedAt, method: text(v.method, 'reference method'), independence: literal(v.independence, 'reference independence', ['declared-independent', 'not-independent']), reference: refFrame, boundary: refBoundary, base: refBase, aboveBaseM3: finite(v.aboveBaseM3, 'reference above volume', 0, 1e20), belowBaseM3: finite(v.belowBaseM3, 'reference below volume', 0, 1e20), volumeBoundM3: v.volumeBoundM3 === null ? null : finite(v.volumeBoundM3, 'reference bound', 0, 1e20) }
+    if (independence === 'declared-independent' && (refId === surface.metadata.id || refId === reqId || refSha256 === surface.metadata.provenance.sourceSha256)) fail('independent comparison requires a distinct source identity and digest')
+    reference = { id: refId, evidence, sourceSha256: refSha256, surveyedAt, method: text(v.method, 'reference method'), independence, reference: refFrame, boundary: refBoundary, base: refBase, aboveBaseM3: finite(v.aboveBaseM3, 'reference above volume', 0, 1e20), belowBaseM3: finite(v.belowBaseM3, 'reference below volume', 0, 1e20), volumeBoundM3: v.volumeBoundM3 === null ? null : finite(v.volumeBoundM3, 'reference bound', 0, 1e20) }
   }
-  return { version: 1, id: text(r.id, 'request id'), surface, boundary: domain, base: plane, reference }
+  return { version: 1, id: reqId, surface, boundary: domain, base: plane, reference }
 }

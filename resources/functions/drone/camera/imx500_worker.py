@@ -86,8 +86,8 @@ def payload_timestamp(metadata, boot_ns, mono_before_ns, mono_after_ns, not_befo
     if uncertainty_ms > 5:
         raise ValueError("Capture clock sampling uncertainty too large")
     captured_ms = (sensor_ns - boot_ns + mono_before_ns + (mono_after_ns - mono_before_ns) / 2) / 1000000
-    # Reject pre-trigger exposure even when the completed frame was queued after the command.
-    if captured_ms - exposure_us / 1000 - uncertainty_ms < not_before_ms:
+    # SensorTimestamp is start-of-exposure of the first row; reject pre-trigger exposure.
+    if captured_ms - uncertainty_ms < not_before_ms:
         return None
     return captured_ms, uncertainty_ms, exposure_us
 

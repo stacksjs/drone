@@ -57,6 +57,7 @@ export function unpackXz(input: Uint8Array, maximumBytes: number, options?: { re
   const indexEnd = end - 12 - 4
   if (input[at++] !== 0 || integer(indexEnd) !== records.length) bad('index does not match')
   for (const record of records) if (integer(indexEnd) !== record.unpadded || integer(indexEnd) !== record.unpacked) bad('index does not match')
+  if (indexEnd - at > 3) bad('index padding')
   while (at < indexEnd) if (input[at++] !== 0) bad('index padding')
   if (at !== indexEnd || crc32(input.subarray(indexAt, indexEnd)) !== view.getUint32(indexEnd, true)) bad('damaged index')
   return output.bytes().slice()

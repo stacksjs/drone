@@ -52,8 +52,8 @@ profile remains neutral-only. The owned [sensor pipeline](sensors.md),
 journals verified metadata and prepares owned image candidates. Physical board
 installation, persistent boot selection and recovery require separate qualification.
 The [library API](api.md) describes behavior extensions. The
-[shared vehicle contract](vehicles.md) covers quadcopter, fixed-wing, VTOL, ground,
-surface and subsea profiles. [Optional external drivers](drivers.md) have
+[shared vehicle contract](vehicles.md) covers quadcopter, fixed-wing, VTOL, airship,
+helicopter, spacecraft, ground, surface and subsea profiles. [Optional external drivers](drivers.md) have
 [acknowledged protocol services](driver-protocols.md); scripted peers are distinct
 from [firmware SITL](sitl.md) and physical testing.
 

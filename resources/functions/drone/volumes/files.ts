@@ -4,8 +4,12 @@ import { readBoundedBytes } from '@stacksjs/storage/bounded-text-file'
 async function readBinarySurfaceFile(path: string): Promise<Uint8Array> {
   try {
     if (typeof path !== 'string') throw new Error()
-    // The reader returns a view of a buffer with room for one more byte. Callers get exact bytes of their own.
-    return (await readBoundedBytes(path, { maxBytes: 8 * 1024 * 1024 })).slice()
+    const raw = await readBoundedBytes(path, { maxBytes: 8 * 1024 * 1024 })
+    if (raw.byteOffset === 0 && raw.byteLength === raw.buffer.byteLength
+      && !(typeof SharedArrayBuffer !== 'undefined' && raw.buffer instanceof SharedArrayBuffer)) {
+      return raw
+    }
+    return raw.slice()
   }
   catch { throw new Error('binary-surface-file-unavailable') }
 }

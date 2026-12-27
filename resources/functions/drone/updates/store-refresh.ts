@@ -54,7 +54,7 @@ function workingCache(db: Database, generation: number) {
   const path = mkdtempSync(join(tmpdir(), 'drone-update-refresh-'))
   try {
     for (const row of activeMetadata(db, generation)) {
-      if (!/^[a-z0-9][a-z0-9._-]{0,179}$/i.test(row.role)) throw new Error('Unsafe protected metadata role')
+      if (!/^[a-z0-9][a-z0-9._-]{0,179}$/.test(row.role)) throw new Error('Unsafe protected metadata role')
       writeExclusive(join(path, `${row.role}.json`), checkedMetadataBytes(row))
     }
     return path
@@ -70,7 +70,7 @@ function invalidateActiveCache(cache: string) {
 }
 function commitMetadata(db: Database, binding: Binding, attempt: string, ordinal: number, role: string, bytes: Buffer) {
   validateMetadata(bytes)
-  if (bytes.length > metadataLimit || !/^[a-z0-9][a-z0-9._-]{0,179}$/i.test(role)) throw new Error('Invalid verified metadata observation')
+  if (bytes.length > metadataLimit || !/^[a-z0-9][a-z0-9._-]{0,179}$/.test(role)) throw new Error('Invalid verified metadata observation')
   const version = object(object(parseJsonText(bytes.toString('utf8'), { rejectDuplicateKeys: true })).signed).version as number
   const current = state(db, binding), rows = activeMetadata(db, current.generation), prior = rows.find(row => row.role === role)!
   const root = rows.find(row => row.role === 'root')!
@@ -130,7 +130,7 @@ export async function refreshAndComplete<T>(options: RefreshOptions, complete: (
       const fetcher = {
         async downloadBytes(url: string, limit: number) {
           const address = new URL(url), relPath = address.pathname.slice('/metadata/'.length)
-          if (address.origin !== 'https://offline.invalid' || !address.pathname.startsWith('/metadata/') || address.search || address.hash || !/^(?:[0-9]+\.)?[a-z0-9][a-z0-9._-]{0,179}\.json$/i.test(relPath) || requests >= 64) throw new Error('Unsupported or excessive metadata request')
+          if (address.origin !== 'https://offline.invalid' || !address.pathname.startsWith('/metadata/') || address.search || address.hash || !/^(?:[0-9]+\.)?[a-z0-9][a-z0-9._-]{0,179}\.json$/.test(relPath) || requests >= 64) throw new Error('Unsupported or excessive metadata request')
           safePath(relPath)
           let bytes: Buffer | null = null
           try { bytes = repositoryFile(source, `metadata/${relPath}`, Math.min(limit, metadataLimit)); validateMetadata(bytes) }

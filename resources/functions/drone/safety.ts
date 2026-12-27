@@ -75,7 +75,11 @@ export function decide(input: {
   if (horizontalDistance(t.position, target.position) < limits.minSeparationMeters) return hold('Minimum target separation reached')
   let requested
   try {
-    requested = behavior.velocity(structuredClone({ telemetry: t, target, nowMs }))
+    requested = behavior.velocity({
+      telemetry: { ...t, position: { ...t.position }, velocity: { ...t.velocity } },
+      target: { ...target, position: { ...target.position } },
+      nowMs,
+    })
   }
   catch {
     return hold('Behavior failed')

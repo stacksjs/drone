@@ -11,9 +11,9 @@ assert(basename(root).startsWith('drone-incident-access-'))
 const data = JSON.parse(await readFile(join(root, 'credentials.json'), 'utf8')) as { url: string, key: string, sourceDigest: string, senderToken: string, recipientToken: string, recipientId: number, control: string, capture: { id: string, width: number }, pixel: number }
 assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(data.url))
 const control = async (action: BrowserControlAction): Promise<any> => requestWorkspaceControl(data, action)
-const browser = await startWorkspaceBrowser(root)
 const evidence = process.env.WORKSPACE_BROWSER_EVIDENCE ?? join(root, 'evidence')
 await mkdir(evidence, { recursive: true })
+const browser = await startWorkspaceBrowser(root)
 const watchdog = setTimeout(() => { console.error('QA isolated browser watchdog expired'); void browser.close().finally(() => process.exit(1)) }, 85000)
 try {
   console.log('QA browser started; checking no-JavaScript fallback')
@@ -73,7 +73,7 @@ try {
   console.log('QA review committed; opening sector board')
   const sectorStatus = (page: typeof first, text: string) => page.wait(`document.querySelector('[data-sector-status]')?.textContent.trim() === '${text}'`, `Sector must show ${text}`)
   await second.wait("document.querySelector('[data-sector-panel]')?.textContent.includes('The coordinator has not opened the sector board.')", 'A member cannot open the board')
-  await first.fill('[data-sector-chance]', '60'); await first.click('Open sector board')
+  await first.fill('[data-sector-chance]', '60'); await first.click('Open sector board'); await first.click('Confirm open sector board')
   await sectorStatus(first, 'Nobody is responsible'); await sectorStatus(second, 'Nobody is responsible')
   await first.fill('#sector-recipient', `${data.recipientId}:reviewer:1`); await first.click('Offer')
   await sectorStatus(second, 'Offered, not accepted yet')
@@ -99,25 +99,26 @@ try {
   await second.wait("document.body.textContent.includes('coordinator') && !document.querySelector('#incident-acknowledgement')", 'Native handover acceptance must update authority')
   // Becoming coordinator ends the earlier membership, so the sector waits for an explicit decision.
   await sectorStatus(second, 'The responsible member left or changed role')
-  await second.click('Revoke responsibility'); await sectorStatus(second, 'Nobody is responsible')
+  await second.click('Revoke responsibility'); await second.click('Confirm revoke responsibility'); await sectorStatus(second, 'Nobody is responsible')
   // A long unsubmitted note survives the normal bounded 30-second stream renewal.
   await second.fill('#incident-note', 'Human draft survives normal stream renewal')
   console.log('QA handover committed; awaiting 30s stream renewal')
   const baseline = await control('status')
-  const waitStart = Date.now()
+  const waitStartWall = Date.now()
+  const waitStart = performance.now()
   await Bun.sleep(30000)
   let status = await control('status')
   const renewalDeadline = waitStart + 36000
-  while (status.recipientStreams <= baseline.recipientStreams && Date.now() < renewalDeadline) {
+  while (status.recipientStreams <= baseline.recipientStreams && performance.now() < renewalDeadline) {
     await Bun.sleep(250)
     status = await control('status')
   }
-  console.log(`QA renewal elapsed ms: ${Date.now() - waitStart}`)
+  console.log(`QA renewal elapsed ms: ${Math.round(performance.now() - waitStart)}`)
   console.log(`QA actual native recipient streams: ${status.recipientStreams}`)
   await second.checkLiveness()
   assert(status.recipientStreams > baseline.recipientStreams, 'Actual native stream must reconnect during the measured lifetime window')
   const starts = status.recipientStreamStarts as number[]
-  assert(starts.slice(baseline.recipientStreams).some((start, index) => start >= waitStart && start - starts[baseline.recipientStreams + index - 1]! >= 30000), 'Measured renewal must follow an actual default30s stream lifetime')
+  assert(starts.slice(baseline.recipientStreams).some((start, index) => start >= waitStartWall && start - starts[baseline.recipientStreams + index - 1]! >= 30000), 'Measured renewal must follow an actual default30s stream lifetime')
   await second.wait("document.querySelector('[data-workspace-status]')?.textContent.trim() === 'current'", 'Normal stream lifetime must reconnect with current authority')
   assert.equal(await second.evaluate("document.querySelector('#incident-note')?.value"), 'Human draft survives normal stream renewal')
   await second.evaluate('scrollTo(0,0)')

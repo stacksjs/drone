@@ -76,7 +76,7 @@ export async function captureSlot(path: string, digest: string, flight: string, 
   if (!(await lstat(root)).isDirectory()) throw new Error('Capture root must be a directory')
   const receipt = await open(target + '.receipt.json', 'wx', 0o600)
   try {
-    const parent = await open(root, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0))
+    const parent = await open(root, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | constants.O_NOFOLLOW)
     try { await parent.sync() }
     finally { await parent.close() }
     const sessionId = slotPrefix(digest, entry.directory) + randomUUID()

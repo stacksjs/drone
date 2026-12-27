@@ -87,7 +87,9 @@ export function createPayloadCaptureSession(options: { adapter: CameraPayloadAda
         lastNow = receivedAtMs
         const association = poses.associate(ack, revision)
         if (requirePose && association.status !== 'associated') throw new PayloadCaptureError('pose', 'Capture completed but no qualified pose association is available')
-        const jpeg = Uint8Array.from(ack.jpeg), sha256 = createHash('sha256').update(jpeg).digest('hex')
+        if (!(ack.jpeg instanceof Uint8Array) || (typeof SharedArrayBuffer !== 'undefined' && ack.jpeg.buffer instanceof SharedArrayBuffer))
+          throw new PayloadCaptureError('invalid', 'Capture image must be unshared bytes')
+        const jpeg = new Uint8Array(ack.jpeg), sha256 = createHash('sha256').update(jpeg).digest('hex')
         return { version: 1 as const, requestId: `${descriptor.sessionId}:${request.sequence}`, camera: structuredClone(descriptor), command: request, capturedAtMs: ack.capturedAtMs, acknowledgedAtMs: ack.acknowledgedAtMs, receivedAtMs, clockUncertaintyMs: ack.clockUncertaintyMs, timestampReference: ack.timestampReference, exposureTimeUs: ack.exposureTimeUs, sensorTimingCalibrated: false as const, association, sha256, byteLength: jpeg.length, jpeg, physicalFlightEnabled: false as const }
       }
       catch (error) { close(); throw error }

@@ -10,6 +10,7 @@ export interface StartupProcessAdapter {
 
 type Probe = 'present' | 'missing' | 'denied' | 'unavailable'
 function rootProbe(pid: number): Probe {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return 'missing'
   try { process.kill(pid, 0); return 'present' }
   catch (error) {
     const code = browserFileErrorCode(error)

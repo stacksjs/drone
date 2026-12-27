@@ -3,6 +3,7 @@ import type { IncidentRow } from './policy'
 import { Gate } from '@stacksjs/auth/gate'
 import { PublicSafetyAccessError } from './errors'
 import { requireHandoverAccess } from './handover-policy'
+import { matchesGateUserId } from './policy'
 
 const verifiedSectorAccess = new WeakMap<object, { userId: number, key: string, ability: HandoverAbility }>()
 
@@ -17,11 +18,11 @@ export async function publicSafetySectorGate(user: unknown, key: string, ability
   if (preVerified && typeof preVerified === 'object') {
     const tagged = verifiedSectorAccess.get(preVerified)
     if (tagged && tagged.key === key && tagged.ability === ability) {
-      return !!user && typeof user === 'object' && 'id' in user && user.id === tagged.userId
+      return matchesGateUserId(user, tagged.userId)
     }
   }
   const access = await requireSectorAccess(key, ability)
-  return !!user && typeof user === 'object' && 'id' in user && user.id === access.principal.userId
+  return matchesGateUserId(user, access.principal.userId)
 }
 export async function authorizePublicSafetySector(key: string, ability: HandoverAbility): Promise<void> {
   const access = await requireSectorAccess(key, ability)

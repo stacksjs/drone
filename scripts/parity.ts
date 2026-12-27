@@ -61,6 +61,11 @@ export function localParityPath(root: string, path: string) {
   if (!path || isAbsolute(path) || rel.startsWith('..') || isAbsolute(rel)) throw new Error(`Unsafe parity path: ${path}`)
   return absolute
 }
+export function hasExecutableTestDeclaration(source: string, testName: string): boolean {
+  if (!testName.trim()) return false
+  const escapedName = testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(^|\\n)[ \\t]*test(?:\\.(?:concurrent|serial))?\\((['"])${escapedName}\\2`).test(source)
+}
 export function checkParityAudit(inventory: Inventory, issues: WorkItem[], audit: ParityAudit, root = process.cwd()) {
   const errors: string[] = []
   const entries = new Map<string, UpstreamEntry>()
@@ -134,10 +139,8 @@ export function checkParityAudit(inventory: Inventory, issues: WorkItem[], audit
     for (const e of c.evidence) {
       try {
         const file = localParityPath(root, e.testFile)
-        const escapedName = e.testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        const declarationPattern = new RegExp(`(^|\\n)[ \\t]*test(?:\\.[a-zA-Z]+)?\\('${escapedName}'`)
         if (!/^tests\/.*\.test\.ts$/.test(e.testFile) || !existsSync(file) || !e.testName.trim()
-          || !declarationPattern.test(readFileSync(file, 'utf8'))) errors.push(`Dangling executable evidence: ${c.id}`)
+          || !hasExecutableTestDeclaration(readFileSync(file, 'utf8'), e.testName)) errors.push(`Dangling executable evidence: ${c.id}`)
         if (!['unit', 'simulation', 'scripted-protocol', 'host-bench', 'sitl', 'hil', 'vehicle'].includes(e.kind)) errors.push(`Invalid evidence kind: ${c.id}`)
         const physical = ['sitl', 'hil', 'vehicle'].includes(e.kind)
         if (physical && (e.firmware.status !== 'tested' || !e.firmware.version || !sha.test(e.firmware.revision ?? '') || !e.artifact)) errors.push(`Missing firmware/environment evidence: ${c.id}`)
@@ -162,6 +165,11 @@ export function checkParityAudit(inventory: Inventory, issues: WorkItem[], audit
   }
 }
 export interface ParityEvidenceOptions { timeoutMs?: number, env?: Record<string, string | undefined> }
+export function matchesExactPassingTestOutput(output: string, testName: string): boolean {
+  if (!testName.trim()) return false
+  const escaped = testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?:^|\\n)(?:\\(pass\\)|✓) (?:[^\\n]* > )?${escaped}(?: \\[|\\r?\\n|$)`).test(output)
+}
 export async function runParityEvidence(audit: ParityAudit, root = process.cwd(), options: ParityEvidenceOptions = {}) {
   const results: { testFile: string, testName: string, kind: Evidence['kind'], testSha256: string, passed: boolean, detail: string }[] = []
   const seen = new Set<string>()
@@ -174,7 +182,7 @@ export async function runParityEvidence(audit: ParityAudit, root = process.cwd()
     try {
       const result = await runParityProcess([process.execPath, 'test', `./${e.testFile}`, '--test-name-pattern', `(?:^| )${escaped}$`], { cwd: root, env: options.env, timeoutMs: options.timeoutMs ?? 60000, stdoutBytes: 1_000_000, stderrBytes: 1_000_000, label: 'Parity evidence' })
       const output = `${result.stdout}\n${result.stderr}`
-      passed = result.exitCode === 0 && /\b1 pass\b/.test(output) && /\b0 fail\b/.test(output)
+      passed = result.exitCode === 0 && /\b1 pass\b/.test(output) && /\b0 fail\b/.test(output) && matchesExactPassingTestOutput(output, e.testName)
       detail = passed ? 'One selected behavior passed; evidence environment unchanged' : output.slice(-4000)
     }
     catch (error) { detail = (error instanceof Error ? error.message : String(error)).slice(-4000) }

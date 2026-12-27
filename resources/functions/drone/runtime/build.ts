@@ -12,10 +12,10 @@ async function run(stage: string, args: string[], cwd: string, env = process.env
   return result.stdout.trim()
 }
 
-async function hashFirmwareInputs(firmwareDir: string, env: NodeJS.ProcessEnv): Promise<string> {
+async function hashFirmwareInputs(firmwareDir: string, env: NodeJS.ProcessEnv, scope = 'host-v2', extraKeys: readonly string[] = []): Promise<string> {
   const hash = createHash('sha256')
-  hash.update(`host-v2:${process.platform}:${process.arch}\n`)
-  for (const key of ['CC', 'CXX', 'CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'DRONE_HOST_SANITIZERS']) {
+  hash.update(`${scope}:${process.platform}:${process.arch}\n`)
+  for (const key of ['CC', 'CXX', 'CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'DRONE_HOST_SANITIZERS', ...extraKeys]) {
     hash.update(`${key}=${env[key] ?? ''}\0`)
   }
   const files: string[] = []
@@ -133,10 +133,20 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
     if (options.toolchain) env.PICO_TOOLCHAIN_PATH = resolve(options.toolchain)
     await mkdir(buildRoot, { recursive: true })
     const lockDir = join(buildRoot, `.${basename(directory)}.lock`)
+    const stampPath = join(directory, '.drone-pico2-stamp')
     await withBuildLock(lockDir, async () => {
+      const profileScope = `pico2-v1:wd=${options.watchdogTest ? 1 : 0}:s=${options.sensors ? 1 : 0}:d=${options.deltas ? 1 : 0}`
+      const inputDigest = await hashFirmwareInputs(firmwareDir, env, profileScope, ['PICO_SDK_PATH', 'PICO_TOOLCHAIN_PATH'])
+      const existingStamp = await readFile(stampPath, 'utf8').catch(() => '')
+      const cacheMatches = existingStamp.trim() === inputDigest
       if (options.force) await rm(directory, { recursive: true, force: true }).catch(() => {})
+      else if (!cacheMatches) {
+        await rm(join(directory, 'CMakeCache.txt'), { force: true }).catch(() => {})
+        await rm(join(directory, 'CMakeFiles'), { recursive: true, force: true }).catch(() => {})
+      }
       await run(`${target} configure`, ['cmake', '-S', firmwareDir, '-B', directory, '-DCMAKE_BUILD_TYPE=Release', '-DDRONE_PICO2=ON', `-DDRONE_WATCHDOG_TEST=${options.watchdogTest ? 'ON' : 'OFF'}`, `-DDRONE_SENSOR_BENCH=${options.sensors ? 'ON' : 'OFF'}`, `-DDRONE_DELTA_BENCH=${options.deltas ? 'ON' : 'OFF'}`], project, env)
       await run(`${target} compile`, ['cmake', '--build', directory, '--parallel', '2'], project, env, 300_000)
+      await writeFile(stampPath, `${inputDigest}\n`, 'utf8')
     })
     return { target, directory, artifact, physicalFlightEnabled: false as const }
   }
@@ -175,8 +185,10 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
     if (!options.force && cacheMatches && (await Promise.all(expectedArtifacts.map(file => Bun.file(file).exists()))).every(Boolean)) {
       return
     }
-    // Remove stale CMake cache when forcing a rebuild or when toolchain/source digest changed.
-    if (options.force || !cacheMatches) {
+    // Remove stale CMake cache only when toolchain/source digest actually changed.
+    // Preserving valid CMakeFiles under options.force lets incremental builds verify artifacts
+    // without re-linking unchanged binaries (e.g. under RLIMIT_FSIZE host-slot write tests).
+    if (!cacheMatches) {
       await rm(join(directory, 'CMakeCache.txt'), { force: true }).catch(() => {})
       await rm(join(directory, 'CMakeFiles'), { recursive: true, force: true }).catch(() => {})
     }

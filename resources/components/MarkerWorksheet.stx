@@ -12,6 +12,7 @@ const busy = state(false)
 const ready = state(false)
 const confirmingDiscard = state(false)
 const message = state('')
+const errorTarget = state<'code' | 'general'>('general')
 const download = state('')
 const enlarged = state(false)
 const uncertain = state(false)
@@ -20,7 +21,17 @@ const fullImage = useRef<HTMLImageElement>('fullImage')
 const detailImage = useRef<HTMLImageElement>('detailImage')
 const folderInput = useRef<HTMLInputElement>('folderInput')
 const nextPhotoBtn = useRef<HTMLButtonElement>('nextPhotoBtn')
+const discardBtn = useRef<HTMLButtonElement>('discardBtn')
+const confirmDiscardBtn = useRef<HTMLButtonElement>('confirmDiscardBtn')
 const lastRemovedMark = state<MarkerPoint | null>(null)
+function setError(text: string, target: 'code' | 'general' = 'general') {
+  errorTarget.set(target)
+  message.set(text)
+}
+function clearError() {
+  errorTarget.set('general')
+  message.set('')
+}
 // The selected centre in detail pixels, or null while either half is missing.
 const dot = derived(() => {
   const point = centre(), box = crop()
@@ -139,9 +150,9 @@ function zoom(event: MouseEvent) {
 
 function locate(event: MouseEvent) {
   centre.set(null)
-  message.set('')
+  clearError()
   try { centre.set(labelPosition(crop()!, event)) }
-  catch { message.set('Tap inside the detail after it loads.') }
+  catch { setError('Tap inside the detail after it loads.', 'general') }
 }
 
 function imageCenterKey(event: KeyboardEvent, targetKind: 'full' | 'detail', handler: (mouse: MouseEvent) => void) {
@@ -171,7 +182,7 @@ function add(event: Event) {
   const form = event.target as HTMLFormElement
   const code = new FormData(form).get('code')
   if (!centre() || typeof code !== 'string' || !/^(0|[1-9][0-9]{0,2})$/.test(code)) {
-    message.set('Tap the centre and enter a whole ID from 0 to 607.')
+    setError('Tap the centre and enter a whole ID from 0 to 607.', 'code')
     return
   }
   try {
@@ -182,7 +193,7 @@ function add(event: Event) {
     form.reset()
     resetDetail(true)
   }
-  catch { message.set('Use distinct IDs from 0 to 607, at most 132 per photo. Separate centres by more than two pixels.') }
+  catch { setError('Use distinct IDs from 0 to 607, at most 132 per photo. Separate centres by more than two pixels.', 'code') }
 }
 
 function loaded(event: Event) {
@@ -234,6 +245,11 @@ function leave() {
 function requestDiscard() {
   if (!marks().length) { leave(); return }
   confirmingDiscard.set(true)
+  void nextTick(() => confirmDiscardBtn.current?.focus())
+}
+function cancelDiscard() {
+  confirmingDiscard.set(false)
+  void nextTick(() => discardBtn.current?.focus())
 }
 
 function finish(unknown: boolean) {
@@ -262,13 +278,13 @@ function finish(unknown: boolean) {
       <button type="button" :disabled="busy()" class="py-2.5 min-h-11 underline" @click="unload()">Close folder and keep recorded labels</button>
     </div>
     <label :if="!remaining()" class="grid gap-2">Open a review folder with one subfolder per photo, each containing only image.png and manifest.json
-      <input ref="folderInput" type="file" id="folder" webkitdirectory multiple :disabled="busy()" @change="folder($event)" class="p-3 w-full border border-neutral-600 rounded">
+      <input ref="folderInput" type="file" id="folder" webkitdirectory multiple :disabled="busy()" @change="folder($event)" class="p-3 w-full border border-neutral-500 rounded">
     </label>
     <label :if="!remaining()" class="grid gap-2">Select image.png and manifest.json together from one corrected folder
-      <input id="pair" type="file" multiple accept=".png,.json" :disabled="busy()" @change="load($event, false)" class="p-3 w-full border border-neutral-600 rounded">
+      <input id="pair" type="file" multiple accept=".png,.json" :disabled="busy()" @change="load($event, false)" class="p-3 w-full border border-neutral-500 rounded">
     </label>
     <label :if="!frames().length && !remaining()" class="grid gap-2 text-neutral-300">Resume from a saved annotations file
-      <input id="resume" type="file" accept=".json" :disabled="busy()" @change="load($event, true)" class="p-3 w-full border border-neutral-600 rounded">
+      <input id="resume" type="file" accept=".json" :disabled="busy()" @change="load($event, true)" class="p-3 w-full border border-neutral-500 rounded">
     </label>
     <p :if="busy()" role="status">Checking files locally…</p>
     <a :if="download() && !busy()" id="save" :href="download()" download="annotations.json" class="p-3 font-semibold text-center text-neutral-950 bg-emerald-200 rounded">Download annotations</a>
@@ -309,7 +325,7 @@ function finish(unknown: boolean) {
           <button type="button" @click="shift(0, 0.5)" class="py-3 bg-neutral-800 rounded">Down</button>
         </div>
         <div class="flex gap-2">
-          <input id="code" name="code" inputmode="numeric" required :aria-invalid="!!message()" :aria-describedby="message() ? 'marker-error' : undefined" placeholder="0 to 607" class="p-3 min-w-0 w-full bg-neutral-900 border border-neutral-600 rounded">
+          <input id="code" name="code" inputmode="numeric" required :aria-invalid="!!message() && errorTarget() === 'code'" :aria-describedby="message() && errorTarget() === 'code' ? 'marker-error' : undefined" placeholder="0 to 607" class="p-3 min-w-0 w-full bg-neutral-900 border border-neutral-500 rounded">
           <button id="add" :disabled="!centre()" type="submit" class="px-5 py-3 min-h-11 text-neutral-950 bg-emerald-200 rounded disabled:opacity-50">Add</button>
         </div>
         <button type="button" @click="resetDetail(true)" class="py-3 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel detail</button>
@@ -324,10 +340,10 @@ function finish(unknown: boolean) {
         <button :for="p in marks()" :key="p.code" type="button" @click="removeMark(p)" class="py-3 min-h-11 text-left underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Remove ID {{ p.code }} · {{ p.x }}, {{ p.y }}</button>
         <button id="record" type="button" :disabled="!ready()" @click="finish(false)" class="p-3 font-semibold text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ marks().length ? 'Record these marks' : 'Confirm no markers' }}</button>
         <button id="unknown" type="button" :disabled="!ready()" @click="finish(true)" class="p-3 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ uncertain() ? 'Confirm unsure and omit all marks' : 'Unsure about this photo' }}</button>
-        <button :if="!confirmingDiscard()" type="button" @click="requestDiscard()" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Discard edits</button>
+        <button :if="!confirmingDiscard()" ref="discardBtn" type="button" @click="requestDiscard()" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Discard edits</button>
         <div :if="confirmingDiscard()" class="flex flex-wrap gap-3 items-center py-2">
-          <button type="button" @click="leave()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 bg-amber-200 rounded focus-visible:outline-2 focus-visible:outline-amber-200 focus-visible:outline-offset-2">Confirm discard edits</button>
-          <button type="button" @click="confirmingDiscard.set(false)" class="py-2.5 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Keep editing</button>
+          <button ref="confirmDiscardBtn" type="button" @click="leave()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 bg-amber-200 rounded focus-visible:outline-2 focus-visible:outline-amber-200 focus-visible:outline-offset-2">Confirm discard edits</button>
+          <button type="button" @click="cancelDiscard()" class="py-2.5 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Keep editing</button>
         </div>
       </div>
     </div>

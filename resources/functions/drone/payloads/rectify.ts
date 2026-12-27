@@ -6,6 +6,7 @@ import { id, record } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { checkPng } from '../mapping/photo'
+import { parseStrictJson, utf8ByteLengthWithin } from '../shared/browser-files'
 import { collectGarbageIfAvailable } from '../shared/gc'
 import type { VisionCalibration, VisionValidationSample } from '../vision/types'
 import { payloadJson } from './bench'
@@ -14,7 +15,8 @@ import { fullStill } from './types'
 import type { CameraPayloadDescriptor } from './types'
 
 export function prepareStillCorrection(text: string, fullResolution = false) {
-  const input = record(JSON.parse(text), 'calibration heldOut')
+  if (typeof text !== 'string' || !utf8ByteLengthWithin(text, 512 * 1024)) throw new TypeError('Invalid still calibration')
+  const input = record(parseStrictJson(text), 'calibration heldOut')
   const camera = createCalibratedCamera(input.calibration as VisionCalibration, input.heldOut as VisionValidationSample[])
   const profile = camera.calibration
   const { width, height } = profile.output
@@ -36,9 +38,11 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
     return { offsets, masked }
   }
   let lookup: ReturnType<typeof geometry> | undefined
-  async function render(capture: PayloadCaptureResult) {
+  async function render(capture: PayloadCaptureResult, options: { owned?: boolean } = {}) {
     const { jpeg: rawJpeg, ...rest } = capture
-    const snapshot = { ...structuredClone(rest), jpeg: new Uint8Array(rawJpeg) }
+    if (!(rawJpeg instanceof Uint8Array) || (typeof SharedArrayBuffer !== 'undefined' && rawJpeg.buffer instanceof SharedArrayBuffer))
+      throw new TypeError('Capture image must be unshared bytes')
+    const snapshot = { ...structuredClone(rest), jpeg: options.owned ? rawJpeg : new Uint8Array(rawJpeg) }
     check(snapshot.camera)
     if (pestHash(snapshot.jpeg) !== snapshot.sha256) throw new TypeError('Capture hash mismatch')
     let source: Awaited<ReturnType<typeof decode>> | undefined = await decode(snapshot.jpeg)
@@ -70,8 +74,8 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
     }
     return { manifest, png, raster: output }
   }
-  async function save(capture: PayloadCaptureResult, directory: string) {
-    const { manifest, png } = await render(capture)
+  async function save(capture: PayloadCaptureResult, directory: string, options: { owned?: boolean } = {}) {
+    const { manifest, png } = await render(capture, options)
     const metadata = JSON.stringify(manifest) + '\n'
     const files = await writeCompletedArtifact(join(directory, 'corrected'), [
       { path: 'image.png', contents: png }, { path: 'calibration.json', contents: text },

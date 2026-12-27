@@ -5,6 +5,7 @@ import { createBqbRbacStore } from '@stacksjs/auth/rbac-store-bqb'
 import { requestToken } from '@stacksjs/auth/request-token'
 import { DEFAULT_TOKENABLE_TYPE, findToken } from '@stacksjs/auth/tokens'
 import { getCurrentRequest } from '@stacksjs/router'
+import { matchesGateUserId } from '../../public-safety/access/policy'
 import { databaseId, PatrolReviewError } from './contract'
 
 let cachedRbacStore: ReturnType<typeof createBqbRbacStore> | null = null
@@ -44,11 +45,11 @@ export async function patrolReviewGate(user: unknown, operation: Operation, preV
   if (preVerified && typeof preVerified === 'object') {
     const tagged = verifiedPatrolPrincipal.get(preVerified)
     if (tagged && tagged.operation === operation) {
-      return !!user && typeof user === 'object' && 'id' in user && user.id === tagged.userId
+      return matchesGateUserId(user, tagged.userId)
     }
   }
   const current = await requirePatrolPrincipal(operation)
-  return !!user && typeof user === 'object' && 'id' in user && user.id === current.userId
+  return matchesGateUserId(user, current.userId)
 }
 export async function authorizePatrol(operation: Operation, captured?: Captured) {
   const principal = await requirePatrolPrincipal(operation, captured)

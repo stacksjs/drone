@@ -186,10 +186,8 @@ struct PicoSensors {
             }
             frame = SensorFrame{};
             if (gnss.feed(uint8_t(dr & 0xffu), now, frame)) {
-                publish(2, frame, now);
+                publish(2, frame, now, false, gnss_uart_overrun || gnss_deferred_overrun);
                 gnss_published_this_tick = true;
-                gnss_uart_error = false;
-                gnss_uart_overrun = false;
             }
         }
         if (gnss_uart_error && (gnss_published_this_tick || available[2])) {

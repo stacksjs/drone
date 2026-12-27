@@ -73,13 +73,17 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     for (const listener of listeners) listener(view)
   }
   const base = () => `/api/public-safety/incidents/${incident}`
+  function abortDetailReads() {
+    sourceAbort?.abort(); sourceAbort = null
+    reviewsAbort?.abort(); reviewsAbort = null
+    reviewSelection++
+  }
   function discard(clearDrafts = true) {
     if (clearDrafts) { fieldRefusal = false; executionClient.clear() }
     activity++
-    reviewSelection++
+    abortDetailReads()
     for (const request of pending) request.abort()
     pending.clear()
-    sourceAbort = null; reviewsAbort = null
     clearTimeout(expiry)
     retry = null
     publish({ snapshot: null, source: null, reviewTarget: clearDrafts ? null : view.reviewTarget, reviewObservation: null, reviews: null, loadingSource: false, loadingReviews: false, busy: false, confirmationRequired: clearDrafts ? false : view.confirmationRequired, canRetryHandover: false, reset: view.reset + (clearDrafts ? 1 : 0) })
@@ -212,9 +216,10 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   function selectSource(digest: string) {
     if (!/^[a-f0-9]{64}$/.test(digest) || !view.snapshot?.sources.entries.some(source => source.digest === digest)) return
     fieldRefusal = false
-    activity++; options = { ...options, sourceDigest: digest, contextCursor: undefined }
+    activity++; abortDetailReads()
+    options = { ...options, sourceDigest: digest, contextCursor: undefined }
     retry = null
-    publish({ snapshot: null, source: null, reviewTarget: null, reviewObservation: null, reviews: null, confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, status: 'synchronizing' })
+    publish({ snapshot: null, source: null, reviewTarget: null, reviewObservation: null, reviews: null, loadingSource: false, loadingReviews: false, confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, status: 'synchronizing' })
     void refresh()
   }
   function page(kind: 'sources' | 'context' | 'members' | 'handover', first = false) {
@@ -233,9 +238,10 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
       return
     }
     fieldRefusal = false
-    activity++; options = { ...options, offerKey: normalized, handoverAfterSequence: undefined }
+    activity++; abortDetailReads()
+    options = { ...options, offerKey: normalized, handoverAfterSequence: undefined }
     retry = null
-    publish({ confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, snapshot: null, error: '', status: 'synchronizing' })
+    publish({ loadingSource: false, loadingReviews: false, confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, snapshot: null, error: '', status: 'synchronizing' })
     void refresh()
   }
   async function loadSource(): Promise<void> {

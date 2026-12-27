@@ -1,9 +1,10 @@
 import type { SensorVector } from '../../sensors/types'
-import type { VehicleController, VehicleControllerContext, VehicleControlOutput, VehicleMeasurement } from '../types'
+import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { wrapAngleRad } from '../../internal/math'
 import { airshipHeliumMassKg, airshipModel, isaAtmosphere } from './plant'
 import { createVehicleControllerClock } from '../clock'
 import { vehicleReference } from '../measurements'
+import { createVehicleReplayGuard } from '../replay'
 import { airshipEnvelopeLimits, qualifyAirshipMeasurement } from './sensors'
 
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
@@ -37,7 +38,8 @@ export const airshipControl = Object.freeze({
 })
 
 export function createAirshipController(): VehicleController {
-  let reference: string | null = null, sequence = 0, lastMeasurement: VehicleMeasurement | null = null, signature: string | null = null, capture = -Infinity, latched = ''
+  const replay = createVehicleReplayGuard('airship-sensor-replay')
+  let latched = ''
   const clock = createVehicleControllerClock(60)
   // Adaptive heaviness: the upward force the vehicle currently needs, learned from vertical velocity error.
   let heavinessN = 0, holdYaw: number | null = null
@@ -66,18 +68,8 @@ export function createAirshipController(): VehicleController {
       if (e.nowMs !== c.nowMs || !fresh(a.capturedAtMs, 60) || !fresh(p.capturedAtMs, 200) || !fresh(p.predictedToMs, 40) || [...p.positionM, ...p.velocityMps, ...a.eulerRad].some(v => !Number.isFinite(v))) throw new Error('airship-estimate-epoch')
       const estimateReference = vehicleReference(e)
       const m = qualifyAirshipMeasurement(c.measurement, c.nowMs, estimateReference)
-      if (reference !== null && reference !== estimateReference) throw new Error('airship-estimate-reference-changed')
-      if (reference !== null) {
-        if (m.sequence < sequence) throw new Error('airship-sensor-replay')
-        if (m.sequence === sequence) {
-          signature ??= JSON.stringify(lastMeasurement)
-          if (JSON.stringify(m) !== signature) throw new Error('airship-sensor-replay')
-        }
-        else if (m.capturedAtMs <= capture) throw new Error('airship-sensor-replay')
-      }
-      if (m.sequence !== sequence || reference === null) {
-        reference = m.reference; sequence = m.sequence; lastMeasurement = m; signature = null; capture = m.capturedAtMs
-      }
+      if (replay.reference !== null && replay.reference !== estimateReference) throw new Error('airship-estimate-reference-changed')
+      replay.check(m)
       const pressure = Number(m.values.envelopePressurePa)
       // An overstressed or slack envelope is not a control problem; thrust stops and the fault latches.
       if (pressure > airshipEnvelopeLimits.maximumPa || pressure < airshipEnvelopeLimits.minimumPa) throw new Error('airship-envelope-pressure')

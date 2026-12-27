@@ -11,6 +11,7 @@ import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { parseJsonSafe } from '../shared/browser-files'
 import { collectGarbageIfAvailable } from '../shared/gc'
+import { isPlainRecord } from '../shared/plain-data'
 import { prepareArchivedRegistration } from './archive-registration'
 import { registeredGeoTiff } from './geotiff'
 import type { EarlierMarks } from './joins'
@@ -509,8 +510,8 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
 
 export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
   const { entries, photos, manifest, summary, checkpoints } = await renderCampaign(routePath, campaignPath, 'publish', destination, undefined)
-  if (summary.profile === 'plane-registration-v2') await writePhotoArchive(destination, entries, manifest, photos)
-  else await writeCompletedArtifact(destination, entries, manifest)
+  if (summary.profile === 'plane-registration-v2') await writePhotoArchive(destination, entries, manifest, photos, { owned: true })
+  else await writeCompletedArtifact(destination, entries, manifest, { owned: true })
   return { ...summary, manifestSha256: pestHash(manifest), checkpoints }
 }
 
@@ -522,8 +523,10 @@ async function verifiedCampaign(directory: string, digest: string, inspection?: 
   if (!(await lstat(root)).isDirectory() || !(await lstat(images)).isDirectory()) invalid()
   const saved = await readBytes(join(root, 'manifest.json'), completedArtifactLimits.manifestBytes, 1)
   if (pestHash(saved) !== digest) invalid()
-  const worksheet = JSON.parse(saved.toString('utf8')).files?.[1]
-  if (worksheet?.path !== 'images/campaign.json') invalid()
+  const parsedManifest = parseJsonSafe(saved.toString('utf8'), invalid)
+  if (!isPlainRecord(parsedManifest) || !Array.isArray(parsedManifest.files)) invalid()
+  const worksheet = parsedManifest.files[1]
+  if (!isPlainRecord(worksheet) || worksheet.path !== 'images/campaign.json' || typeof worksheet.sha256 !== 'string') invalid()
   const { linked, joins, manifest, files, summary, results, routeText, history, trace, checkpoints, inspections } = await renderCampaign(
     join(root, 'route.json'), join(images, 'campaign.json'), 'verify', root, worksheet.sha256, inspection)
   if (!saved.equals(Buffer.from(manifest))) invalid()

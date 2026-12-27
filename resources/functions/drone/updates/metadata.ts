@@ -14,7 +14,9 @@ export function validateMetadata(bytes: Buffer) {
   // specified UTC calendar representation before the SDK performs its expiry comparison.
   const expires = signed.expires
   if (typeof expires !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(expires) || !Number.isFinite(Date.parse(expires)) || new Date(expires).toISOString().replace('.000Z', 'Z') !== expires) throw new Error('TUF metadata requires a valid UTC expiration date')
-  const keys = signed._type === 'root' ? object(signed.keys) : signed._type === 'targets' && signed.delegations !== undefined ? object(object(signed.delegations).keys) : undefined
+  const delegations = signed._type === 'targets' && signed.delegations !== undefined ? object(signed.delegations) : undefined
+  if (delegations && Object.hasOwn(delegations, 'succinct_roles')) throw new Error('TUF succinct_roles delegations are unsupported by policy')
+  const keys = signed._type === 'root' ? object(signed.keys) : delegations ? object(delegations.keys) : undefined
   // The SDK verifies signatures by key ID but does not recompute the ID. Reject arbitrary
   // identifier aliases by binding each declared ID to the canonical key object and ensuring
   // distinct underlying cryptographic keys across encodings (e.g. hex vs PEM).
@@ -29,11 +31,19 @@ export function validateMetadata(bytes: Buffer) {
   }
   const roleEntries: unknown[] = signed._type === 'root'
     ? Object.values(object(signed.roles))
-    : signed._type === 'targets' && signed.delegations !== undefined && Array.isArray(object(signed.delegations).roles)
-      ? object(signed.delegations).roles as unknown[]
+    : delegations && Array.isArray(delegations.roles)
+      ? delegations.roles as unknown[]
       : []
+  const delegatedNames = new Set<string>()
   for (const entry of roleEntries) {
     const role = object(entry)
+    if (signed._type === 'targets') {
+      const name = role.name
+      if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,179}$/.test(name) || ['root', 'timestamp', 'snapshot', 'targets'].includes(name) || delegatedNames.has(name)) {
+        throw new Error('TUF delegated role name must be a unique lowercase non-top-level identifier')
+      }
+      delegatedNames.add(name)
+    }
     if (!Array.isArray(role.keyids)) continue
     const roleIdentities = new Map<string, string>()
     for (const rawId of role.keyids) {

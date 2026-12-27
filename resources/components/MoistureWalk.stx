@@ -1,6 +1,7 @@
 <script client>
 import type { MoistureWalk } from '../functions/drone/agriculture/moisture-client'
 import { addMoisture, moistureDownload, openMoistureWalk, releaseMoistureDownload, removeMoisture, restoreMoistureRow } from '../functions/drone/agriculture/moisture-client'
+import { sliceFilteredItems } from '../functions/drone/shared/list-filter'
 
 const walk = state<MoistureWalk | null>(null)
 const cutoff = state('')
@@ -8,14 +9,32 @@ const busy = state(false)
 const message = state('')
 const download = state('')
 const zone = state('')
+const entryFilter = state('')
 const confirmingClear = state(false)
 const lastRemoved = state<{ sample: string, csvRow: string } | null>(null)
 const selected = derived(() => walk()?.zones.find(z => z.name === zone()))
+const visibleEntries = derived(() => sliceFilteredItems(
+  walk()?.entries ?? [],
+  entryFilter(),
+  (entry, query) => entry.sample.toLowerCase().includes(query) || entry.zone.toLowerCase().includes(query) || entry.reading.toLowerCase().includes(query),
+))
+const moistureCutoff = useRef<HTMLInputElement>('moistureCutoff')
+const moistureProgress = useRef<HTMLHeadingElement>('moistureProgress')
+const clearMoistureBtn = useRef<HTMLButtonElement>('clearMoistureBtn')
+const confirmClearMoistureBtn = useRef<HTMLButtonElement>('confirmClearMoistureBtn')
 let generation = 0
 
 function releaseFile() {
   if (download()) releaseMoistureDownload(download())
   download.set('')
+}
+function openConfirmClear() {
+  confirmingClear.set(true)
+  void nextTick(() => confirmClearMoistureBtn.current?.focus())
+}
+function cancelConfirmClear() {
+  confirmingClear.set(false)
+  void nextTick(() => clearMoistureBtn.current?.focus())
 }
 function clearWalk() {
   generation++
@@ -23,10 +42,12 @@ function clearWalk() {
   walk.set(null)
   cutoff.set('')
   zone.set('')
+  entryFilter.set('')
   lastRemoved.set(null)
   message.set('')
   confirmingClear.set(false)
   busy.set(false)
+  void nextTick(() => moistureCutoff.current?.focus())
 }
 onDestroy(() => { generation++; releaseFile() })
 
@@ -60,7 +81,9 @@ function loadWalk(event: Event) {
   if (walk() || busy() || !files.length) return
   update(openMoistureWalk(files, cutoff().trim()), files.length > 2
     ? 'Could not combine walks. Check the plan, cutoff, team filenames and sample IDs. Sites must be distinct even with position error.'
-    : 'Choose plan.csv alone, with independent.csv to resume, or with at least two named team files. Check the UTC cutoff.')
+    : 'Choose plan.csv alone, with independent.csv to resume, or with at least two named team files. Check the UTC cutoff.', undefined, () => {
+    void nextTick(() => moistureProgress.current?.focus())
+  })
 }
 function record(event: Event) {
   const current = walk(), form = event.target as HTMLFormElement
@@ -87,7 +110,7 @@ function undoRemove() {
     <p class="mt-3 max-w-2xl text-neutral-300">Use the agreed sites and method. Keep readings private until the original harvest review is frozen. Files stay on this device.</p>
     <div :if="!walk()" class="mt-6 max-w-xl">
       <label for="moisture-cutoff">Assessment cutoff (UTC)</label>
-      <input id="moisture-cutoff" x-model="cutoff" :disabled="busy()" :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-alert' : undefined" type="text" placeholder="2026-09-02T11:00:00Z" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+      <input ref="moistureCutoff" id="moisture-cutoff" x-model="cutoff" :disabled="busy()" :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-alert' : undefined" type="text" placeholder="2026-09-02T11:00:00Z" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
       <label for="moisture-files" class="block mb-2 mt-5">Open plan.csv</label>
       <p id="moisture-files-help" class="mb-3 text-neutral-300 text-sm">{{ !cutoff().trim() ? 'Enter the UTC assessment cutoff first to enable file selection. ' : '' }}To resume, select your independent.csv with the same plan and enter the same cutoff. Never load the original samples.</p>
       <details class="mb-4 text-neutral-300 text-sm">
@@ -107,7 +130,7 @@ function undoRemove() {
         <ul><li :for="team in walk()?.teams" :key="team.file">{{ team.file }} · {{ team.count }} recorded</li></ul>
         <p class="mt-2">Check each count against its source. To correct a reading, reopen the individual walk and combine the files again.</p>
       </div>
-      <h2 data-moisture-progress class="mt-5 font-semibold text-xl">{{ walk()?.count }} recorded · {{ walk()?.met }} of {{ walk()?.zones.length }} zones meet site count and age checks</h2>
+      <h2 ref="moistureProgress" tabindex="-1" data-moisture-progress class="mt-5 font-semibold text-xl focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ walk()?.count }} recorded · {{ walk()?.met }} of {{ walk()?.zones.length }} zones meet site count and age checks</h2>
       <p class="mt-2 text-neutral-300 text-sm">Each zone needs at least {{ walk()?.minSites }} distinct sites. Every reading must be within {{ walk()?.maxAgeMinutes }} minutes of the cutoff. The operator checks independence later.</p>
       <p :if="walk()?.older" data-moisture-older role="status" class="mt-2 text-amber-200">Outside the time window · {{ walk()?.older }}. Keep these readings in the download and discuss them with the operator.</p>
       <details :if="walk()?.pending.length" class="mt-3 px-3 py-2 bg-neutral-900 rounded">
@@ -123,20 +146,20 @@ function undoRemove() {
       <a :if="download() && !busy()" :href="download()" download="independent.csv" data-moisture-download class="inline-block mt-3 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Download independent samples</a>
       <form :if="!walk()?.teams.length" @submit.prevent="record($event)" autocomplete="off" class="mt-6">
         <label for="moisture-zone">Sampling zone</label>
-        <select id="moisture-zone" name="zone" x-model="zone" required class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+        <select id="moisture-zone" name="zone" x-model="zone" required :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-alert' : undefined" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
           <option value="">Choose a zone</option>
           <option :for="plot in walk()?.zones" :key="plot.name" :value="plot.name">{{ plot.name }} · {{ plot.recent }} in window</option>
         </select>
         <p :if="selected()" data-moisture-bounds class="mt-2 text-emerald-200 text-sm">{{ selected()?.bounds }}</p>
         <p class="mt-4 text-neutral-300 text-sm">Start IDs with a lowercase letter. Use lowercase letters, digits and hyphens. Enter metres to three decimal places and percentages to two.</p>
         <div class="grid gap-4 sm:grid-cols-2 mt-4">
-          <div><label for="moisture-sample" class="block text-sm">Unique sample ID</label><input id="moisture-sample" name="sample" type="text" required autocapitalize="none" spellcheck="false" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></div>
-          <div><label for="moisture-utc" class="block text-sm">Collection time (UTC)</label><input id="moisture-utc" name="utc" type="text" required placeholder="2026-09-02T09:30:00Z" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></div>
-          <div><label for="moisture-east" class="block text-sm">UTM easting (m)</label><input id="moisture-east" name="east" type="text" required inputmode="decimal" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></div>
-          <div><label for="moisture-north" class="block text-sm">UTM northing (m)</label><input id="moisture-north" name="north" type="text" required inputmode="decimal" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></div>
-          <div><label for="moisture-radius" class="block text-sm">Position error (m)</label><input id="moisture-radius" name="radius" type="text" required inputmode="decimal" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></div>
-          <div><label for="moisture-moisture" class="block text-sm">Moisture (%)</label><input id="moisture-moisture" name="moisture" type="text" required inputmode="decimal" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></div>
-          <div><label for="moisture-error" class="block text-sm">Moisture error (percentage points)</label><input id="moisture-error" name="error" type="text" required inputmode="decimal" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></div>
+          <div><label for="moisture-sample" class="block text-sm">Unique sample ID</label><input id="moisture-sample" name="sample" type="text" required autocapitalize="none" spellcheck="false" :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-alert' : undefined" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></div>
+          <div><label for="moisture-utc" class="block text-sm">Collection time (UTC)</label><input id="moisture-utc" name="utc" type="text" required placeholder="2026-09-02T09:30:00Z" :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-alert' : undefined" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></div>
+          <div><label for="moisture-east" class="block text-sm">UTM easting (m)</label><input id="moisture-east" name="east" type="text" required inputmode="decimal" :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-alert' : undefined" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></div>
+          <div><label for="moisture-north" class="block text-sm">UTM northing (m)</label><input id="moisture-north" name="north" type="text" required inputmode="decimal" :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-alert' : undefined" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></div>
+          <div><label for="moisture-radius" class="block text-sm">Position error (m)</label><input id="moisture-radius" name="radius" type="text" required inputmode="decimal" :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-alert' : undefined" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></div>
+          <div><label for="moisture-moisture" class="block text-sm">Moisture (%)</label><input id="moisture-moisture" name="moisture" type="text" required inputmode="decimal" :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-alert' : undefined" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></div>
+          <div><label for="moisture-error" class="block text-sm">Moisture error (percentage points)</label><input id="moisture-error" name="error" type="text" required inputmode="decimal" :aria-invalid="!!message()" :aria-describedby="message() ? 'moisture-alert' : undefined" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></div>
         </div>
         <button type="submit" :disabled="busy()" class="mt-4 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Record sample</button>
       </form>
@@ -147,18 +170,22 @@ function undoRemove() {
         <span>Removed sample {{ lastRemoved()?.sample }}.</span>
         <button type="button" @click="undoRemove()" :disabled="busy()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Undo remove</button>
       </div>
+      <div :if="(walk()?.entries.length ?? 0) > 250" class="mb-3">
+        <label for="moisture-entry-filter" class="block text-sm">Filter {{ walk()?.entries.length }} recorded samples (showing up to 250)</label>
+        <input id="moisture-entry-filter" type="search" x-model="entryFilter" placeholder="Filter by sample ID or zone" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
+      </div>
       <ol class="divide-neutral-800 divide-y">
-        <li :for="row in walk()?.entries" :key="row.sample" class="py-3 break-words text-sm">
+        <li :for="row in visibleEntries()" :key="row.sample" class="py-3 break-words text-sm">
           <p>{{ row.zone }} / {{ row.sample }} · {{ row.reading }}</p>
           <p>{{ row.site }} · {{ row.utc }}</p>
           <p :if="row.stale" class="text-amber-200">Older than the agreed window at cutoff.</p>
           <button :if="!walk()?.teams.length" type="button" @click="remove(row.sample)" :disabled="busy()" class="py-3 min-h-11 text-amber-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Remove {{ row.sample }}</button>
         </li>
       </ol>
-      <button :if="!confirmingClear()" type="button" @click="confirmingClear.set(true)" :disabled="busy()" class="mt-3 py-3 text-sm underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear moisture walk</button>
+      <button :if="!confirmingClear()" ref="clearMoistureBtn" type="button" @click="openConfirmClear()" :disabled="busy()" class="mt-3 py-3 text-sm underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear moisture walk</button>
       <div :if="confirmingClear()" class="flex flex-wrap gap-3 items-center mt-3">
-        <button type="button" @click="clearWalk()" :disabled="busy()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-2 focus-visible:outline-amber-200 focus-visible:outline-offset-2 disabled:opacity-50">Confirm clear moisture walk</button>
-        <button type="button" @click="confirmingClear.set(false)" class="py-2.5 min-h-11 text-sm underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel</button>
+        <button ref="confirmClearMoistureBtn" type="button" @click="clearWalk()" :disabled="busy()" class="px-4 py-2.5 min-h-11 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-2 focus-visible:outline-amber-200 focus-visible:outline-offset-2 disabled:opacity-50">Confirm clear moisture walk</button>
+        <button type="button" @click="cancelConfirmClear()" class="py-2.5 min-h-11 text-sm underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel</button>
       </div>
     </div>
   </section>

@@ -42,6 +42,23 @@ export function bearingErrorDeg(reference: [Pose, Pose], estimated: [Pose, Pose]
   return Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI
 }
 
+const STRICT_DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
+const STRICT_UINT = /^\d{1,16}$/
+
+function parseDecimalToken(token: string): number {
+  if (!STRICT_DECIMAL.test(token)) throw new Error('Invalid sparse point')
+  const n = Number(token)
+  if (!Number.isFinite(n)) throw new Error('Invalid sparse point')
+  return n
+}
+
+function parseUintToken(token: string, errorMessage: string): number {
+  if (!STRICT_UINT.test(token)) throw new Error(errorMessage)
+  const n = Number(token)
+  if (!Number.isSafeInteger(n) || n < 0) throw new Error(errorMessage)
+  return n
+}
+
 /** Independent flat-scene check. Count only images with a real point track. */
 export function scoreFlatSurvey(text: string, imageIds: ReadonlySet<number>) {
   if (typeof text !== 'string' || text.length > 16 * 1024 * 1024 || Buffer.byteLength(text, 'utf8') > 16 * 1024 * 1024)
@@ -50,26 +67,41 @@ export function scoreFlatSurvey(text: string, imageIds: ReadonlySet<number>) {
   const observations = new Set<string>()
   const errors: number[] = []
   let over10cm = 0, over10cmBelowOnePixel = 0
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.trim() || line.startsWith('#')) continue
-    const values = line.trim().split(/\s+/).map(Number)
-    const id = values[0]!, error = values[7]!
-    if (values.length < 12 || values.length % 2 || !values.every(Number.isFinite)
-      || !Number.isSafeInteger(id) || id < 0 || points.has(id) || error < 0)
-      throw new Error('Invalid sparse point')
+  let cursor = 0
+  const length = text.length
+  while (cursor <= length) {
+    const next = text.indexOf('\n', cursor)
+    const end = next === -1 ? length : next
+    const rawLine = end > cursor && text.charCodeAt(end - 1) === 13 ? text.slice(cursor, end - 1) : text.slice(cursor, end)
+    cursor = next === -1 ? length + 1 : next + 1
+    const trimmed = rawLine.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const tokens = trimmed.split(/\s+/)
+    if (tokens.length < 12 || tokens.length % 2) throw new Error('Invalid sparse point')
+    const id = parseUintToken(tokens[0]!, 'Invalid sparse point')
+    parseDecimalToken(tokens[1]!)
+    parseDecimalToken(tokens[2]!)
+    const z = parseDecimalToken(tokens[3]!)
+    for (let rgb = 4; rgb <= 6; rgb++) {
+      const channel = parseUintToken(tokens[rgb]!, 'Invalid sparse point')
+      if (channel > 255) throw new Error('Invalid sparse point')
+    }
+    const error = parseDecimalToken(tokens[7]!)
+    if (points.has(id) || error < 0) throw new Error('Invalid sparse point')
     points.add(id)
     const track = new Set<number>()
-    for (let j = 8; j < values.length; j += 2) {
-      const image = values[j]!, index = values[j + 1]!
+    for (let j = 8; j < tokens.length; j += 2) {
+      const image = parseUintToken(tokens[j]!, 'Invalid sparse track')
+      const index = parseUintToken(tokens[j + 1]!, 'Invalid sparse track')
       const key = image + ':' + index
-      if (!imageIds.has(image) || observations.has(key) || !Number.isSafeInteger(index) || index < 0)
+      if (!imageIds.has(image) || observations.has(key))
         throw new Error('Invalid sparse track')
       observations.add(key)
       track.add(image)
       used.add(image)
     }
     if (track.size < 2) throw new Error('Point needs multiple views')
-    const distance = Math.abs(values[3]!)
+    const distance = Math.abs(z)
     errors.push(distance)
     if (distance > 0.1) {
       over10cm++

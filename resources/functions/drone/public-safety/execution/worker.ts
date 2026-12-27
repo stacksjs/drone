@@ -21,9 +21,11 @@ export function runPublicSafetyWorker(): void {
         Atomics.store(control!, words.emitted, event.sequence)
         send({ version: 1, kind: 'event', event })
         const until = performance.now() + data.creditWaitMs
-        while (Atomics.load(control!, words.credit) < event.sequence) {
+        for (;;) {
+          const observed = Atomics.load(control!, words.credit)
+          if (observed >= event.sequence) break
           if (canceled() || performance.now() >= until) throw new Error('Owned producer credit ended')
-          Atomics.wait(control!, words.credit, Atomics.load(control!, words.credit), Math.min(50, Math.max(1, until - performance.now())))
+          Atomics.wait(control!, words.credit, observed, Math.min(50, Math.max(1, until - performance.now())))
         }
         if (canceled()) throw new Error('Owned producer canceled')
       } })

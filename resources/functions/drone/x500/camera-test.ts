@@ -209,7 +209,19 @@ export async function runX500CameraTest(options: { live?: boolean, output?: stri
           if (session) session.close()
           else adapter?.close()
           if (adapter?.closed) {
-            await Promise.race([adapter.closed.catch(() => {}), Bun.sleep(2000)])
+            let closeTimer: ReturnType<typeof setTimeout> | undefined
+            try {
+              await Promise.race([
+                adapter.closed.catch(() => {}),
+                new Promise<void>((resolve) => {
+                  closeTimer = setTimeout(resolve, 2000)
+                  closeTimer.unref?.()
+                }),
+              ])
+            }
+            finally {
+              if (closeTimer) clearTimeout(closeTimer)
+            }
           }
         }
       }

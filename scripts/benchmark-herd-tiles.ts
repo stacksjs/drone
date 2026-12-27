@@ -91,6 +91,7 @@ try {
       for (const candidate of result.proposals) rows.push(candidate.box.join(','))
     }
     const complete = frames.length === inputs.length && frames.every(frame => frame.unknownPixels === 0)
+    assert.deepEqual(cdp.errors, [])
     console.log(JSON.stringify({ runtime, preprocessing, merge, frames, predictionsCsv: complete ? rows.join('\n') + '\n' : null }))
     if (!complete) process.exitCode = 2
   }

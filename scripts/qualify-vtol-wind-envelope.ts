@@ -11,14 +11,22 @@
  */
 import { existsSync, rmSync } from 'node:fs'
 import { appendFile, rename } from 'node:fs/promises'
+import { parseArgs } from 'node:util'
 import { runVtolWindCell, summarizeVtolWindCell, vtolWindCellKey, vtolWindCells, vtolWindEnvelope } from '../resources/functions/drone/vehicles/vtol/wind-envelope'
 import { vtolModel } from '../resources/functions/drone/vehicles/vtol/plant'
 
-const args = process.argv.slice(2)
-const chunkIndex = args.indexOf('--chunk')
-const chunk = chunkIndex >= 0 ? Number(args[chunkIndex + 1]) : Infinity
-if (chunkIndex >= 0 && (!Number.isSafeInteger(chunk) || chunk < 1)) throw new RangeError('--chunk needs a positive integer')
-const output = args.find((arg, i) => !arg.startsWith('--') && (chunkIndex < 0 || i !== chunkIndex + 1)) ?? 'docs/vtol-wind-envelope.json'
+const { values, positionals } = parseArgs({
+  args: process.argv.slice(2),
+  options: { chunk: { type: 'string' } },
+  strict: true,
+  allowPositionals: true,
+})
+if (positionals.length > 1) throw new RangeError('Usage: bun scripts/qualify-vtol-wind-envelope.ts [output.json] [--chunk N]')
+const chunk = values.chunk !== undefined ? Number(values.chunk) : Infinity
+if (values.chunk !== undefined && (!/^[1-9]\d*$/.test(values.chunk) || !Number.isSafeInteger(chunk) || chunk < 1)) {
+  throw new RangeError('--chunk needs a positive integer')
+}
+const output = positionals[0] ?? 'docs/vtol-wind-envelope.json'
 const partial = `${output}.partial.jsonl`
 const cells = vtolWindCells()
 const validKeys = new Set(cells.map(vtolWindCellKey))
@@ -61,8 +69,18 @@ if (cells.every(cell => done.has(vtolWindCellKey(cell)))) {
     physicalFlightEnabled: false,
   }
   const tmpOutput = `${output}.tmp.${process.pid}`
-  await Bun.write(tmpOutput, `${JSON.stringify(report, null, 2)}\n`)
-  await rename(tmpOutput, output)
+  try {
+    await Bun.write(tmpOutput, `${JSON.stringify(report, null, 2)}\n`)
+    await rename(tmpOutput, output)
+  }
+  catch (failure) {
+    rmSync(tmpOutput, { force: true })
+    throw failure
+  }
   rmSync(partial, { force: true })
   console.error(`wrote ${output}: ${JSON.stringify(counts)}`)
+  if (report.inconsistent.length > 0) {
+    console.error(`Inconsistent VTOL wind envelope cells: ${report.inconsistent.join(', ')}`)
+    process.exitCode = 1
+  }
 }

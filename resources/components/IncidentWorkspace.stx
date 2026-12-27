@@ -1,5 +1,6 @@
 <script client>
 import { capturePixel, stepPixelKey } from '../functions/drone/agriculture/photo-pixel'
+import { parseStrictNumber } from '../functions/drone/shared/workspace-format'
 import type { ReviewBinding } from '../functions/drone/public-safety/workspace/client'
 import { getIncidentWorkspaceModel, resetIncidentWorkspaceModel } from '../functions/drone/public-safety/workspace/bus'
 import { workspaceCapturePreview, workspaceCaptures, workspacePixel } from '../functions/drone/public-safety/workspace/images'
@@ -9,6 +10,8 @@ const workspace = state(model.get())
 const unsubscribe = model.subscribe(value => workspace.set(value))
 const incidentKey = state('')
 const token = state('')
+const incidentKeyInput = useRef<HTMLInputElement>('incidentKeyInput')
+const disconnectBtn = useRef<HTMLButtonElement>('disconnectBtn')
 const sourceChoice = state('')
 const captureId = state('')
 const modality = state<'visible' | 'thermal'>('visible')
@@ -43,15 +46,23 @@ const image = derived(() => {
   cachedPreviewImage = workspaceCapturePreview(selected, mode)
   return cachedPreviewImage
 })
-const pixelDescription = derived(() => workspacePixel(capture(), Number(pixelX()), Number(pixelY())))
+const parsedPixelX = derived(() => parseStrictNumber(pixelX()))
+const parsedPixelY = derived(() => parseStrictNumber(pixelY()))
+const validPixelCoord = derived(() => {
+  const selected = capture(), x = parsedPixelX(), y = parsedPixelY()
+  return !!selected && Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < selected.width && y < selected.height
+})
+const pixelDescription = derived(() => validPixelCoord() ? workspacePixel(capture(), parsedPixelX(), parsedPixelY()) : capture() ? `Enter whole pixel coordinates within 0..${capture()!.width - 1} by 0..${capture()!.height - 1}.` : workspacePixel(null, 0, 0))
 const supportedPixel = derived(() => {
-  const selected = capture(), x = Number(pixelX()), y = Number(pixelY())
-  return !!selected && Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < selected.width && y < selected.height && selected.support[y * selected.width + x] === 1 && (modality() === 'visible' || !!selected.temperatures[y * selected.width + x])
+  const selected = capture(), x = parsedPixelX(), y = parsedPixelY()
+  return validPixelCoord() && selected!.support[y * selected!.width + x] === 1 && (modality() === 'visible' || !!selected!.temperatures[y * selected!.width + x])
 })
 let lastReset = -1
+let lastCaptureId = ''
 effect(() => {
   if (workspace().reset !== lastReset) {
     lastReset = workspace().reset
+    lastCaptureId = ''
     sourceChoice.set(''); captureId.set(''); modality.set('visible'); observationNote.set(''); uncertaintyNote.set(''); reviewNote.set(''); disposition.set('unresolved'); pixelX.set(0); pixelY.set(0)
   }
 })
@@ -61,12 +72,10 @@ effect(() => {
   if (!reviewNote()) reviewDraftBinding = model.reviewBinding()
 })
 effect(() => {
-  const selectedCapture = capture()
-  if (selectedCapture) {
-    const clampedX = Math.min(selectedCapture.width - 1, Math.max(0, Math.trunc(Number(pixelX()) || 0)))
-    const clampedY = Math.min(selectedCapture.height - 1, Math.max(0, Math.trunc(Number(pixelY()) || 0)))
-    if (clampedX !== Number(pixelX())) pixelX.set(clampedX)
-    if (clampedY !== Number(pixelY())) pixelY.set(clampedY)
+  const nextId = capture()?.id ?? ''
+  if (nextId !== lastCaptureId) {
+    lastCaptureId = nextId
+    if (nextId) { pixelX.set(0); pixelY.set(0) }
   }
 })
 function pickPixel(event: MouseEvent) {
@@ -82,15 +91,27 @@ function pickPixelKey(event: KeyboardEvent) {
   const next = stepPixelKey(event, selected, { x: pixelX(), y: pixelY() })
   if (next) { pixelX.set(next.x); pixelY.set(next.y) }
 }
+let wasIncidentConnected = false
+effect(() => {
+  const isConnected = workspace().status !== 'disconnected' && workspace().status !== 'refused'
+  if (isConnected !== wasIncidentConnected) {
+    wasIncidentConnected = isConnected
+    void nextTick(() => (isConnected ? disconnectBtn.current : incidentKeyInput.current)?.focus())
+  }
+})
 onDestroy(() => { unsubscribe(); token.set(''); resetIncidentWorkspaceModel() })
-function connect() { const credential = token(); token.set(''); model.connect(incidentKey().trim(), credential) }
+function connect() {
+  if (workspace().busy || (workspace().status !== 'disconnected' && workspace().status !== 'refused')) return
+  const credential = token(); token.set(''); model.connect(incidentKey().trim(), credential)
+}
 function disconnect() { token.set(''); model.disconnect() }
 function openSource() { model.selectSource(sourceChoice()) }
 async function recordObservation() {
   if (!supportedPixel()) return
-  const submitted = { captureId: captureId(), modality: modality(), x: Number(pixelX()), y: Number(pixelY()), note: observationNote(), uncertaintyNote: uncertaintyNote() }
+  const x = parsedPixelX(), y = parsedPixelY()
+  const submitted = { captureId: captureId(), modality: modality(), x, y, note: observationNote(), uncertaintyNote: uncertaintyNote() }
   const digest = current()?.selected?.source.digest
-  if (await model.observe(submitted) && digest === current()?.selected?.source.digest && submitted.captureId === captureId() && submitted.modality === modality() && submitted.x === Number(pixelX()) && submitted.y === Number(pixelY()) && submitted.note === observationNote() && submitted.uncertaintyNote === uncertaintyNote()) { observationNote.set(''); uncertaintyNote.set('') }
+  if (await model.observe(submitted) && digest === current()?.selected?.source.digest && submitted.captureId === captureId() && submitted.modality === modality() && submitted.x === parsedPixelX() && submitted.y === parsedPixelY() && submitted.note === observationNote() && submitted.uncertaintyNote === uncertaintyNote()) { observationNote.set(''); uncertaintyNote.set('') }
 }
 async function recordReview() {
   const submitted = { disposition: disposition(), note: reviewNote() }, binding = reviewDraftBinding
@@ -110,21 +131,21 @@ function short(value: string) { return value.slice(0, 12) }
     <p class="mt-4 max-w-4xl leading-relaxed text-emerald-200 text-sm">Unsigned simulated sources. Thermal measurements and physical outputs remain unqualified. This screen does not establish searched-area coverage or legal authority.</p>
 
     <form method="post" @submit.prevent="connect()" :if="workspace().status === 'disconnected' || workspace().status === 'refused'" class="grid gap-5 sm:grid-cols-2 mt-8 p-5 bg-neutral-900 border border-neutral-700 rounded" aria-label="Connect to an incident">
-      <div><label for="incident-key" class="block mb-2 text-sm">Incident key</label><input id="incident-key" x-model="incidentKey" required maxlength="64" pattern="[a-z][a-z0-9-]{0,63}" autocomplete="off" spellcheck="false" :aria-invalid="!!workspace().error" :aria-describedby="workspace().error ? 'incident-error' : undefined" class="px-3 py-3 w-full bg-neutral-950 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
-      <div><label for="incident-token" class="block mb-2 text-sm">Personal incident credential</label><input id="incident-token" x-model="token" type="password" required maxlength="4096" autocomplete="off" spellcheck="false" :aria-invalid="!!workspace().error" :aria-describedby="workspace().error ? 'credential-help incident-error' : 'credential-help'" class="px-3 py-3 w-full bg-neutral-950 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+      <div><label for="incident-key" class="block mb-2 text-sm">Incident key</label><input ref="incidentKeyInput" id="incident-key" x-model="incidentKey" required maxlength="64" pattern="[a-z][a-z0-9-]{0,63}" autocomplete="off" spellcheck="false" :aria-invalid="!!workspace().error" :aria-describedby="workspace().error ? 'incident-error' : undefined" class="px-3 py-3 w-full bg-neutral-950 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
+      <div><label for="incident-token" class="block mb-2 text-sm">Personal incident credential</label><input id="incident-token" x-model="token" type="password" required maxlength="4096" autocomplete="off" spellcheck="false" :aria-invalid="!!workspace().error" :aria-describedby="workspace().error ? 'credential-help incident-error' : 'credential-help'" class="px-3 py-3 w-full bg-neutral-950 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
       <p id="credential-help" class="sm:col-span-2 leading-relaxed text-neutral-400 text-sm">Use an existing scoped personal credential provisioned through Buddy. It is sent in request headers, stays only in this connection and is discarded when you disconnect. Session and delegated credentials cannot connect.</p>
-      <button type="submit" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4">Connect incident</button>
+      <button type="submit" :disabled="workspace().busy" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40">{{ workspace().busy ? 'Connecting...' : 'Connect incident' }}</button>
     </form>
     <div :if="workspace().status !== 'disconnected' && workspace().status !== 'refused'" class="flex flex-wrap gap-4 items-center mt-6">
-      <button type="button" @click="disconnect()" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Disconnect and clear</button>
-      <button type="button" @click="model.refresh()" :disabled="!available() || workspace().busy" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Refresh current records</button>
+      <button ref="disconnectBtn" type="button" @click="disconnect()" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Disconnect and clear</button>
+      <button type="button" @click="model.refresh()" :disabled="!available() || workspace().busy" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Refresh current records</button>
       <span :if="current()" class="text-neutral-400 text-sm">Account {{ current()?.viewer.accountId }} / {{ current()?.incident.membership.role }} / sequence {{ current()?.throughSequence }}</span>
     </div>
     <p :if="workspace().error" id="incident-error" role="alert" class="mt-5 p-4 leading-relaxed text-red-200 border border-red-400 rounded">{{ workspace().error }}</p>
     <p :if="workspace().notice" role="status" class="mt-4 text-neutral-300 text-sm">{{ workspace().notice }}</p>
     <div :if="workspace().confirmationRequired && available()" class="flex flex-wrap gap-3 items-center mt-4">
       <button type="button" @click="confirmContext()" class="px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200">I reviewed current records</button>
-      <button :if="workspace().canRetryHandover" type="button" @click="model.retryHandover()" :disabled="workspace().busy" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Retry the exact request</button>
+      <button :if="workspace().canRetryHandover" type="button" @click="model.retryHandover()" :disabled="workspace().busy" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Retry the exact request</button>
       <p class="max-w-2xl text-neutral-400 text-xs">Observation and review writes are never retried automatically. Reconcile an unknown outcome before making another declaration.</p>
     </div>
     <p :if="!current() && workspace().status !== 'disconnected' && workspace().status !== 'refused'" role="status" class="mt-8 py-6 text-neutral-400 border-neutral-700 border-t">Private panes are cleared until a fresh authorized snapshot arrives.</p>
@@ -150,20 +171,20 @@ function short(value: string) { return value.slice(0, 12) }
           <h2 id="incident-sources" class="font-semibold text-lg">Admitted source</h2>
           <p class="mt-2 leading-relaxed text-neutral-400 text-sm">Choose an immutable source explicitly. No recording planes are included in this snapshot.</p>
           <form @submit.prevent="openSource()" class="flex flex-wrap gap-3 items-end mt-4">
-            <div class="flex-1 min-w-0"><label for="incident-source" class="block mb-2 text-sm">Source catalog</label><select id="incident-source" x-model="sourceChoice" class="px-3 py-3 min-w-0 w-full text-neutral-100 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option value="">Choose a source</option><option :for="source in current()?.sources.entries ?? []" :key="source.digest" :value="source.digest">{{ short(source.digest) }} / sequence {{ source.createdSequence }}</option></select></div>
-            <button type="submit" :disabled="!sourceChoice() || !ready()" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Open source</button>
+            <div class="flex-1 min-w-0"><label for="incident-source" class="block mb-2 text-sm">Source catalog</label><select id="incident-source" x-model="sourceChoice" class="px-3 py-3 min-w-0 w-full text-neutral-100 bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option value="">Choose a source</option><option :for="source in current()?.sources.entries ?? []" :key="source.digest" :value="source.digest">{{ short(source.digest) }} / sequence {{ source.createdSequence }}</option></select></div>
+            <button type="submit" :disabled="!sourceChoice() || !ready()" class="px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Open source</button>
           </form>
           <p :if="!current()?.sources.entries.length" class="mt-4 text-neutral-400 text-sm">No admitted sources on this page.</p>
           <div class="flex gap-4 mt-3"><button type="button" @click="model.page('sources', true)" class="py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">First sources</button><button :if="current()?.sources.hasMore" type="button" @click="model.page('sources')" class="py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Next sources</button></div>
           <div :if="current()?.selected" class="mt-5">
             <p class="break-all font-mono text-neutral-300 text-xs" data-workspace-source>{{ current()?.selected?.source.digest }}</p>
             <p class="mt-2 text-neutral-400 text-xs">Uploader account {{ current()?.selected?.source.uploaderId }} is authenticated. Source producer identity and physical thermal sensing are not verified.</p>
-            <button type="button" @click="model.loadSource()" :disabled="!ready() || workspace().loadingSource" class="mt-4 px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">{{ workspace().loadingSource ? 'Reading source imagery...' : 'Read verified source imagery' }}</button>
+            <button type="button" @click="model.loadSource()" :disabled="!ready() || workspace().loadingSource" class="mt-4 px-4 py-3 text-sm border border-neutral-500 rounded focus-visible:outline-emerald-200 disabled:opacity-40">{{ workspace().loadingSource ? 'Reading source imagery...' : 'Read verified source imagery' }}</button>
             <p :if="captureData().error" role="alert" class="mt-3 text-red-200 text-sm">{{ captureData().error }}</p>
             <p :if="workspace().source && !captureData().entries.length" class="mt-3 text-neutral-400 text-sm">This admitted source has no confirmed captures. Unknown coverage is preserved.</p>
             <div :if="captureData().entries.length" class="mt-5">
-              <div class="grid gap-4 sm:grid-cols-2"><div><label for="incident-capture" class="block mb-2 text-sm">Confirmed capture</label><select id="incident-capture" x-model="captureId" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option value="">Choose a capture</option><option :for="frame in captureData().entries" :key="frame.id" :value="frame.id">{{ frame.id }}</option></select></div><div><label for="incident-modality" class="block mb-2 text-sm">Modality</label><select id="incident-modality" x-model="modality" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option value="visible">Visible</option><option value="thermal">Synthetic thermal</option></select></div></div>
-              <figure :if="capture()" class="mt-4"><div @click="pickPixel($event)" @keydown="pickPixelKey($event)" tabindex="0" role="application" aria-roledescription="pixel coordinate picker" aria-label="Selected capture, click or use arrow keys to choose an observation pixel" class="overflow-hidden relative bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair"><img :src="image()" :width="capture()?.width" :height="capture()?.height" alt="" class="block h-auto w-full pointer-events-none [image-rendering:pixelated]"><svg :viewBox="'0 0 ' + capture()?.width + ' ' + capture()?.height" aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none"><circle :cx="Number(pixelX()) + 0.5" :cy="Number(pixelY()) + 0.5" r="1.6" fill="none" stroke="#ffffff" stroke-width="0.4" /></svg></div><figcaption class="mt-3 leading-relaxed text-neutral-400 text-xs">Click or use arrow keys to pick a pixel. Support 0: unknown or unobserved. Support 1: observed synthetic ground. Support 2: privacy masked. No image or capture count establishes searched-area coverage.</figcaption></figure>
+              <div class="grid gap-4 sm:grid-cols-2"><div><label for="incident-capture" class="block mb-2 text-sm">Confirmed capture</label><select id="incident-capture" x-model="captureId" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option value="">Choose a capture</option><option :for="frame in captureData().entries" :key="frame.id" :value="frame.id">{{ frame.id }}</option></select></div><div><label for="incident-modality" class="block mb-2 text-sm">Modality</label><select id="incident-modality" x-model="modality" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option value="visible">Visible</option><option value="thermal">Synthetic thermal</option></select></div></div>
+              <figure :if="capture()" class="mt-4"><div @click="pickPixel($event)" @keydown="pickPixelKey($event)" tabindex="0" role="application" aria-roledescription="pixel coordinate picker" aria-label="Selected capture, click or use arrow keys to choose an observation pixel" class="overflow-hidden relative bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair"><img :src="image()" :width="capture()?.width" :height="capture()?.height" alt="" class="block h-auto w-full pointer-events-none [image-rendering:pixelated]"><svg :viewBox="'0 0 ' + capture()?.width + ' ' + capture()?.height" aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none"><circle :if="validPixelCoord()" :cx="parsedPixelX() + 0.5" :cy="parsedPixelY() + 0.5" r="1.6" fill="none" stroke="#ffffff" stroke-width="0.4" /></svg></div><figcaption class="mt-3 leading-relaxed text-neutral-400 text-xs">Click or use arrow keys to pick a pixel. Support 0: unknown or unobserved. Support 1: observed synthetic ground. Support 2: privacy masked. No image or capture count establishes searched-area coverage.</figcaption></figure>
             </div>
           </div>
         </section>
@@ -184,11 +205,11 @@ function short(value: string) { return value.slice(0, 12) }
         <h2 id="incident-declaration" class="font-semibold text-lg">Explicit source-pixel observation</h2>
         <p class="mt-2 text-neutral-400 text-sm">Read the source imagery and choose a confirmed capture. Only original observed support permits an observation.</p>
         <form @submit.prevent="recordObservation()" class="grid gap-5 sm:grid-cols-2 mt-5">
-          <div><label for="incident-x" class="block mb-2 text-sm">Pixel x</label><input id="incident-x" x-model.number="pixelX" type="number" min="0" :max="(capture()?.width ?? 1) - 1" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
-          <div><label for="incident-y" class="block mb-2 text-sm">Pixel y</label><input id="incident-y" x-model.number="pixelY" type="number" min="0" :max="(capture()?.height ?? 1) - 1" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
-          <p aria-live="polite" class="sm:col-span-2 text-neutral-400 text-sm" data-workspace-support>{{ pixelDescription() }}</p>
-          <div><label for="incident-note" class="block mb-2 text-sm">Observation declaration</label><textarea id="incident-note" x-model="observationNote" rows="3" required maxlength="2048" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></textarea></div>
-          <div><label for="incident-uncertainty" class="block mb-2 text-sm">Uncertainty declaration</label><textarea id="incident-uncertainty" x-model="uncertaintyNote" rows="3" required maxlength="1024" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></textarea></div>
+          <div><label for="incident-x" class="block mb-2 text-sm">Pixel x</label><input id="incident-x" x-model.number="pixelX" type="number" min="0" :max="(capture()?.width ?? 1) - 1" step="1" required :aria-invalid="!!capture() && !validPixelCoord()" aria-describedby="incident-pixel-support" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
+          <div><label for="incident-y" class="block mb-2 text-sm">Pixel y</label><input id="incident-y" x-model.number="pixelY" type="number" min="0" :max="(capture()?.height ?? 1) - 1" step="1" required :aria-invalid="!!capture() && !validPixelCoord()" aria-describedby="incident-pixel-support" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
+          <p id="incident-pixel-support" :role="!!capture() && !validPixelCoord() ? 'alert' : undefined" :aria-live="!!capture() && !validPixelCoord() ? undefined : 'polite'" :class="!!capture() && !validPixelCoord() ? 'sm:col-span-2 text-red-200 text-sm' : 'sm:col-span-2 text-neutral-400 text-sm'" data-workspace-support>{{ pixelDescription() }}</p>
+          <div><label for="incident-note" class="block mb-2 text-sm">Observation declaration</label><textarea id="incident-note" x-model="observationNote" rows="3" required maxlength="2048" :aria-invalid="!!workspace().error" :aria-describedby="workspace().error ? 'incident-error' : undefined" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></textarea></div>
+          <div><label for="incident-uncertainty" class="block mb-2 text-sm">Uncertainty declaration</label><textarea id="incident-uncertainty" x-model="uncertaintyNote" rows="3" required maxlength="1024" :aria-invalid="!!workspace().error" :aria-describedby="workspace().error ? 'incident-error' : undefined" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></textarea></div>
           <button type="submit" :disabled="!ready() || !current()?.actions.canObserve || !supportedPixel()" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40">Record observation</button>
         </form>
       </section>
@@ -200,8 +221,8 @@ function short(value: string) { return value.slice(0, 12) }
         <ol class="mt-4 space-y-3"><li :for="review in workspace().reviews?.entries ?? []" :key="review.id" class="pl-4 border-l border-neutral-600"><p class="text-neutral-400 text-xs">Review {{ review.id }} / {{ review.disposition }} / account {{ review.actorId }}</p><p class="mt-1 break-words text-sm">{{ review.note }}</p></li></ol>
         <button :if="workspace().reviews?.hasMore" type="button" @click="nextReviews()" class="mt-4 py-2.5 min-h-11 text-emerald-200 text-sm underline focus-visible:outline-emerald-200">Next reviews before appending</button>
         <form @submit.prevent="recordReview()" class="grid gap-5 sm:grid-cols-2 mt-5">
-          <div><label for="incident-disposition" class="block mb-2 text-sm">Reviewer declaration</label><select id="incident-disposition" x-model="disposition" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option value="unresolved">Unresolved</option><option value="supported-by-source">Supported by source</option><option value="not-supported-by-source">Not supported by source</option></select></div>
-          <div><label for="incident-review-note" class="block mb-2 text-sm">Review note</label><textarea id="incident-review-note" x-model="reviewNote" rows="3" required maxlength="2048" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></textarea></div>
+          <div><label for="incident-disposition" class="block mb-2 text-sm">Reviewer declaration</label><select id="incident-disposition" x-model="disposition" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"><option value="unresolved">Unresolved</option><option value="supported-by-source">Supported by source</option><option value="not-supported-by-source">Not supported by source</option></select></div>
+          <div><label for="incident-review-note" class="block mb-2 text-sm">Review note</label><textarea id="incident-review-note" x-model="reviewNote" rows="3" required maxlength="2048" :aria-invalid="!!workspace().error" :aria-describedby="workspace().error ? 'incident-error' : undefined" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></textarea></div>
           <button type="submit" :disabled="!ready() || !current()?.actions.canReview || !workspace().reviews || workspace().reviews?.hasMore" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40">Append review</button>
         </form>
       </section>

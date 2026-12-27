@@ -19,7 +19,7 @@ export const eventCatalogLimits = Object.freeze({
   choices: 256,
   textCharacters: 2000,
   maxNameChars: 200,
-  maxTemplateChars: 4096,
+  maxTemplateChars: 16384,
   maxChoiceChars: 500,
   maxSeparatorChars: 16,
 })

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, linkSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, linkSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { registerPersistentQueryHooks } from '@stacksjs/query-builder'
 import { actor, as, seed, database, root, managed } from './managed-context'
@@ -28,7 +28,9 @@ try {
       if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
       const preview = await purge.previewPublicSafetyPurge('purge-process')
       const accepted = await purge.acceptPublicSafetyPurge('purge-process', { expectedVersion: preview.incidentVersion, expectedRetentionVersion: preview.retentionVersion, policyVersion: purgePolicy, coverage: purgeCoverage, inventoryDigest: preview.inventoryDigest, exclusions: purgeExclusions, receiptRetentionDays: 1, requestId: randomUUID() })
-      writeFileSync(savedPath, JSON.stringify({ key: 'purge-process', purgeKey: accepted.purge.purgeKey, token: coordinator.token.plainTextToken, directory, sibling, initial: names(directory) }))
+      const savedTmp = `${savedPath}.tmp`
+      writeFileSync(savedTmp, JSON.stringify({ key: 'purge-process', purgeKey: accepted.purge.purgeKey, token: coordinator.token.plainTextToken, directory, sibling, initial: names(directory) }))
+      renameSync(savedTmp, savedPath)
       let paused = false
       const unhook = registerPersistentQueryHooks({ onQueryEnd(event) {
         const sql = event.sql.replace(/["`]/g, '').toLowerCase()
@@ -38,7 +40,9 @@ try {
         const progress = JSON.parse(delta)
         if (stage === 'unlink-before-result-commit' ? progress.namesUnlinked !== 1 : stage === 'aliases-before-result-commit' ? progress.namesUnlinked !== 2 : progress.directoriesVerifiedAbsent !== 1) return
         paused = true
-        writeFileSync(pausePath, JSON.stringify({ stage, pid: process.pid, after: names(directory), delta: progress }))
+        const pauseTmp = `${pausePath}.tmp`
+        writeFileSync(pauseTmp, JSON.stringify({ stage, pid: process.pid, after: names(directory), delta: progress }))
+        renameSync(pauseTmp, pausePath)
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120000)
         throw new Error('Parent did not terminate the actual uncommitted result window')
       } })

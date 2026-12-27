@@ -74,6 +74,7 @@ export async function qualifySerialScout(installed: string, root: string) {
         while (camera.exitCode === null && camera.signalCode === null) {
           await Bun.sleep(100)
           assert.equal(receiver.exitCode, null, errors)
+          assert.equal(receiver.signalCode, null, `Receiver terminated by signal ${receiver.signalCode}: ${errors}`)
           await send()
           if (existsSync(join(series, 'frame-001/manifest.json')) && !existsSync(join(series, 'frame-134/manifest.json'))) during++
         }
@@ -134,7 +135,7 @@ export async function qualifySerialScout(installed: string, root: string) {
   finally {
     peerRl.close()
     clearTimeout(timeout)
-    if (peer.exitCode === null && peer.signalCode === null) reapProcessGroup(peer, 'SIGKILL')
+    reapProcessGroup(peer, 'SIGKILL')
     await finished
   }
 }

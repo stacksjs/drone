@@ -1,3 +1,4 @@
+import { env } from '@stacksjs/env'
 import { createMiddlewareErrorResponse, normalizeRequestPath, readJsonBody, RequestBodyError } from '@stacksjs/router'
 import { PublicSafetyAccessError } from './errors'
 import { strictCanonicalInteger, strictIncidentQuery } from './query'
@@ -43,15 +44,30 @@ export function failure(error: unknown): Response {
   if (isDatabaseBusy(error)) return Response.json({ error: 'Incident service is temporarily unavailable' }, { status: 503, headers: privateHeaders })
   return Response.json({ error: 'Incident request failed' }, { status: 500, headers: privateHeaders })
 }
+function apiPrefix(): string {
+  const raw = typeof env.API_PREFIX === 'string' ? env.API_PREFIX.trim().replace(/^\/+|\/+$/g, '') : ''
+  return raw ? `/${raw.toLowerCase()}` : '/api'
+}
+
+function boundaryErrorResponse(request: Request, message: string, status: number, headers: HeadersInit): Response {
+  if (request.method.toUpperCase() === 'HEAD') {
+    const out = new Headers(headers)
+    if (!out.has('Content-Type')) out.set('Content-Type', 'application/json; charset=utf-8')
+    return new Response(null, { status, headers: out })
+  }
+  return Response.json({ error: message }, { status, headers })
+}
+
 /** Wrap native auth and CSRF as well as Actions, without exposing framework diagnostics. */
 export async function incidentHttpBoundary(request: Request, next: () => Promise<Response | null> | Response | null) {
   const normalized = normalizeRequestPath(new URL(request.url).pathname)
   const path = normalized?.toLowerCase()
-  if (!path || path !== '/api/public-safety/incidents' && !path.startsWith('/api/public-safety/incidents/')) return next()
+  const base = `${apiPrefix()}/public-safety/incidents`
+  if (!path || path !== base && !path.startsWith(`${base}/`)) return next()
   let result: Response | null
   try { result = await next() }
   catch (error) {
-    if (isDatabaseBusy(error)) return failure(error)
+    if (isDatabaseBusy(error)) return boundaryErrorResponse(request, 'Incident service is temporarily unavailable', 503, privateHeaders)
     result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Incident request failed'), request)
   }
   if (!result) return result
@@ -70,11 +86,12 @@ export async function incidentHttpBoundary(request: Request, next: () => Promise
         if (/Max-Age=0|Expires=Thu,\s*01 Jan 1970/i.test(cookie)) errorHeaders.append('Set-Cookie', cookie)
       }
     }
-    return Response.json({ error: result.status === 401 ? 'A valid incident access token is required' : result.status === 403 ? 'This incident action is not permitted' : result.status === 404 ? 'Incident is unavailable' : result.status === 405 ? 'Incident method is not allowed' : result.status === 409 ? 'Incident state conflicts with this request' : result.status === 413 ? 'Request body is too large' : result.status === 415 ? 'Content-Type must be application/json' : result.status === 422 ? 'Invalid incident request' : result.status === 429 ? 'Too many incident requests' : result.status === 503 ? 'Incident service is temporarily unavailable' : result.status === 400 ? 'Invalid incident JSON' : 'Incident request failed' }, { status: result.status, headers: errorHeaders })
+    const message = result.status === 401 ? 'A valid incident access token is required' : result.status === 403 ? 'This incident action is not permitted' : result.status === 404 ? 'Incident is unavailable' : result.status === 405 ? 'Incident method is not allowed' : result.status === 409 ? 'Incident state conflicts with this request' : result.status === 413 ? 'Request body is too large' : result.status === 415 ? 'Content-Type must be application/json' : result.status === 422 ? 'Invalid incident request' : result.status === 429 ? 'Too many incident requests' : result.status === 503 ? 'Incident service is temporarily unavailable' : result.status === 400 ? 'Invalid incident JSON' : 'Incident request failed'
+    return boundaryErrorResponse(request, message, result.status, errorHeaders)
   }
   if ([301, 302, 303, 307, 308].includes(result.status)) {
     void result.body?.cancel().catch(() => {})
-    return Response.json({ error: 'A valid incident access token is required' }, { status: 401, headers: { ...privateHeaders, 'WWW-Authenticate': 'Bearer' } })
+    return boundaryErrorResponse(request, 'A valid incident access token is required', 401, { ...privateHeaders, 'WWW-Authenticate': 'Bearer' })
   }
   return privateResponse(result)
 }

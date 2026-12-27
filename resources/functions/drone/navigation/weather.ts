@@ -120,7 +120,9 @@ export function createWeatherDomain(profile: WeatherProfile) {
       return beyond(accepted!, weatherModel.returnWindMps, weatherModel.returnGustMps) ? 'weather-limit-exceeded' : ''
     },
     /** Wind on the airborne vehicle, or the ground holding a landed one. */
-    disturbance(nowMs: number, truth: RigidBodyState) { return truth.groundContact ? legReaction(truth) : { windMps: [0, weatherTruth(profile, nowMs).windMps, 0] as SensorVector } },
+    disturbance(nowMs: number, truth: RigidBodyState, dtS = 0.004) {
+      return truth.groundContact ? legReaction(truth, dtS) : { windMps: [0, weatherTruth(profile, nowMs).windMps, 0] as SensorVector }
+    },
     snapshot() { return structuredClone({ profile, accepted, latch, launchReason: lastReason || null, transitions, totalTransitions }) },
   }
 }

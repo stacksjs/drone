@@ -1,4 +1,4 @@
-import { utf8ByteLengthWithin } from '../shared/browser-files'
+import { parseJsonSafe, utf8ByteLengthWithin } from '../shared/browser-files'
 import { id, numeric, record, time } from './canopy-input'
 import { parseSoilWalk } from './soil-client'
 import { soilCentre, soilReading } from './soil-reading'
@@ -7,8 +7,7 @@ function invalid(): never { throw new TypeError('Invalid root-zone survey') }
 
 function parseBounded(text: string, maxBytes = 4 * 1024 * 1024): unknown {
   if (typeof text !== 'string' || !utf8ByteLengthWithin(text, maxBytes)) invalid()
-  try { return JSON.parse(text) }
-  catch { invalid() }
+  return parseJsonSafe(text, invalid)
 }
 
 // Thickness in tenths of a millimetre supports 12 inch reference layers.

@@ -54,10 +54,14 @@ export async function purgeInventory(tx: Pick<TransactionHandle, 'selectFrom'>, 
   let digest = sha256(`${JSON.stringify(header)}\n`)
   const counts = zeroPurgeCounts()
   counts.incidentPayloads = 1
+  const maxInventoryRows = 100_000
+  let totalRows = 0
   for (const group of inventoryGroups) {
     let after = 0
     for (;;) {
       const rows = await inventoryPage(tx, incidentId, group, after)
+      totalRows += rows.length
+      if (totalRows > maxInventoryRows) purgeConflict()
       for (const row of rows) digest = sha256(`${digest}\n${inventoryLine(group, row)}`)
       inventoryAdd(counts, group, rows)
       if (rows.length < 100) break

@@ -3,12 +3,18 @@ import { dirname, join, resolve } from 'node:path'
 import { writeVisitArchive } from '../../artifacts/completed-directory'
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
+import { parseJsonSafe } from '../shared/browser-files'
 import { collectGarbageIfAvailable } from '../shared/gc'
+import { isPlainRecord } from '../shared/plain-data'
 import { fullStillLens, readFullStill } from './full-still'
 import { archiveVisitPlan } from './marker-visit'
 
+function invalidArchive(): never {
+  throw new TypeError('Invalid full still archive')
+}
+
 function check(ok: unknown): asserts ok {
-  if (!ok) throw new TypeError('Invalid full still archive')
+  if (!ok) invalidArchive()
 }
 
 async function inspect(root: string, frame: ReturnType<typeof archiveVisitPlan>[number], lens: ReturnType<typeof fullStillLens>) {
@@ -74,13 +80,19 @@ export async function verifiedVisitIndex(directory: string, digest: string) {
   check((await lstat(root)).isDirectory())
   const saved = await readMissionFile(join(root, 'manifest.json'), { maxBytes: 2 * 1024 * 1024, preserveBom: true })
   check(pestHash(saved) === digest)
-  const { summary, manifest, files, frames } = await inventory(join(root, 'plan.json'), JSON.parse(saved).planSha256)
+  const parsedSaved = parseJsonSafe(saved, invalidArchive)
+  check(isPlainRecord(parsedSaved) && typeof parsedSaved.planSha256 === 'string')
+  const { summary, manifest, files, frames } = await inventory(join(root, 'plan.json'), parsedSaved.planSha256)
   check(saved === manifest)
   const expected = new Set(['manifest.json', 'plan.json', ...files.map(f => f.path)])
   const dirs = new Set([''])
   for (const file of files) dirs.add(dirname(file.path))
   for (const parent of dirs) {
-    for await (const entry of await opendir(join(root, parent))) {
+    const dirPath = join(root, parent)
+    const dirStat = await lstat(dirPath)
+    check(dirStat.isDirectory() && !dirStat.isSymbolicLink())
+    for await (const entry of await opendir(dirPath)) {
+      if (entry.isSymbolicLink()) check(false)
       const key = parent ? parent + '/' + entry.name : entry.name
       if (entry.isDirectory()) check(dirs.has(key))
       else check(entry.isFile() && expected.delete(key))

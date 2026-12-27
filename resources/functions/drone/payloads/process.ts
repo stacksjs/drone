@@ -1,5 +1,6 @@
 import type { CameraPayloadAdapter, CameraPayloadDescriptor, PayloadCaptureAck, PayloadCaptureCommand, PayloadEvidence } from './types'
 import { openCameraMonotonicClock } from '../camera/boot-clock'
+import { parseStrictJson } from '../shared/browser-files'
 import { fullStill, PayloadCaptureError, payloadLimits } from './types'
 import { describeRejectedSync } from './sync-delay'
 import { validateCaptureAck, validateCaptureCommand } from './capture'
@@ -153,7 +154,7 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
           const line = text.slice(0, index); text = text.slice(index + 1)
           if (!line) continue
           let parsed: unknown
-          try { parsed = JSON.parse(line) }
+          try { parsed = parseStrictJson(line) }
           catch { throw new PayloadCaptureError('invalid', 'Malformed JSON camera packet') }
           packet(parsed)
         }

@@ -209,10 +209,10 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   }
   // MAVLink 2 drops trailing zero bytes, so the end of an ID can be missing.
   const planId = (frame: MavlinkFrame, at: number) => [0, 1, 2, 3].reduce((id, i) => id + (frame.payload[at + i] ?? 0) * 256 ** i, 0) || null
-  function upload(kind: PlanKind, count: number, item: (seq: number) => Uint8Array, operationOptions: DriverOperationOptions) {
+  function upload(kind: PlanKind, count: number, item: (seq: number) => Uint8Array, operationOptions: DriverOperationOptions, lockToken?: symbol) {
     const type = planTypes[kind]
     return run<{ count: number, accepted: true }>(kind, operationOptions, o => {
-      if (kind === 'mission') { plan = null; planSeen = false; progress = null; reached = null }
+      if (kind === 'mission') { plan = null; planItems = null; planSeen = false; progress = null; reached = null }
       completedDownload = null
       let next = 0
       o.receive(frame => {
@@ -232,12 +232,12 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         }
       })
       o.phase(() => emit(44, missionCountPayload(count, systemId, componentId, type)))
-    })
+    }, false, lockToken)
   }
   function download<Item, Plan>(kind: PlanKind, parse: (frame: MavlinkFrame) => Item, build: (items: Item[]) => Plan, operationOptions: DriverOperationOptions, preservePlan = false) {
     const type = planTypes[kind]
     return run<Plan>(kind, operationOptions, o => {
-      if (kind === 'mission' && !preservePlan) plan = null
+      if (kind === 'mission' && !preservePlan) { plan = null; planItems = null }
       completedDownload = null
       let count: number | null = null, id: number | null = null
       const items: Item[] = []
@@ -491,7 +491,9 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     },
     /** Changes the flight mode, then waits until the heartbeat reports exactly that mode. */
     async setMode(mode: AutopilotModeName, operationOptions: DriverOperationOptions = {}) {
+      tick()
       requireSitl()
+      if (terminal) throw terminal
       const request = modeRequest(driver, mode)
       if (!request) throw new DriverProtocolError('unavailable', `This autopilot has no ${mode} mode`)
       if (mode === 'mission') {
@@ -515,7 +517,9 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
      * being on the ground. It does not wait for the height. PX4 takes off by mode, to its own set height.
      */
     async takeOff(heightM: number, operationOptions: DriverOperationOptions = {}) {
+      tick()
       requireSitl()
+      if (terminal) throw terminal
       if (!(heightM >= stateLimits.minTakeoffM && heightM <= stateLimits.maxTakeoffM)) throw new RangeError(`Takeoff height must be ${stateLimits.minTakeoffM} to ${stateLimits.maxTakeoffM} m`)
       if (driver === 'px4') throw new DriverProtocolError('unavailable', 'PX4 takes off by mode. Use setMode with takeoff')
       if (!armed || customMode !== modeRequest(driver, 'guided')!.customMode) throw new DriverProtocolError('unavailable', 'Takeoff needs an armed vehicle in Guided mode')
@@ -560,14 +564,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       })
     },
     async readHome(operationOptions: DriverOperationOptions = {}) {
-      return run<DriverHome>('command:512', operationOptions, o => {
-        let acked = false, home: DriverHome | null = null
-        const finish = () => { if (acked && home) o.success(home) }
-        commandStage(o, 512, long(512, [242]), () => { acked = true; finish() })
-        if (!pending) return
-        const ackHandler = pending.receive
-        o.receive(frame => { if (frame.id === 242) { home = parseHome(frame); finish() } else ackHandler(frame) })
-      })
+      return requestMessage<DriverHome>(242, parseHome, operationOptions)
     },
     /** Asks where the vehicle keeps the files that describe it. Use `readParameterCatalog` to read them. */
     async readComponentMetadata(operationOptions: DriverOperationOptions = {}) {
@@ -875,7 +872,9 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
      * session that still has the earlier key.
      */
     async provisionSigning(target: MavlinkSigningOptions, operationOptions: DriverOperationOptions = {}) {
+      tick()
       requireSitl()
+      if (terminal) throw terminal
       if (armed) throw new DriverProtocolError('unavailable', 'Change a signing key only while the vehicle is disarmed')
       const candidate = createMavlinkSigning(target)
       let next: bigint
@@ -907,7 +906,9 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       })
     },
     async writeParameter(id: string, value: number, type: ParameterType, operationOptions: DriverOperationOptions = {}) {
+      tick()
       requireSitl()
+      if (terminal) throw terminal
       parameterId(id)
       if (!capabilities) throw new DriverProtocolError('unavailable', 'Capability discovery required')
       const encoding = capabilities.parameterEncoding
@@ -939,7 +940,9 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
      * `allowWrongTurns` is set. The setting can still change after the upload.
      */
     async uploadMission(items: readonly MissionItem[], operationOptions: DriverOperationOptions & { allowWrongTurns?: boolean } = {}) {
+      tick()
       requireSitl()
+      if (terminal) throw terminal
       requireMission()
       if (!Array.isArray(items) || items.length > limits.missionItems) throw new RangeError('Mission exceeds 128 item budget')
       const sent = missionItems(items, driver)
@@ -955,9 +958,10 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       return accepted
     },
     async downloadMission(operationOptions: DriverOperationOptions = {}) {
+      tick()
       requireSitl()
+      if (terminal) throw terminal
       requireMission()
-      planItems = null
       const stored = await downloadMissionItems(operationOptions)
       planItems = stored
       return stored
@@ -986,17 +990,22 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
      * anything is sent, unless `allowIgnoredRegions` is set. Home can still move after the upload.
      */
     async uploadFence(regions: readonly GeofenceRegion[], operationOptions: DriverOperationOptions & { allowIgnoredRegions?: boolean } = {}) {
+      tick()
       requireSitl()
+      if (terminal) throw terminal
       requirePlanKind('fence')
       const items = fenceItems(regions)
       if (driver === 'px4' && items.length > 0 && operationOptions.allowIgnoredRegions !== true) {
-        // PX4 refuses this request only while it has no home. It then has nothing to compare and keeps every region.
-        const home = await api.readHome(operationOptions).catch((error: unknown) => {
-          if (error instanceof DriverProtocolError && error.code === 'rejected') return null
-          throw error
+        return runComposite(async lockToken => {
+          // PX4 refuses this request only while it has no home. It then has nothing to compare and keeps every region.
+          const home = await requestMessage<DriverHome>(242, parseHome, operationOptions, { lockToken }).catch((error: unknown) => {
+            if (error instanceof DriverProtocolError && error.code === 'rejected') return null
+            throw error
+          })
+          const ignored = home ? regionsBrokenAt(home, fenceRegions(items)) : []
+          if (ignored.length > 0) throw new DriverProtocolError('unavailable', `PX4 would ignore fence region ${ignored.join(', ')}, because home breaks its rule`)
+          return upload('fence', items.length, seq => planItemPayload(items[seq]!, seq, planTypes.fence, systemId, componentId), operationOptions, lockToken)
         })
-        const ignored = home ? regionsBrokenAt(home, fenceRegions(items)) : []
-        if (ignored.length > 0) throw new DriverProtocolError('unavailable', `PX4 would ignore fence region ${ignored.join(', ')}, because home breaks its rule`)
       }
       return upload('fence', items.length, seq => planItemPayload(items[seq]!, seq, planTypes.fence, systemId, componentId), operationOptions)
     },
@@ -1018,7 +1027,9 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       return download('rally', parsePlanItem, rallyPoints, operationOptions)
     },
     async resumeMission(index: number, operationOptions: DriverOperationOptions = {}) {
+      tick()
       requireSitl()
+      if (terminal) throw terminal
       requireMission()
       if (!Number.isInteger(index) || index < 0 || plan === null || index >= plan.count) throw new RangeError('Resume requires a valid index in a mission transferred this session')
       requirePlan()

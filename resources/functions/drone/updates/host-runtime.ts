@@ -11,7 +11,8 @@ import { runBoundedHostProcess } from '../../host/process'
 export function runtimeHostBuildProject(project: string, excluded: readonly string[]) {
   const root = realpathSync(resolve(project))
   directory(root)
-  const parts = ['storage', 'runtime-build', 'host']
+  // Cover the entire runtime-build root (both default host and sanitized host builds).
+  const parts = ['storage', 'runtime-build']
   let output = root
   for (let index = 0; index < parts.length; index++) {
     const next = join(output, parts[index]!)

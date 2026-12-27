@@ -14,9 +14,9 @@ const control = async (action: string): Promise<any> => {
   assert(response.ok, `Private execution fixture control must succeed: ${action}, ${response.status}`)
   return response.json()
 }
-const browser = await startWorkspaceBrowser(root)
 const evidence = process.env.EXECUTION_BROWSER_EVIDENCE ?? join(root, 'execution-evidence')
 await mkdir(evidence, { recursive: true })
+const browser = await startWorkspaceBrowser(root)
 let phase = 'initialization'
 const mark = (next: string) => { phase = next; console.log(`Execution browser phase: ${next}`) }
 const watchdog = setTimeout(() => { console.error('Execution browser watchdog expired'); void browser.close().finally(() => process.exit(1)) }, 85000)
@@ -111,10 +111,12 @@ try {
   assert.equal(await first.evaluate("document.querySelector('[data-execution-id]')?.textContent.trim()"), runId)
   mark('cooperative stop')
   await first.click('Stop synthetic run')
+  await first.click('Confirm stop run')
   await first.wait("document.querySelector('[data-execution-phase]')?.textContent.trim() === 'canceled' && document.querySelector('[data-execution-panel]')?.textContent.includes('producer finished')", 'Real cooperative producer cancellation must finish', 10000)
   assert.equal(await first.evaluate("!!document.querySelector('[data-execution-completion]')"), false)
   mark('finished result discard')
   await first.click('Discard temporary result')
+  await first.click('Confirm discard result')
   await first.wait("!document.querySelector('[data-execution-id]') && !document.querySelector('[data-execution-start]')?.disabled", 'Acknowledged finished discard releases this caller')
   await control('before-admission')
   startBaseline = typeof baseline.startRequests === 'number' ? baseline.startRequests : null

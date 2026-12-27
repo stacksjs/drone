@@ -8,7 +8,7 @@ import { buildVirt, run } from './homeos-virt'
 import { waitForClose } from './lib/bounded-spawn'
 import { reapProcessGroup } from './reap-process'
 
-assert(process.argv[3], 'Supply the verified Pi 5 firmware directory after the HomeOS path')
+assert(process.argv.length === 4 && process.argv[3], 'Usage: bun scripts/qualify-homeos-boot.ts <homeos-dir> <pi5-firmware-dir>')
 const directory = resolve(process.argv[3])
 run('scripts/pi/fetch-firmware-dtb.sh', '--verify', directory)
 const work = mkdtempSync(join(tmpdir(), 'homeos-boot-'))

@@ -1,6 +1,7 @@
 import { readMissionFile } from '../missions/files'
 import { parseJsonSafe } from '../shared/browser-files'
 import { sha256Hex } from '../shared/digest'
+import { expectPlainRecord } from '../shared/plain-data'
 import { validateSurfaceReference } from '../volumes/validation'
 import { checkHeldOutTargets } from './field-checks'
 import type { SurveyTarget } from './field-checks'
@@ -8,10 +9,7 @@ import { measurePhotoMarks, photoLimits, photoModel } from './photo-marks'
 
 function invalid(): never { throw new Error('Invalid photo survey') }
 function record(value: unknown, names: string) {
-  const keys = names.split(' ')
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length
-    || !keys.every(key => Object.hasOwn(value, key))) invalid()
-  return value as Record<string, unknown>
+  return expectPlainRecord(value, names.split(' '), invalid)
 }
 function number(value: unknown, limit: number) {
   if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > limit) invalid()

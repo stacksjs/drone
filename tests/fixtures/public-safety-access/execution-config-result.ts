@@ -43,8 +43,9 @@ try {
     })
   })
   await attachment.activate()
-  const until = Date.parse(h.started.availableUntil) + 5000
-  while (h.slot.producer === 'pending' && !actorError && Date.now() < until) await Bun.sleep(20)
+  const waitBudgetMs = Math.max(5000, Date.parse(h.started.availableUntil) - Date.now() + 5000)
+  const until = performance.now() + waitBudgetMs
+  while (h.slot.producer === 'pending' && !actorError && performance.now() < until) await Bun.sleep(20)
   if (actor) await actor
   if (actorError) throw actorError
   assert(resultSeen)

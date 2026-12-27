@@ -5,7 +5,7 @@
 Current development and CI run on Bun 1.4.4 and Stacks 0.76.8 (`package.json` `engines.bun: "1.4.4"`).
 Standard verification runs `./buddy lint`, `./buddy lint --stx`, `./buddy typecheck`,
 `bun run typecheck:runtime`, `bun run typecheck:views`, `./buddy build:docs`,
-`bun run roadmap:check`, `bun run parity:check`, `bun scripts/qualify-public-safety-managed-budget.ts`,
+`bun run roadmap:check`, `bun run parity:check --run-evidence`, `bun scripts/qualify-public-safety-managed-budget.ts`,
 Python camera bridge tests, native C++ runtime tests (with ASan/UBSan and Pico 2 cross-compilation),
 and the full `./buddy test` suite. Historical slice counts recorded below are retained as dated
 snapshots of earlier milestones rather than overwritten.
@@ -200,7 +200,7 @@ Read the [transport deadlines, queue limits and reconnection contract](driver-pr
 Camera and driver release, October 17, 2026. Local development used Bun 1.4.3 on macOS ARM64.
 The initial simulator release had 31 tests; the checks below cover the expanded release.
 
-## Executed
+### Executed (October 2026 release)
 
 - `./buddy lint`: pickier through Buddy, zero errors/warnings.
 - `./buddy typecheck`: application TypeScript check passed.
@@ -235,7 +235,7 @@ reduced-motion policy, stx boundaries and honest state labels. Camera replay is 
 No real camera footage or physical flight state is fabricated. Marketing-only hero requirements
 are not applicable. Newly authored visible copy uses no em-dash or separator en-dash.
 
-## Not yet executed
+### Not yet executed at the October 2026 release
 
 - Pi ARM64 runtime installation, camera capture/inference, power/thermal measurements or measured
   acquisition latency. [On-device validation](https://github.com/stacksjs/drone/issues/29) is open.

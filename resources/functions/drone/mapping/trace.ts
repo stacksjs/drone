@@ -35,6 +35,6 @@ export async function writePixelTrace(maps: string, digest: string, visit: strin
 </svg>\n`
   const report = { profile: 'registered-pixel-v1', status, receipt, point, previewSha256: pestHash(svg) }
   const manifest = JSON.stringify(report) + '\n'
-  await writeCompletedArtifact(destination, [{ path: 'trace.svg', contents: svg }], manifest)
+  await writeCompletedArtifact(destination, [{ path: 'trace.svg', contents: svg }], manifest, { owned: true })
   return { ...report, manifestSha256: pestHash(manifest) }
 }

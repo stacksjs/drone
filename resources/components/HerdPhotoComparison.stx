@@ -2,6 +2,7 @@
 import { HerdJpegSizeError } from '../functions/drone/agriculture/herd-jpeg'
 import type { PhotoReview } from '../functions/drone/agriculture/herd-photo-review-client'
 import { photoWindow, releasePhotoReview, reviewPhotoCounts } from '../functions/drone/agriculture/herd-photo-review-client'
+import { svgRingsPath } from '../functions/drone/shared/list-filter'
 
 const comparison = state<PhotoReview | null>(null)
 const comparing = state(false)
@@ -16,6 +17,10 @@ function advance(paired: boolean) {
 }
 const report = derived(() => comparison()?.report)
 const ring = derived(() => position() < 0 ? Math.max(4, (report()?.width ?? 0) / 120) : 4)
+const batchRings = derived(() => (comparison()?.points.length ?? 0) > 250)
+const individualPoints = derived(() => batchRings() ? [] : (comparison()?.points ?? []))
+const ringsPathA = derived(() => batchRings() ? svgRingsPath((comparison()?.points ?? []).filter(point => point.side === 'A'), ring()) : '')
+const ringsPathB = derived(() => batchRings() ? svgRingsPath((comparison()?.points ?? []).filter(point => point.side === 'B'), ring() * 1.7) : '')
 let revision = 0
 function clearComparison() {
   revision++
@@ -50,10 +55,10 @@ async function compare(event: Event) {
     <summary class="py-2.5 min-h-11 font-semibold text-xl cursor-pointer">Compare two pasture counts</summary>
     <p class="mt-3 text-neutral-300">Agree on a distance in pixels before counting. Keep the two counts separate until both are saved. Open the original JPEG and both photo mark files here. Files stay in this tab.</p>
     <form @submit.prevent="compare($event)" @input="clearComparison()" @reset="clearComparison()" class="grid gap-4 mt-5">
-      <label>Original JPEG<input id="compare-jpeg" required type="file" name="jpeg" accept=".jpg,.jpeg" class="block mt-1 p-2 w-full border border-neutral-600 rounded"></label>
-      <label>Count A<input id="compare-first" required type="file" name="first" accept=".json" class="block mt-1 p-2 w-full border border-neutral-600 rounded"></label>
-      <label>Count B<input id="compare-second" required type="file" name="second" accept=".json" class="block mt-1 p-2 w-full border border-neutral-600 rounded"></label>
-      <label>Maximum distance in pixels<input id="compare-radius" required name="radius" inputmode="numeric" pattern="0|[1-9][0-9]{0,4}" :aria-invalid="!!rejected()" :aria-describedby="rejected() ? 'compare-error' : undefined" class="block mt-1 p-2.5 min-h-11 w-32 bg-neutral-900 border border-neutral-600 rounded"></label>
+      <label>Original JPEG<input id="compare-jpeg" required type="file" name="jpeg" accept=".jpg,.jpeg" class="block mt-1 p-2 w-full border border-neutral-500 rounded"></label>
+      <label>Count A<input id="compare-first" required type="file" name="first" accept=".json" class="block mt-1 p-2 w-full border border-neutral-500 rounded"></label>
+      <label>Count B<input id="compare-second" required type="file" name="second" accept=".json" class="block mt-1 p-2 w-full border border-neutral-500 rounded"></label>
+      <label>Maximum distance in pixels<input id="compare-radius" required name="radius" inputmode="numeric" pattern="0|[1-9][0-9]{0,4}" :aria-invalid="!!rejected()" :aria-describedby="rejected() ? 'compare-error' : undefined" class="block mt-1 p-2.5 min-h-11 w-32 bg-neutral-900 border border-neutral-500 rounded"></label>
       <div class="flex gap-4">
         <button id="compare-counts" type="submit" :disabled="comparing()" class="px-4 py-3 min-h-11 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ comparing() ? 'Comparing...' : 'Compare counts' }}</button>
         <button type="reset" class="px-3 py-3 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear comparison</button>
@@ -69,7 +74,9 @@ async function compare(event: Event) {
       <p class="my-3 text-neutral-300 text-sm">A pair requires exactly one possible match in each direction. Nearby marks can belong to different animals. Agreement cannot prove independent reviews, a herd size or an empty pasture.</p>
       <svg id="compare-photo" :viewBox="photoWindow(report(), pair() ?? focusMark())" width="100%" role="img" aria-label="Pasture with small green A rings and larger gold B rings. White rings highlight the selected mark or pair.">
         <image :href="comparison()?.image" :width="report()?.width" :height="report()?.height" />
-        <circle :for="point in comparison()?.points ?? []" :key="point.side + '-' + point.x + '-' + point.y" :cx="point.x + 0.5" :cy="point.y + 0.5" :r="point.side === 'A' ? ring() : ring() * 1.7" :stroke="point.side === 'A' ? '#34d399' : '#fbbf24'" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
+        <circle :for="point in individualPoints()" :key="point.side + '-' + point.x + '-' + point.y" :cx="point.x + 0.5" :cy="point.y + 0.5" :r="point.side === 'A' ? ring() : ring() * 1.7" :stroke="point.side === 'A' ? '#34d399' : '#fbbf24'" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
+        <path :if="batchRings() && ringsPathA()" data-rings-a :d="ringsPathA()" stroke="#34d399" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
+        <path :if="batchRings() && ringsPathB()" data-rings-b :d="ringsPathB()" stroke="#fbbf24" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
         <circle :if="focusMark()" :cx="(focusMark()?.x ?? 0) + 0.5" :cy="(focusMark()?.y ?? 0) + 0.5" :r="ring() * 3" stroke="white" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
         <circle :if="pair()" :cx="(pair()?.x ?? 0) + 0.5" :cy="(pair()?.y ?? 0) + 0.5" :r="ring() * 3" stroke="white" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
         <circle :if="pair()" :cx="(pair()?.peer.x ?? 0) + 0.5" :cy="(pair()?.peer.y ?? 0) + 0.5" :r="ring() * 4" stroke="white" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />

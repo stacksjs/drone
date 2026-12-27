@@ -17,7 +17,7 @@ function segmentClear(a: SensorVector, b: SensorVector, columns: readonly Exclus
     const required = typeof marginM === 'number' ? marginM : marginM[i]!
     const x = b[0] - a[0], y = b[1] - a[1]
     const t = Math.max(0, Math.min(1, ((c.northM - a[0]) * x + (c.eastM - a[1]) * y) / (x * x + y * y || 1)))
-    if (Math.hypot(a[0] + t * x - c.northM, a[1] + t * y - c.eastM) < c.radiusM + required - 1e-9) return false
+    if (!(Math.hypot(a[0] + t * x - c.northM, a[1] + t * y - c.eastM) >= c.radiusM + required - 1e-9)) return false
   }
   return true
 }
@@ -40,7 +40,17 @@ interface ColumnRouteInput {
  * still leave, but its first leg never passes closer to an obstacle than it already is.
  */
 export function planColumnRoute(input: ColumnRouteInput): SensorVector[] | null {
+  if (!input || typeof input !== 'object') throw new TypeError('Invalid column route input')
   const { columns, startM, goalM, marginM, startMarginM = marginM, within, ringScales = [1], stopCostM = 0 } = input
+  if (!Array.isArray(columns) || !validVector(startM) || !validVector(goalM)
+    || !Number.isFinite(marginM) || marginM < 0
+    || !Number.isFinite(startMarginM) || startMarginM < 0 || startMarginM > marginM
+    || typeof within !== 'function'
+    || !Array.isArray(ringScales) || !ringScales.length || !ringScales.every(s => Number.isFinite(s) && s > 0)
+    || !Number.isFinite(stopCostM) || stopCostM < 0
+    || columns.some(c => !c || !Number.isFinite(c.northM) || !Number.isFinite(c.eastM) || !Number.isFinite(c.radiusM) || c.radiusM < 0)) {
+    throw new RangeError('Invalid column route parameters')
+  }
   const allowed = (p: SensorVector, margin = marginM) => within(p, margin) && segmentClear(p, p, columns, margin)
   const firstLegMargins = columns.map(c => Math.min(marginM, Math.hypot(startM[0] - c.northM, startM[1] - c.eastM) - c.radiusM))
   if (!allowed(startM, startMarginM) || !allowed(goalM)) return null

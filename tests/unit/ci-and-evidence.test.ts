@@ -15,11 +15,14 @@ function traceLocalImports(entries: readonly string[]): string[] {
     const file = queue.pop()!
     if (seen.has(file) || !existsSync(file)) continue
     seen.add(file)
+    if (!file.endsWith('.ts')) continue
     const source = readFileSync(file, 'utf8')
     for (const { path } of transpiler.scanImports(source)) {
       if (!path.startsWith('.')) continue
       const target = resolve(dirname(file), path)
-      const resolved = [target, `${target}.ts`, join(target, 'index.ts')].find(candidate => candidate.endsWith('.ts') && existsSync(candidate) && statSync(candidate).isFile())
+      const resolved = [target, `${target}.ts`, join(target, 'index.ts')].find(
+        candidate => (candidate.endsWith('.ts') || candidate.endsWith('.json')) && existsSync(candidate) && statSync(candidate).isFile(),
+      )
       if (resolved && !seen.has(resolved)) queue.push(resolved)
     }
   }
@@ -67,13 +70,21 @@ describe('CI workflow integrity, evidence snapshots and CLI output verifier', ()
 
   test('ci.yml compiles pico2-watchdog, enforces tightened symbol gate, and runs purge-namespace steps independently', () => {
     const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')
+    expect(ci).not.toContain('ubuntu-latest')
+    expect(ci).toContain('host-runtime-ubuntu-24.04-')
+    expect(ci).toContain('firmware-ccache-ubuntu-24.04-')
     expect(ci).toContain('-DDRONE_WATCHDOG_TEST=ON')
     expect(ci).toContain('for target in pico2 pico2-sensors pico2-deltas pico2-watchdog;')
+    expect(ci).toContain('name: pico2-watchdog-bench')
+    expect(ci).toContain('xargs -0 "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-nm" -u')
     expect(ci).toContain('__aeabi_f2d')
     expect(ci).toContain('_malloc_r')
     expect(ci).toContain('aligned_alloc')
     expect(ci).toContain('python3 -B -m py_compile')
     expect(ci).toContain('python3 -B -m unittest discover -s tests/hardware')
+    const buddyBot = readFileSync(join(root, '.github/workflows/buddy-bot.yml'), 'utf8')
+    expect(buddyBot).not.toContain('ubuntu-latest')
+    expect(buddyBot).toContain('buddy-dashboard:')
     const purgeSection = ci.slice(ci.indexOf('purge-namespace:'), ci.indexOf('\n  firmware:'))
     expect(purgeSection).toContain('id: setup')
     expect(Array.from(purgeSection.matchAll(/steps\.setup\.outcome == 'success'/g)).length).toBeGreaterThanOrEqual(2)
@@ -102,6 +113,54 @@ describe('CI workflow integrity, evidence snapshots and CLI output verifier', ()
     expect(driver.firmwareSitlValidated).toBe(false)
     expect(driver.hardwareValidated).toBe(false)
     expect(driver.results.length).toBe(8)
+
+    const runtime = JSON.parse(readFileSync(join(root, 'docs/runtime-evidence.json'), 'utf8')) as {
+      nativeHost: { physicalMeasurements: boolean }
+      pico2CrossBuild: { boardFlashed: boolean, gpioTimingMeasured: boolean, watchdogResetMeasured: boolean }
+      scope: string
+    }
+    expect(runtime.nativeHost.physicalMeasurements).toBe(false)
+    expect(runtime.pico2CrossBuild.boardFlashed).toBe(false)
+    expect(runtime.pico2CrossBuild.gpioTimingMeasured).toBe(false)
+    expect(runtime.pico2CrossBuild.watchdogResetMeasured).toBe(false)
+    expect(runtime.scope).toContain('Historical')
+
+    const sensor = JSON.parse(readFileSync(join(root, 'docs/sensor-evidence.json'), 'utf8')) as {
+      pico2CrossBuild: { boardFlashed: boolean, sensorCaptureMeasured: boolean, gpioTimingMeasured: boolean }
+      dataset: { actualDeviceCapture: boolean, actualCalibration: boolean, measurementEpochAligned: boolean }
+    }
+    expect(sensor.pico2CrossBuild.boardFlashed).toBe(false)
+    expect(sensor.pico2CrossBuild.sensorCaptureMeasured).toBe(false)
+    expect(sensor.pico2CrossBuild.gpioTimingMeasured).toBe(false)
+    expect(sensor.dataset.actualDeviceCapture).toBe(false)
+    expect(sensor.dataset.actualCalibration).toBe(false)
+
+    const controls = JSON.parse(readFileSync(join(root, 'docs/controls-evidence.json'), 'utf8')) as {
+      hardwareValidated: boolean
+      physicalFlightEnabled: boolean
+      boardOutputsInhibited: boolean
+      scenarios: unknown[]
+    }
+    expect(controls.hardwareValidated).toBe(false)
+    expect(controls.physicalFlightEnabled).toBe(false)
+    expect(controls.boardOutputsInhibited).toBe(true)
+    expect(controls.scenarios.length).toBeGreaterThanOrEqual(5)
+
+    const estimator = JSON.parse(readFileSync(join(root, 'docs/estimator-evidence.json'), 'utf8')) as {
+      absoluteHeadingObserved: boolean
+      hardwareValidated: boolean
+    }
+    expect(estimator.absoluteHeadingObserved).toBe(false)
+    expect(estimator.hardwareValidated).toBe(false)
+
+    const navigation = JSON.parse(readFileSync(join(root, 'docs/navigation-evidence.json'), 'utf8')) as {
+      physicalLatencyMeasured: boolean
+      physicalFlightEnabled: boolean
+      scenarios: Array<{ modeledOutputsNeutral: boolean }>
+    }
+    expect(navigation.physicalLatencyMeasured).toBe(false)
+    expect(navigation.physicalFlightEnabled).toBe(false)
+    expect(navigation.scenarios.every(item => item.modeledOutputsNeutral)).toBe(true)
   })
 
   test('verifyCliJsonOutput enforces valid JSON objects and physicalFlightEnabled === false', () => {

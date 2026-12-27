@@ -409,7 +409,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   const updates = { gnss: 0, heading: 0, rejected: 0 }
 
   function fail(reason: string) {
-    fault = reason
+    fault ??= reason
   }
 
   /** Inject the error state, then apply the reset Jacobian to keep covariance in the new tangent space. */
@@ -549,7 +549,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     symmetrize(cov, n)
     inject(dxScratch)
     if (!cholesky(cov, n)) fail('covariance-not-positive-definite')
-    return { accepted: true, nis, dof: m }
+    return fault ? { accepted: false, reason: 'filter-invalid', nis, dof: m } : { accepted: true, nis, dof: m }
   }
 
   function predict(sample: InertialImuSample, options?: { replay?: boolean }): { accepted: boolean, reason?: string } {
@@ -687,6 +687,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     }
     if (baro) cov[BO * n + BO]! += baro.offsetWalk ** 2 * dt
     symmetrize(cov, n)
+    if (!vec3(p) || !vec3(v, 1e3)) fail('state-out-of-bounds')
     if (!cov.every(Number.isFinite)) fail('covariance-not-finite')
   }
 

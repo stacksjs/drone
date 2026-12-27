@@ -1,5 +1,6 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { release } from 'node:os'
 import type { PiMemory } from './pi-memory'
 import { memorySummary, piMemory } from './pi-memory'
@@ -41,6 +42,58 @@ function readFirmware(...args: string[]) {
   })
   if (result.error || result.status !== 0 || result.stderr) invalid()
   return result.stdout
+}
+
+function readFirmwareAsync(...args: string[]): Promise<string> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn('/usr/bin/vcgencmd', args, {
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { LC_ALL: 'C' },
+    })
+    let stdout = '', stderr = '', done = false
+    const reap = () => {
+      if (child.pid && child.pid > 0) {
+        try { process.kill(-child.pid, 'SIGKILL') }
+        catch { /* already exited */ }
+      }
+    }
+    const finish = (err?: unknown) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      if (err) { reap(); rejectPromise(err) }
+      else resolvePromise(stdout)
+    }
+    const timer = setTimeout(() => finish(new Error('Pi 5 health evidence unavailable')), 3000)
+    timer.unref?.()
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      stdout += chunk
+      if (Buffer.byteLength(stdout, 'utf8') > 4096) finish(new Error('Pi 5 health evidence unavailable'))
+    })
+    child.stderr?.on('data', (chunk: string) => {
+      stderr += chunk
+      if (Buffer.byteLength(stderr, 'utf8') > 4096) finish(new Error('Pi 5 health evidence unavailable'))
+    })
+    child.on('error', () => finish(new Error('Pi 5 health evidence unavailable')))
+    child.on('close', (code) => {
+      if (done) return
+      if (code !== 0 || stderr) finish(new Error('Pi 5 health evidence unavailable'))
+      else finish()
+    })
+  })
+}
+
+export async function observeAsync() {
+  const [status, temperature, supply, meminfo] = await Promise.all([
+    readFirmwareAsync('get_throttled'),
+    readFirmwareAsync('measure_temp'),
+    readFirmwareAsync('pmic_read_adc', 'EXT5V_V'),
+    readFile('/proc/meminfo', 'utf8'),
+  ])
+  return { ...piReading(status, temperature, supply), memory: piMemory(meminfo) }
 }
 
 function observe() {
@@ -175,6 +228,7 @@ export function piSeriesMonitor(model: string, read: () => SeriesReading, now: (
     const reading = read()
     const elapsedMs = now() - start
     if (!Number.isFinite(elapsedMs) || elapsedMs < (samples.at(-1)?.elapsedMs ?? 0)) invalid()
+    if (samples.length > 0 && (reading.memory !== undefined) !== (samples[0]!.memory !== undefined)) invalid()
     if (reading.active.length || reading.unknownBits)
       throw new Error('Pi series stopped at checkpoint ' + sequence + ' with firmware mask 0x' + reading.mask.toString(16))
     samples.push({ sequence, elapsedMs, ...reading })
@@ -208,4 +262,96 @@ export function piSeriesMonitor(model: string, read: () => SeriesReading, now: (
 
 export function startPiSeriesHealth() {
   return piSeriesMonitor(boardModel(), observe, () => performance.now())
+}
+
+export async function piBenchMonitorAsync(model: string, bootPower: ReturnType<typeof piBootPower>, read: () => Promise<ReturnType<typeof observe>>, now: () => number) {
+  const start = now()
+  const samples: Array<ReturnType<typeof observe> & { phase: Phase, elapsedMs: number }> = []
+  async function sample(phase: Phase) {
+    if (phase !== phases[samples.length]) invalid()
+    const reading = await read()
+    const elapsedMs = now() - start
+    if (!Number.isFinite(elapsedMs) || elapsedMs < (samples.at(-1)?.elapsedMs ?? 0)) invalid()
+    samples.push({ phase, elapsedMs, ...reading })
+  }
+  await sample('before')
+  return {
+    mapped: () => sample('mapped'),
+    async finish() {
+      await sample('after')
+      if (samples.length !== phases.length) invalid()
+      let lowestObservedVolts = Infinity, highestObservedCelsius = -Infinity, reviewRequired = false
+      for (const s of samples) {
+        if (s.mask !== 0) reviewRequired = true
+        if (s.externalVolts < lowestObservedVolts) lowestObservedVolts = s.externalVolts
+        if (s.socCelsius > highestObservedCelsius) highestObservedCelsius = s.socCelsius
+      }
+      const summary = { samples, memorySummary: memorySummary(samples), reviewRequired, lowestObservedVolts, highestObservedCelsius }
+      const fullReview = summary.reviewRequired || bootPower.reportedMaxMa !== 5000
+        || bootPower.usbPd?.advertised5VMa !== 5000
+        || bootPower.highUsbLimit !== true || bootPower.usbBootOverCurrent !== false
+        || (bootPower.resetMask !== 0 && bootPower.resetMask !== 8)
+      return { kind: 'pi5-bench-snapshots-v4', model, kernel: release(), bootPower, ...summary, reviewRequired: fullReview }
+    },
+  }
+}
+
+export async function startPiHealthAsync() {
+  if (process.platform !== 'linux' || process.arch !== 'arm64' || process.getuid?.() === 0) invalid()
+  const model = piBoard(await readFile('/proc/device-tree/model', 'utf8'))
+  const keys: PowerProperty[] = ['max_current', 'usb_max_current_enable', 'usb_over_current_detected', 'power_reset', 'usbpd_power_data_objects']
+  const map = new Map<PowerProperty, Uint8Array | null>()
+  for (const key of keys) {
+    try { map.set(key, await readFile('/proc/device-tree/chosen/power/' + key)) }
+    catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') map.set(key, null)
+      else throw error
+    }
+  }
+  const bootPower = piBootPower(key => map.get(key) ?? null)
+  return piBenchMonitorAsync(model, bootPower, observeAsync, () => performance.now())
+}
+
+export function piSeriesMonitorAsync(model: string, read: () => Promise<SeriesReading>, now: () => number) {
+  const start = now()
+  const samples: Array<SeriesReading & { sequence: number, elapsedMs: number }> = []
+  let stopped = false
+  async function sample(sequence: number) {
+    if (stopped || sequence !== samples.length) invalid()
+    stopped = true
+    const reading = await read()
+    const elapsedMs = now() - start
+    if (!Number.isFinite(elapsedMs) || elapsedMs < (samples.at(-1)?.elapsedMs ?? 0)) invalid()
+    if (samples.length > 0 && (reading.memory !== undefined) !== (samples[0]!.memory !== undefined)) invalid()
+    if (reading.active.length || reading.unknownBits)
+      throw new Error('Pi series stopped at checkpoint ' + sequence + ' with firmware mask 0x' + reading.mask.toString(16))
+    samples.push({ sequence, elapsedMs, ...reading })
+    stopped = false
+  }
+  return {
+    sample,
+    finish(count: number) {
+      if (stopped || count < 2 || samples.length !== count + 1) invalid()
+      stopped = true
+      let lowestObservedVolts = Infinity, highestObservedCelsius = -Infinity, reviewRequired = false, hasMemory = false
+      for (const s of samples) {
+        if (s.mask !== 0) reviewRequired = true
+        if (s.memory !== undefined) hasMemory = true
+        if (s.externalVolts < lowestObservedVolts) lowestObservedVolts = s.externalVolts
+        if (s.socCelsius > highestObservedCelsius) highestObservedCelsius = s.socCelsius
+      }
+      return {
+        ...(hasMemory
+          ? { kind: 'pi5-series-snapshots-v2', memorySummary: memorySummary(samples) }
+          : { kind: 'pi5-series-snapshots-v1' }),
+        model, kernel: release(), samples, reviewRequired, lowestObservedVolts, highestObservedCelsius,
+      }
+    },
+  }
+}
+
+export async function startPiSeriesHealthAsync() {
+  if (process.platform !== 'linux' || process.arch !== 'arm64' || process.getuid?.() === 0) invalid()
+  const model = piBoard(await readFile('/proc/device-tree/model', 'utf8'))
+  return piSeriesMonitorAsync(model, observeAsync, () => performance.now())
 }

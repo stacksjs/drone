@@ -139,6 +139,11 @@ export function estimateCameraLatency(samples: readonly { arrivedAtUs: number, c
 
 /** Angle between two rotations, in radians. */
 export function rotationAngleRad(a: Quaternion, b: Quaternion): number {
-  const dot = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3])
+  if (!Array.isArray(a) || a.length !== 4 || !a.every(Number.isFinite) || !Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) {
+    throw new RangeError('Invalid quaternion for rotation angle')
+  }
+  const na = Math.hypot(a[0], a[1], a[2], a[3]), nb = Math.hypot(b[0], b[1], b[2], b[3])
+  if (!(na > 0) || !(nb > 0)) throw new RangeError('Zero-norm quaternion')
+  const dot = Math.abs((a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]) / (na * nb))
   return 2 * Math.acos(Math.min(1, dot))
 }

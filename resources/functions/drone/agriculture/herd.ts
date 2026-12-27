@@ -186,9 +186,11 @@ function regions(plan: Block, grid: Uint8Array, visit: ReturnType<typeof frames>
 }
 
 export function analyzeHerdPatrol(plan: HerdBlock, patrol: unknown, asOfMs: number, options: { includeGrid?: boolean, visitSha256?: string } = {}) {
-  const visitSha256 = options.visitSha256 ?? herdDigest(JSON.stringify(patrol))
-  const visit = framesFromValue(patrol, visitSha256, plan, time(asOfMs))
-  return summarizeHerdVisit(plan, visit, asOfMs, options.includeGrid !== false)
+  // Validate the structured patrol before computing a digest so untrusted objects
+  // are never re-serialized with multi-MB base64 payloads or getter side effects.
+  const visit = framesFromValue(patrol, options.visitSha256 ?? '', plan, time(asOfMs))
+  const visitSha256 = options.visitSha256 ?? herdDigest(JSON.stringify([plan.blockSha256, visit.visitId, visit.captures.map(c => c.sha256)]))
+  return summarizeHerdVisit(plan, { ...visit, visitSha256 }, asOfMs, options.includeGrid !== false)
 }
 
 function summarizeHerdVisit(plan: Block, visit: ReturnType<typeof frames>, asOfMs: number, includeGrid: boolean) {

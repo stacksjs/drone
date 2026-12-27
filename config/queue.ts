@@ -21,6 +21,15 @@ import { env } from '@stacksjs/env'
  * definitions will be provided.
  */
 
+function parseEnvBool(value: unknown, fallback: boolean): boolean {
+  if (value === undefined || value === null || value === '') return fallback
+  if (typeof value === 'boolean') return value
+  const normalized = String(value).trim().toLowerCase()
+  if (normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on') return true
+  if (normalized === '0' || normalized === 'false' || normalized === 'no' || normalized === 'off') return false
+  return fallback
+}
+
 // Helper to extract the queue driver with correct union type
 const queueDriver = String(env.QUEUE_DRIVER || 'sync')
 const failedDriver = String(env.QUEUE_FAILED_DRIVER || 'database')
@@ -69,23 +78,23 @@ export default {
       // Maximum retries for stalled jobs
       maxStalledJobRetries: 3,
       // Rate limiting configuration
-      limiter: env.QUEUE_RATE_LIMIT_ENABLED ? {
+      limiter: parseEnvBool(env.QUEUE_RATE_LIMIT_ENABLED, false) ? {
         max: Number(env.QUEUE_RATE_LIMIT_MAX || 100),
         duration: Number(env.QUEUE_RATE_LIMIT_DURATION || 1000),
       } : undefined,
       // Metrics collection
       metrics: {
-        enabled: Boolean(env.QUEUE_METRICS_ENABLED || false),
+        enabled: parseEnvBool(env.QUEUE_METRICS_ENABLED, false),
         collectInterval: 10000,
       },
       // Dead letter queue for failed jobs
       defaultDeadLetterOptions: {
-        enabled: Boolean(env.QUEUE_DLQ_ENABLED ?? true),
+        enabled: parseEnvBool(env.QUEUE_DLQ_ENABLED, true),
         maxRetries: Number(env.QUEUE_DLQ_MAX_RETRIES || 3),
         queueSuffix: '-dead-letter',
       },
       // Horizontal scaling (for multi-instance deployments)
-      horizontalScaling: env.QUEUE_HORIZONTAL_SCALING_ENABLED ? {
+      horizontalScaling: parseEnvBool(env.QUEUE_HORIZONTAL_SCALING_ENABLED, false) ? {
         enabled: true,
         maxWorkersPerInstance: Number(env.QUEUE_MAX_WORKERS || 10),
         jobsPerWorker: Number(env.QUEUE_JOBS_PER_WORKER || 10),

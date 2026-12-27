@@ -2,6 +2,8 @@
 import type { GroundReview } from '../functions/drone/agriculture/ground-review'
 import { cropShortcuts, findReviewSite, pestCountRows, reviewDraw, reviewGround, surveyFollowUp } from '../functions/drone/agriculture/ground-review'
 import { tappedSite } from '../functions/drone/agriculture/field-plot'
+import { buildScoutGapGroups, buildScoutSitePaths } from '../functions/drone/agriculture/scout-view'
+import { sliceFilteredItems } from '../functions/drone/shared/list-filter'
 
 const digest = state('')
 const result = state<GroundReview | null>(null)
@@ -18,39 +20,14 @@ const countRows = derived(() => pestCountRows(result()))
 const shortcuts = derived(() => cropShortcuts(result(), selected()))
 const followUp = derived(() => surveyFollowUp(result(), selected()))
 const focus = derived(() => findReviewSite(result(), selected()))
-const visibleSites = derived(() => {
-  const sites = result()?.sites ?? []
-  if (sites.length <= 250) return sites
-  const query = siteFilter().trim().toLowerCase()
-  const filtered = query
-    ? sites.filter(site => site.sample.toLowerCase().includes(query) || site.status.toLowerCase().includes(query) || site.finding.toLowerCase().includes(query))
-    : sites
-  const slice = filtered.slice(0, 250)
-  const current = focus()
-  if (current && !slice.some(site => site.sample === current.sample)) return [current, ...slice]
-  return slice
-})
-function siteDash(status: string): string {
-  const lower = status.toLowerCase()
-  if (lower.includes('false')) return '8 4'
-  if (lower.includes('unknown')) return '2 4'
-  if (lower.includes('unchecked')) return '1 5'
-  return ''
-}
+const visibleSites = derived(() => sliceFilteredItems(
+  result()?.sites ?? [],
+  siteFilter(),
+  (site, query) => site.sample.toLowerCase().includes(query) || site.status.toLowerCase().includes(query) || site.finding.toLowerCase().includes(query),
+  { pinned: focus(), sameItem: (a, b) => a.sample === b.sample },
+))
 const siteShapes = derived(() => (result()?.sites ?? []).map(site => site.shape))
-const renderedSitePaths = derived(() => {
-  const sites = result()?.sites ?? []
-  if (sites.length <= 256) return sites.map(site => ({ key: 'site-' + site.sample, color: site.color, dash: siteDash(site.status), d: site.path }))
-  const byBucket = new Map<string, { color: string, dash: string, paths: string[] }>()
-  for (const site of sites) {
-    const dash = siteDash(site.status)
-    const bucketKey = site.color + '|' + dash
-    let bucket = byBucket.get(bucketKey)
-    if (!bucket) { bucket = { color: site.color, dash, paths: [] }; byBucket.set(bucketKey, bucket) }
-    bucket.paths.push(site.path)
-  }
-  return Array.from(byBucket, ([bucketKey, bucket]) => ({ key: 'bucket-' + bucketKey, color: bucket.color, dash: bucket.dash, d: bucket.paths.join(' ') }))
-})
+const renderedSitePaths = derived(() => buildScoutSitePaths(result()?.sites ?? []))
 function pickSite(event: MouseEvent) {
   const sites = result()?.sites
   if (!sites?.length) return
@@ -59,14 +36,7 @@ function pickSite(event: MouseEvent) {
 }
 const grower = derived(() => result()?.coverage?.gapReview.grower)
 const longestStable = derived(() => result()?.coverage?.gapReview.longestStable)
-const gapGroups = derived(() => {
-  const review = result()?.coverage?.gapReview
-  if (!review) return []
-  return [
-    { label: 'At least ' + review.minSpanMm + ' mm', ...review.atLeastMinimum },
-    { label: 'Under ' + review.minSpanMm + ' mm', ...review.shorter },
-  ]
-})
+const gapGroups = derived(() => buildScoutGapGroups(result()?.coverage?.gapReview))
 const busy = state(false)
 const error = state('')
 let generation = 0
@@ -116,7 +86,7 @@ async function openFiles(event: Event) {
     <div class="grid gap-6 sm:grid-cols-2 mt-8 pb-6 border-b border-neutral-700">
       <div>
         <label for="scout-digest" class="block text-sm">Original manifest SHA-256</label>
-        <input id="scout-digest" type="text" autocomplete="off" spellcheck="false" x-model="digest" :disabled="busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'scout-error' : undefined" @input="forget()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
+        <input id="scout-digest" type="text" autocomplete="off" spellcheck="false" x-model="digest" :disabled="busy()" :aria-invalid="!!error()" :aria-describedby="error() ? 'scout-error' : undefined" @input="forget()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">
         <p class="mt-2 text-neutral-400 text-sm">Copy manifestSha256 from the original scout or fence command receipt.</p>
       </div>
       <div class="min-w-0">
@@ -142,10 +112,10 @@ async function openFiles(event: Event) {
         <p class="mt-2 text-neutral-300 text-sm">The CSV cannot verify which draw was used. The totals above cover every site.</p>
         <p :if="!result()?.saved" class="mt-2 text-neutral-300 text-sm">Manual review without a saved plan. Use the agreed numbers from before the walk.</p>
         <div :if="!result()?.saved" class="grid gap-3 grid-cols-2 mt-3">
-          <label>Walk number<input id="review-number" x-model="walkNumber" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
-          <label>Sites to draw<input id="review-size" x-model="drawSize" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+          <label>Walk number<input id="review-number" x-model="walkNumber" inputmode="numeric" :aria-invalid="!!(walkNumber().trim() || drawSize().trim()) && !draw()" :aria-describedby="!draw() ? 'review-draw-help' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
+          <label>Sites to draw<input id="review-size" x-model="drawSize" inputmode="numeric" :aria-invalid="!!(walkNumber().trim() || drawSize().trim()) && !draw()" :aria-describedby="!draw() ? 'review-draw-help' : undefined" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-500 rounded"></label>
         </div>
-        <p :if="!draw()" class="mt-2 text-sm">Use whole numbers from 1 to 4294967295 for the walk and 1 to {{ result()?.sites.length }} for sites. Omit leading zeros.</p>
+        <p :if="!draw()" id="review-draw-help" class="mt-2 text-sm">Use whole numbers from 1 to 4294967295 for the walk and 1 to {{ result()?.sites.length }} for sites. Omit leading zeros.</p>
         <div :if="draw()" data-review-draw role="status" class="mt-3 text-sm">
           <p class="text-emerald-200">{{ draw()?.totals.unchecked }} of {{ draw()?.totals.samples }} drawn sites unchecked · Answers outside the draw · {{ draw()?.extra }}</p>
           <p>Clear checked {{ checked('clear') }} · Misses {{ checked('clear') ? draw()?.totals.misses : 'unassessed' }}</p>
@@ -229,20 +199,20 @@ async function openFiles(event: Event) {
             <p>Choose a group to move the white marker to its next sample. Groups can overlap.</p>
             <p :if="!result()?.detailed" class="mt-1 text-neutral-400">This sheet has no weed or crop damage columns.</p>
             <div class="flex flex-wrap gap-2 mt-2">
-              <button :for="group in shortcuts()" :key="group.id" :id="'scout-next-' + group.id" type="button" :disabled="!group.total" @click="selected.set(group.next)" class="p-3 text-emerald-200 border border-neutral-600 rounded disabled:opacity-60">
+              <button :for="group in shortcuts()" :key="group.id" :id="'scout-next-' + group.id" type="button" :disabled="!group.total" @click="selected.set(group.next)" class="p-3 text-emerald-200 border border-neutral-500 rounded disabled:opacity-60">
                 {{ group.label }} · {{ group.position ? group.position + ' of ' : '' }}{{ group.total }}
               </button>
             </div>
           </div>
           <div :if="(result()?.sites.length ?? 0) > 250" class="mb-3">
             <label for="scout-filter" class="block text-sm">Filter large roster ({{ result()?.sites.length }} sites, showing up to 250)</label>
-            <input id="scout-filter" type="search" x-model="siteFilter" placeholder="Filter by sample ID, status or finding" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+            <input id="scout-filter" type="search" x-model="siteFilter" placeholder="Filter by sample ID, status or finding" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
           </div>
           <label for="scout-site" class="block text-sm">Inspect a sample · Misses and false alarms first</label>
-          <select id="scout-site" x-model="selected" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+          <select id="scout-site" x-model="selected" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
             <option :for="site in visibleSites()" :key="site.sample" :value="site.sample">{{ site.sample }} / {{ site.status }} / {{ site.finding }}</option>
           </select>
-          <svg data-scout-map viewBox="0 0 320 320" role="img" aria-label="North-up overview of survey samples with the selected sample outlined in white" @click="pickSite($event)" class="block mt-4 w-full bg-neutral-900 rounded cursor-pointer">
+          <svg data-scout-map viewBox="0 0 320 320" role="group" aria-label="North-up overview of survey samples with the selected sample outlined in white. Use Inspect a sample above for keyboard selection." @click="pickSite($event)" class="block mt-4 w-full bg-neutral-900 rounded cursor-pointer">
             <path :for="item in renderedSitePaths()" :key="item.key" data-scout-site :d="item.d" :stroke="item.color" :stroke-dasharray="item.dash || undefined" fill="none" stroke-linecap="round" stroke-width="8" />
             <path :d="focus()?.path" fill="none" stroke="white" stroke-width="14" stroke-linecap="round" class="pointer-events-none" />
             <path :d="focus()?.path" fill="none" :stroke="focus()?.color" stroke-width="8" stroke-linecap="round" class="pointer-events-none" />
@@ -273,7 +243,7 @@ async function openFiles(event: Event) {
             <p class="mt-2 text-neutral-300">Inspect contrast changes on foot. Revisit unknown stretches. Stable contrast cannot confirm a safe fence.</p>
           </div>
           <p class="mt-4 text-neutral-300">{{ result()?.crop ? 'A pest sighting alone cannot explain canopy loss.' : 'One result represents the whole span. Inspect the interval map for gaps within it.' }}</p>
-          <p class="mt-4 text-neutral-300">Pink (solid) indicates a miss and yellow (dashed) a false alarm. Orange and teal show agreement on presence and absence. Purple (short-dashed) means the survey is unknown, even if someone checked the site. Grey (dotted) means a survey call is still unchecked.</p>
+          <p class="mt-4 text-neutral-300">Pink (dash-dot) indicates a miss and yellow (long-dashed) a false alarm. Orange (solid) shows agreement on presence and teal (medium-dashed) shows agreement on absence. Purple (short-dashed) means the survey is unknown, even if someone checked the site. Grey (dotted) means a survey call is still unchecked.</p>
           <p class="mt-3 text-neutral-400">Unknown and unchecked counts can overlap. Neither establishes absence.</p>
         </div>
       </div>

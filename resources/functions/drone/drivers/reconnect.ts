@@ -115,10 +115,10 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
       })
     }
   }
-  async function connect() {
+  async function connect(skipNotify = false) {
     if (stopped()) return
     retryAtMs = null
-    change('connecting')
+    if (!skipNotify) change('connecting')
     if (stopped()) return
     let current: AutopilotAdapter | null = null, capabilities: DriverCapabilities | null = null
     try {
@@ -169,7 +169,7 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
       clearPendingTimer()
       release(adapter)
       if (uncertain.size >= 64) return stop('Too many uncertain transactions to continue')
-      later(() => { void connect() }, 0)
+      later(() => { void connect(true) }, 0)
       change('connecting')
     },
     close() { stop(null) },

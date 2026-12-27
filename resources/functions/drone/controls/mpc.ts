@@ -67,20 +67,24 @@ export function createAxisMpc(axis: ControlAxis, options: { horizon?: number, it
   if (!Number.isInteger(iterations) || iterations < 1 || iterations > 1000) throw new RangeError('Invalid MPC iteration count')
   const p = axisMpcProblem(axis, options.horizon, options.inputLimit), n = 4, steps = p.horizon
   const invLipschitz = 1 / p.lipschitz
-  const clamp = (u: number) => Math.max(-p.limit, Math.min(p.limit, u))
+  const limit = p.limit
+  const h = p.h.slice()
+  const f = p.f.slice()
+  const publicProblem = Object.freeze({ horizon: steps, h: h.slice(), f: f.slice(), lipschitz: p.lipschitz, limit })
+  const clamp = (u: number) => Math.max(-limit, Math.min(limit, u))
   const plan = new Float64Array(steps)
   const fx = new Float64Array(steps)
   const u = new Float64Array(steps)
   const y = new Float64Array(steps)
   const next = new Float64Array(steps)
   return {
-    problem: p,
+    problem: publicProblem,
     solve(x0: readonly number[]): number {
       if (x0.length !== n || !x0.every(Number.isFinite)) return Number.NaN
       for (let j = 0; j < steps; j++) {
         let s = 0
         const row = j * n
-        for (let c = 0; c < n; c++) s += p.f[row + c]! * x0[c]!
+        for (let c = 0; c < n; c++) s += f[row + c]! * x0[c]!
         fx[j] = s
       }
       // Warm start from the previous plan shifted by one step.
@@ -96,7 +100,7 @@ export function createAxisMpc(axis: ControlAxis, options: { horizon?: number, it
         for (let j = 0; j < steps; j++) {
           let g = fx[j]!
           const row = j * steps
-          for (let c = 0; c < steps; c++) g += p.h[row + c]! * y[c]!
+          for (let c = 0; c < steps; c++) g += h[row + c]! * y[c]!
           next[j] = clamp(y[j]! - g * invLipschitz)
         }
         for (let j = 0; j < steps; j++) {

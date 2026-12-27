@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { constants, existsSync, readFileSync, statfsSync, statSync } from 'node:fs'
-import { open as openAsync, stat as statAsync } from 'node:fs/promises'
+import { constants, existsSync, readFileSync, realpathSync, statfsSync, statSync } from 'node:fs'
+import { open as openAsync, realpath as realpathAsync, stat as statAsync } from 'node:fs/promises'
 import { arch, hostname, platform, release } from 'node:os'
 import { piBootPower, piReading } from '../agriculture/pi-health'
 import { piMemory } from '../agriculture/pi-memory'
@@ -100,16 +100,17 @@ function versionAtLeast(actual: string, minimum: [number, number, number]): bool
   return !parsed.prerelease
 }
 
-let cachedModelDigest: { path: string, dev: number, ino: number, size: number, mtimeMs: number, ctimeMs: number, sha256: string } | null = null
+let cachedModelDigest: { path: string, realPath: string, dev: number, ino: number, size: number, mtimeMs: number, ctimeMs: number, sha256: string } | null = null
 
 async function cachedFileSha256Async(path: string, maxBytes: number): Promise<string | null> {
   try {
-    const stat = await statAsync(path)
+    const realPath = await realpathAsync(path)
+    const stat = await statAsync(realPath)
     if (!stat.isFile() || stat.size > maxBytes) return null
-    if (cachedModelDigest && cachedModelDigest.path === path && cachedModelDigest.dev === stat.dev && cachedModelDigest.ino === stat.ino && cachedModelDigest.size === stat.size && cachedModelDigest.mtimeMs === stat.mtimeMs && cachedModelDigest.ctimeMs === stat.ctimeMs) {
+    if (cachedModelDigest && cachedModelDigest.path === path && cachedModelDigest.realPath === realPath && cachedModelDigest.dev === stat.dev && cachedModelDigest.ino === stat.ino && cachedModelDigest.size === stat.size && cachedModelDigest.mtimeMs === stat.mtimeMs && cachedModelDigest.ctimeMs === stat.ctimeMs) {
       return cachedModelDigest.sha256
     }
-    const handle = await openAsync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    const handle = await openAsync(realPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     try {
       const fstat = await handle.stat()
       if (!fstat.isFile() || fstat.size > maxBytes) return null
@@ -124,7 +125,7 @@ async function cachedFileSha256Async(path: string, maxBytes: number): Promise<st
         hash.update(chunk.subarray(0, bytesRead))
       }
       const sha256 = hash.digest('hex')
-      cachedModelDigest = { path, dev: fstat.dev, ino: fstat.ino, size: fstat.size, mtimeMs: fstat.mtimeMs, ctimeMs: fstat.ctimeMs, sha256 }
+      cachedModelDigest = { path, realPath, dev: fstat.dev, ino: fstat.ino, size: fstat.size, mtimeMs: fstat.mtimeMs, ctimeMs: fstat.ctimeMs, sha256 }
       return sha256
     }
     finally {
@@ -142,14 +143,15 @@ function cachedFileSha256(path: string, readBytes: () => Uint8Array | null, useD
     return bytes ? createHash('sha256').update(bytes).digest('hex') : null
   }
   try {
-    const stat = statSync(path)
-    if (cachedModelDigest && cachedModelDigest.path === path && cachedModelDigest.dev === stat.dev && cachedModelDigest.ino === stat.ino && cachedModelDigest.size === stat.size && cachedModelDigest.mtimeMs === stat.mtimeMs && cachedModelDigest.ctimeMs === stat.ctimeMs) {
+    const realPath = realpathSync(path)
+    const stat = statSync(realPath)
+    if (cachedModelDigest && cachedModelDigest.path === path && cachedModelDigest.realPath === realPath && cachedModelDigest.dev === stat.dev && cachedModelDigest.ino === stat.ino && cachedModelDigest.size === stat.size && cachedModelDigest.mtimeMs === stat.mtimeMs && cachedModelDigest.ctimeMs === stat.ctimeMs) {
       return cachedModelDigest.sha256
     }
     const bytes = readBytes()
     if (!bytes) return null
     const sha256 = createHash('sha256').update(bytes).digest('hex')
-    cachedModelDigest = { path, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, sha256 }
+    cachedModelDigest = { path, realPath, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, sha256 }
     return sha256
   }
   catch {
@@ -346,8 +348,25 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
   }
 
   // 2. App configuration (.env)
-  const env = probes.envInspection()
-  if (!env.exists) {
+  let env: DroneEnvInspection | null = null
+  let envReadError: string | null = null
+  try {
+    env = probes.envInspection()
+  }
+  catch (error) {
+    envReadError = error instanceof Error ? error.message : 'Unable to inspect .env configuration'
+  }
+  if (envReadError || !env) {
+    checks.push({
+      id: 'env-file',
+      category: 'config',
+      title: 'Local .env configuration',
+      status: 'fail',
+      summary: `Unable to read .env safely (${envReadError ?? 'invalid file'}).`,
+      fix: 'Replace .env with a regular file (chmod 600, <= 64 KiB) and run ./buddy x500:setup.',
+    })
+  }
+  else if (!env.exists) {
     checks.push({
       id: 'env-file',
       category: 'config',
@@ -779,7 +798,7 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
 
   const overall: X500DoctorReport['overall'] = counts.fail > 0 ? 'action-required' : counts.warn > 0 ? 'review' : 'ready'
 
-  if (!env.exists || !env.hasAppKey || !env.cameraTokenValid) {
+  if (!env || !env.exists || !env.hasAppKey || !env.cameraTokenValid) {
     nextSteps.push('Run ./buddy x500:setup to initialize .env, APP_KEY and DRONE_CAMERA_TOKEN.')
   }
   if (usb.uniqueController && usb.uniqueController.readable) {

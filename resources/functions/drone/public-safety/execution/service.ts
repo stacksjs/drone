@@ -52,6 +52,8 @@ interface ExecutionSlot {
   finishedAck: boolean
   finalizing: boolean
   lastNotifiedTerminalKey: string | null
+  disposeOnStop: boolean
+  deliveryChain: Promise<void>
   wallTimer?: Timer
   consumerTimer?: Timer
   stopTimer?: Timer
@@ -164,27 +166,34 @@ function finishStopped(slot: ExecutionSlot): void {
   slot.producer = 'finished'; slot.owner = null
   slot.phase = slot.stopTarget
   releaseFinishedWorker(slot)
-  retain(slot)
+  if (slot.disposeOnStop) dispose(slot)
+  else retain(slot)
 }
 function sameSubscriber(slot: ExecutionSlot, subscriber: Subscriber): boolean {
   return owned(slot) && slot.subscriber === subscriber && subscriber.active
 }
 async function deliver(slot: ExecutionSlot, subscriber: Subscriber): Promise<boolean> {
-  const current = await checkExecutionAuthority(subscriber.context, slot.binding.scope, slot.binding)
-  if (!sameSubscriber(slot, subscriber)) return false
-  const value = view(slot, current.deadline)
-  let timer: Timer | undefined
-  try {
-    const delivery = Promise.resolve(subscriber.onView(value))
-    void delivery.catch(() => {})
-    await Promise.race([delivery, new Promise<never>((resolve, reject) => {
-      void resolve
-      timer = setTimeout(() => reject(new Error('Execution consumer timed out')), limits.checkTimeoutMs)
-    })])
-    return true
+  const run = async (): Promise<boolean> => {
+    const current = await checkExecutionAuthority(subscriber.context, slot.binding.scope, slot.binding)
+    if (!sameSubscriber(slot, subscriber)) return false
+    const value = view(slot, current.deadline)
+    let timer: Timer | undefined
+    try {
+      const delivery = Promise.resolve(subscriber.onView(value))
+      void delivery.catch(() => {})
+      await Promise.race([delivery, new Promise<never>((resolve, reject) => {
+        void resolve
+        timer = setTimeout(() => reject(new Error('Execution consumer timed out')), limits.checkTimeoutMs)
+      })])
+      return true
+    }
+    catch { return false }
+    finally { clearTimeout(timer) }
   }
-  catch { return false }
-  finally { clearTimeout(timer) }
+  // Serialize subscriber deliveries per slot so pump() and notifyTerminal() never invoke onView() concurrently.
+  const chained = slot.deliveryChain.then(run, run)
+  slot.deliveryChain = chained.then(() => undefined, () => undefined)
+  return chained
 }
 function notifyTerminal(slot: ExecutionSlot, detachAfter = false): void {
   const key = `${slot.phase}:${slot.admission}:${slot.reason ?? ''}`
@@ -341,7 +350,7 @@ export async function startIncidentExecution(context: ExecutionContext, input: E
     phase: 'waiting-for-consumer', reason: null, producer: 'pending', admission: 'unsubmitted',
     latestEvent: null, completion: null, recording: null, worker: null,
     control: new Int32Array(new SharedArrayBuffer(words.length * 4)), pendingEvent: null, lastSequence: 0,
-    stopTarget: 'canceled', generation: 1, ownerCheckBusy: false, subscriber: null, processing: false, pumpToken: 0, resultSeen: false, candidate: null, finishedAck: false, finalizing: false, lastNotifiedTerminalKey: null,
+    stopTarget: 'canceled', generation: 1, ownerCheckBusy: false, subscriber: null, processing: false, pumpToken: 0, resultSeen: false, candidate: null, finishedAck: false, finalizing: false, lastNotifiedTerminalKey: null, disposeOnStop: false, deliveryChain: Promise.resolve(),
   }
   executionOwner().slot = slot
   let posted = false
@@ -356,7 +365,10 @@ export async function startIncidentExecution(context: ExecutionContext, input: E
     return view(slot, release.deadline)
   }
   catch (error) {
-    if (posted && slot.worker) stop(slot, 'producer-failed', 'failed')
+    if (posted && slot.worker) {
+      slot.disposeOnStop = true
+      stop(slot, 'producer-failed', 'failed')
+    }
     else {
       if (slot.worker) {
         slot.worker.onmessage = null

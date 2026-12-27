@@ -14,6 +14,7 @@ export function admitSignedRuntime(info: TargetFile, policy: RuntimeFirmwarePoli
   if (data.platform !== policy.platform || data.protocolVersion !== 1) throw new RuntimeManifestRejected('Signed runtime platform or protocol does not match policy')
   if (!Number.isSafeInteger(data.releaseSequence) || (data.releaseSequence as number) < policy.minimumReleaseSequence) throw new RuntimeManifestRejected('Signed release is below the trusted minimum release sequence')
   if (typeof data.sourceRevision !== 'string' || !/^[a-f0-9]{40}$/.test(data.sourceRevision)) throw new RuntimeManifestRejected('Invalid signed source revision')
-  if (!Number.isSafeInteger(info.length) || info.length < 1 || info.length > imageLimit || !/^[a-f0-9]{64}$/.test(info.hashes.sha256 ?? '')) throw new RuntimeManifestRejected('Runtime image requires a bounded length and SHA-256')
+  const hashAlgorithms = Object.keys(info.hashes)
+  if (!Number.isSafeInteger(info.length) || info.length < 1 || info.length > imageLimit || hashAlgorithms.length !== 1 || hashAlgorithms[0] !== 'sha256' || !/^[a-f0-9]{64}$/.test(info.hashes.sha256 ?? '')) throw new RuntimeManifestRejected('Runtime image requires a bounded length and exclusive SHA-256 hash')
   return { releaseSequence: data.releaseSequence as number, sourceRevision: data.sourceRevision }
 }

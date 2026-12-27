@@ -143,7 +143,11 @@ const cx = (re: number, im = 0): Complex => ({ re, im })
 const add = (a: Complex, b: Complex): Complex => cx(a.re + b.re, a.im + b.im)
 const sub = (a: Complex, b: Complex): Complex => cx(a.re - b.re, a.im - b.im)
 const mul = (a: Complex, b: Complex): Complex => cx(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re)
-const div = (a: Complex, b: Complex): Complex => { const d = b.re * b.re + b.im * b.im; return cx((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d) }
+const div = (a: Complex, b: Complex): Complex => {
+  const d = b.re * b.re + b.im * b.im
+  if (!(d > 0)) throw new RangeError('Singular complex division in frequency response')
+  return cx((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d)
+}
 const scale = (a: Complex, s: number): Complex => cx(a.re * s, a.im * s)
 
 /** Solve a complex 3 x 3 system by Cramer's rule. */
@@ -169,6 +173,9 @@ function loopResponseFromPlant(c: AxisControllerParams, { phi, gamma }: Discrete
 /** Loop transfer broken at the torque command; the closed loop is stable when 1 + L has no zeros outside the unit circle. */
 export function loopResponse(axis: ControlAxis, options: MarginOptions, omegaRadS: number): Complex {
   const c = axisController(axis, options), plant = discreteAxisPlant(axis, c.period, options.rotorLeadS)
+  if (!Number.isFinite(omegaRadS) || omegaRadS <= 0 || omegaRadS > Math.PI / c.period) {
+    throw new RangeError('Frequency omegaRadS must be finite and in (0, Nyquist]')
+  }
   return loopResponseFromPlant(c, plant, omegaRadS)
 }
 

@@ -66,8 +66,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git clone --quiet --depth 1 --branch v1.18.0 https://github.com/PX4/PX4-Autopilot.git "$RUNNER_TEMP/px4"
+          mkdir -p "$RUNNER_TEMP/px4"
           cd "$RUNNER_TEMP/px4"
+          git init --quiet
+          git fetch --quiet --depth 1 https://github.com/PX4/PX4-Autopilot.git "$PX4"
+          git checkout --quiet --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$PX4"
           git submodule --quiet update --init --recursive --depth 1 src/modules/mavlink/mavlink
           git submodule --quiet update --init --depth 1 src/drivers/gps/devices src/lib/events/libevents \

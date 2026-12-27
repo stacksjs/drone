@@ -35,11 +35,23 @@ export function modelSerialBudget(packets: readonly { at: number, packet: Uint8A
       peakBytes = Math.max(peakBytes, needed)
       maxWaitMs = Math.max(maxWaitMs, pending / baud)
       finish = start + packet.length * 10000
-      now = finish / baud
-      // The wire still drains after a timeout. Never restart the receiver.
+      // Deliver the first byte at its stop bit and the remainder at end-of-frame so
+      // frame-span accounting reflects real wire duration at the modeled baud rate.
       if (listening) {
-        listening = stream.push(packet)
+        if (packet.length > 1) {
+          now = (start + 10000) / baud
+          listening = stream.push(packet.subarray(0, 1))
+          now = finish / baud
+          if (listening) listening = stream.push(packet.subarray(1))
+        }
+        else {
+          now = finish / baud
+          listening = stream.push(packet)
+        }
         if (listening) packetsRead++
+      }
+      else {
+        now = finish / baud
       }
     }
     // A rejected tail can extend the observation beyond the last delivery.

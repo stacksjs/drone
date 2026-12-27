@@ -3,7 +3,7 @@ import type { IncidentRow } from '../access/policy'
 import type { ManagedAbility } from './types'
 import { Gate } from '@stacksjs/auth/gate'
 import { db } from '@stacksjs/database/runtime'
-import { requireIncidentAccess, validateIncidentKey, assertIncidentPayload, requireIncidentUnfrozen } from '../access/policy'
+import { requireIncidentAccess, validateIncidentKey, assertIncidentPayload, requireIncidentUnfrozen, matchesGateUserId } from '../access/policy'
 import { requirePublicSafetyRetentionAccess } from '../retention/policy'
 import { PublicSafetyAccessError } from '../access/errors'
 import { projection } from '../access/mutations'
@@ -38,11 +38,11 @@ export async function publicSafetyManagedGate(user: unknown, key: string, abilit
   if (preVerified && typeof preVerified === 'object') {
     const tagged = verifiedManagedAccess.get(preVerified)
     if (tagged && tagged.key === key && tagged.ability === ability) {
-      return !!user && typeof user === 'object' && 'id' in user && user.id === tagged.userId
+      return matchesGateUserId(user, tagged.userId)
     }
   }
   const access = await requirePublicSafetyManagedAccess(key, ability)
-  return !!user && typeof user === 'object' && 'id' in user && user.id === access.principal.userId
+  return matchesGateUserId(user, access.principal.userId)
 }
 export async function authorizePublicSafetyManaged(key: string, ability: ManagedAbility): Promise<void> {
   const access = await requirePublicSafetyManagedAccess(key, ability)

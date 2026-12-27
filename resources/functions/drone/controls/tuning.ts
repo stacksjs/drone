@@ -107,6 +107,11 @@ function stepRefusal(from: number, to: number) {
 export function checkTuningCandidate(scales: Scales, axis: TuningAxis): TuningCheck {
   const g = manualTuningGuard, reasons: string[] = []
   const index = tuningAxes.indexOf(axis)
+  if (index < 0) throw new RangeError('Invalid tuning axis')
+  const [low, high] = g.scaleRange
+  if (!Array.isArray(scales) || scales.length !== 3 || scales.some(s => !Number.isFinite(s) || s < low || s > high)) {
+    throw new RangeError('Invalid tuning scale vector')
+  }
   const margins = g.margins.map((floor) => {
     const sensorDelayMs = floor.sensorDelayMs, m = axisMargins(axis, { sensorDelayMs, rateGainScale: scales[index]! })
     if (!m.stable) reasons.push(`tuning-unstable-at-${sensorDelayMs}ms`)

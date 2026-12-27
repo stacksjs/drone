@@ -158,7 +158,7 @@ export function checkedMetadataBytes(row: MetadataRow) {
   validateMetadata(bytes)
   const signed = object(object(strictJson(bytes)).signed)
   const kind = ['root', 'timestamp', 'snapshot'].includes(row.role) ? row.role : 'targets'
-  if (!/^[a-z0-9][a-z0-9._-]{0,179}$/i.test(row.role) || sha256(bytes) !== row.sha256 || signed.version !== row.version || signed._type !== kind) throw new Error('Protected metadata integrity mismatch')
+  if (!/^[a-z0-9][a-z0-9._-]{0,179}$/.test(row.role) || sha256(bytes) !== row.sha256 || signed.version !== row.version || signed._type !== kind) throw new Error('Protected metadata integrity mismatch')
   return bytes
 }
 function ownAttempts(db: Database, column = 'id') { return databaseVersion(db) >= 6 ? `AND ${column} NOT IN (SELECT id FROM carried_attempts)` : '' }
@@ -520,11 +520,17 @@ export function carriedGenerations(db: Database, views: number[]) {
   return [...kept].sort((a, b) => a - b)
 }
 
-export function copyProtectedTree(from: string, to: string) {
+export function copyProtectedTree(from: string, to: string, depth = 0, budget = { entries: 0 }) {
+  if (depth > 8) throw new Error('Protected tree nesting depth exceeded')
   protectedDirectory(from)
   mkdirSync(to, { mode: 0o700 })
   for (const name of readdirSync(from)) {
-    if (lstatSync(join(from, name)).isDirectory()) copyProtectedTree(join(from, name), join(to, name))
-    else writeExclusive(join(to, name), regularFile(join(from, name), imageLimit))
+    if (++budget.entries > 512) throw new Error('Protected tree entry budget exceeded')
+    const sourcePath = join(from, name)
+    const stat = lstatSync(sourcePath)
+    if (stat.isSymbolicLink()) throw new Error('Protected tree cannot contain symbolic links')
+    if (stat.isDirectory()) copyProtectedTree(sourcePath, join(to, name), depth + 1, budget)
+    else if (stat.isFile()) writeExclusive(join(to, name), regularFile(sourcePath, imageLimit))
+    else throw new Error('Protected tree contains unsupported special file')
   }
 }

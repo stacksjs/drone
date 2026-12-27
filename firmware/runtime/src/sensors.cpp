@@ -79,11 +79,12 @@ bool UbxNavPvt::feed(uint8_t byte, uint64_t now, SensorFrame& f) {
     constexpr uint32_t week_ms = 604800000u, half_week_ms = week_ms / 2u;
     const bool valid_time = (bytes[17] & 0x03u) == 0x03u;
     if (tow >= week_ms) return false;
+    const bool unvalidated_after_lock = tow_validated && !valid_time;
     const bool lock_transition = seen && !tow_validated && valid_time;
-    if (seen && !lock_transition && tow == last_tow) return false;
+    if (seen && !lock_transition && !unvalidated_after_lock && tow == last_tow) return false;
     const uint32_t forward = seen ? (tow + week_ms - last_tow) % week_ms : 0;
-    const bool reversed = seen && !lock_transition && forward > half_week_ms;
-    if (!reversed) {
+    const bool reversed = seen && !lock_transition && !unvalidated_after_lock && forward > half_week_ms;
+    if (!reversed && !unvalidated_after_lock) {
         seen = true;
         last_tow = tow;
         if (valid_time) tow_validated = true;
@@ -91,7 +92,7 @@ bool UbxNavPvt::feed(uint8_t byte, uint64_t now, SensorFrame& f) {
     f.kind = SensorKind::gnss; f.device = 3; f.length = 80;
     f.captured_us = first_us;
     f.flags = sensor_valid | sensor_estimated_time
-        | (reversed ? sensor_source_time_error : 0)
+        | ((reversed || unvalidated_after_lock) ? sensor_source_time_error : 0)
         | (from_resync ? sensor_timing_unvalidated : 0);
     f.uncertainty_us = UINT32_MAX; // Receipt time only; no PPS measurement-time alignment yet.
     std::memcpy(f.payload, bytes + 6, 80);

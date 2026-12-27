@@ -13,7 +13,7 @@ concurrency:
 jobs:
   # Separate from the suite so one failed gate cannot leave the tests unobserved.
   gates:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -46,7 +46,7 @@ jobs:
       - run: python3 -B -m unittest discover -s tests/hardware
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # A passing run takes about 105 minutes.
     timeout-minutes: 150
     steps:
@@ -54,8 +54,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/setup-drone
+      - id: setup
+        uses: ./.github/actions/setup-drone
       - name: Qualify cold build setup across the former hook deadline
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun scripts/qualify-runtime-cold-build.ts "$RUNNER_TEMP/runtime-cold-build"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
@@ -71,6 +73,7 @@ jobs:
             ${{ runner.temp }}/runtime-cold-build/stderr.log
             ${{ runner.temp }}/runtime-cold-build/project/firmware/runtime/CMakeLists.txt
       - name: Verify cold-build evidence failure cannot bypass detached tool cleanup
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun scripts/qualify-runtime-cold-build.ts "$RUNNER_TEMP/runtime-cold-report-failure" --interrupt-before-capture-report
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
@@ -84,6 +87,7 @@ jobs:
             ${{ runner.temp }}/runtime-cold-report-failure/stdout.log
             ${{ runner.temp }}/runtime-cold-report-failure/stderr.log
       - name: Run full unit test suite with evidence capture
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ./buddy test
         env:
           BROWSER_LAUNCH_EVIDENCE: ${{ runner.temp }}/browser-launch-exited
@@ -130,7 +134,7 @@ jobs:
           retention-days: 7
           path: ${{ runner.temp }}/runtime-maintenance-full-evidence
   cli-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -146,7 +150,7 @@ jobs:
 
   cli-qualification-updates:
     needs: [cli-build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -194,7 +198,7 @@ jobs:
 
   cli-qualification-vehicles:
     needs: [cli-build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -209,7 +213,7 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: storage/runtime-build/host
-          key: host-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('firmware/runtime/**') }}
+          key: host-runtime-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('firmware/runtime/**') }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone runtime:bench --project "$GITHUB_WORKSPACE" --ticks 100 --fault deadline
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone sensors:replay "$GITHUB_WORKSPACE/tests/fixtures/sensors/bench-v1.json" --at-ms 500
@@ -349,7 +353,7 @@ jobs:
 
   cli-qualification-cargo-cinema:
     needs: [cli-build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -467,7 +471,7 @@ jobs:
 
   cli-qualification-domains:
     needs: [cli-build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -656,7 +660,7 @@ jobs:
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone public-safety:simulate --scenario wrong-ack
         working-directory: ${{ runner.temp }}
   workspace-browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -722,7 +726,7 @@ jobs:
       - name: Package, extract and run the standalone Linux ARM64 farm bench
         run: bun scripts/package-farm-companion.ts "$GITHUB_SHA" "$RUNNER_TEMP/farm-qualified.json" "$RUNNER_TEMP/companion"
   farm-browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -756,7 +760,7 @@ jobs:
           retention-days: 7
 
   farm-ui-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -772,7 +776,7 @@ jobs:
 
   farm-workspace-browser:
     needs: [farm-ui-build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Each binary takes about five minutes to exercise, so they run side by side. The participant binary is
     # checked against an observer that runs in the shared workspace binary downloaded from farm-ui-build.
@@ -813,7 +817,7 @@ jobs:
           retention-days: 7
           path: ${{ runner.temp }}/farm-workspace-${{ matrix.binary }}.log
   farm-offline-browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -833,7 +837,7 @@ jobs:
           bun scripts/qualify-farm-browser.ts "file://$RUNNER_TEMP/Trial%20copy/Participant/index.html"
           bun scripts/benchmark-herd-photo.ts "file://$RUNNER_TEMP/Trial%20copy/Participant/herd.html"
   execution-browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -869,7 +873,7 @@ jobs:
             ${{ runner.temp }}/execution-browser-evidence/worker-callback-timings.json
             ${{ runner.temp }}/execution-browser-evidence/chrome-startup-stderr.log
   purge-namespace:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -902,7 +906,7 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: sudo --non-interactive env PUBLIC_SAFETY_PURGE_NAMESPACE_TEST=1 unshare --fork --pid --mount-proc "$(command -v bun)" test ./tests/integration/public-safety-purge.test.ts
   firmware:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -923,15 +927,18 @@ jobs:
           curl -fsSL https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu/14.3.rel1/binrel/arm-gnu-toolchain-14.3.rel1-x86_64-arm-none-eabi.tar.xz -o "$RUNNER_TEMP/arm.tar.xz"
           echo "8f6903f8ceb084d9227b9ef991490413014d991874a1e34074443c2a72b14dbd  $RUNNER_TEMP/arm.tar.xz" | sha256sum -c -
           tar -xf "$RUNNER_TEMP/arm.tar.xz" -C "$RUNNER_TEMP"
-          git clone --depth 1 --branch 2.3.1 https://github.com/raspberrypi/pico-sdk.git "$RUNNER_TEMP/pico-sdk"
+          mkdir -p "$RUNNER_TEMP/pico-sdk"
+          git -C "$RUNNER_TEMP/pico-sdk" init --quiet
+          git -C "$RUNNER_TEMP/pico-sdk" fetch --quiet --depth 1 https://github.com/raspberrypi/pico-sdk.git 079c6f39023649b154152db30f1d781e884879bc
+          git -C "$RUNNER_TEMP/pico-sdk" checkout --quiet --detach FETCH_HEAD
           test "$(git -C "$RUNNER_TEMP/pico-sdk" rev-parse HEAD)" = "079c6f39023649b154152db30f1d781e884879bc"
       - name: Restore ccache for firmware builds
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.ccache
-          key: firmware-ccache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('firmware/runtime/**') }}
+          key: firmware-ccache-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('firmware/runtime/**') }}
           restore-keys: |
-            firmware-ccache-${{ runner.os }}-${{ runner.arch }}-
+            firmware-ccache-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-
       - name: Ensure ccache is available
         shell: bash
         run: |
@@ -969,9 +976,8 @@ jobs:
           find storage/runtime-build/pico2-deltas -name 'imu_delta*.su' -exec cat {} +
           # Single-precision and allocation-free kernel check across all Pico 2 firmware targets.
           for target in pico2 pico2-sensors pico2-deltas pico2-watchdog; do
-            kernel_objects=$(find "storage/runtime-build/$target/CMakeFiles/drone_runtime.dir/src" "storage/runtime-build/$target/CMakeFiles/drone_kernel.dir/src" -type f -name '*.o')
-            test -n "$kernel_objects"
-            "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-nm" -u $kernel_objects | tee "$RUNNER_TEMP/kernel-symbols-$target.txt"
+            test -n "$(find "storage/runtime-build/$target/CMakeFiles/drone_runtime.dir/src" "storage/runtime-build/$target/CMakeFiles/drone_kernel.dir/src" -type f -name '*.o' -print -quit)"
+            find "storage/runtime-build/$target/CMakeFiles/drone_runtime.dir/src" "storage/runtime-build/$target/CMakeFiles/drone_kernel.dir/src" -type f -name '*.o' -print0 | xargs -0 "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-nm" -u | tee "$RUNNER_TEMP/kernel-symbols-$target.txt"
             if grep -E '__aeabi_d|__aeabi_f2d|__aeabi_i2d|__aeabi_ui2d|__aeabi_l2d|__aeabi_ul2d|malloc|calloc|realloc|free|_malloc_r|_calloc_r|_realloc_r|_free_r|aligned_alloc|posix_memalign|_Znw|_Zna|_Zdl|_Zda' "$RUNNER_TEMP/kernel-symbols-$target.txt"; then exit 1; fi
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -1001,3 +1007,12 @@ jobs:
             storage/runtime-build/pico2-deltas/drone_runtime.elf
             storage/runtime-build/pico2-deltas/drone_runtime.elf.map
             storage/runtime-build/pico2-deltas/**/*.su
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pico2-watchdog-bench
+          retention-days: 7
+          path: |
+            storage/runtime-build/pico2-watchdog/drone_runtime.uf2
+            storage/runtime-build/pico2-watchdog/drone_runtime.elf
+            storage/runtime-build/pico2-watchdog/drone_runtime.elf.map
+            storage/runtime-build/pico2-watchdog/**/*.su

@@ -32,6 +32,8 @@ const sample = (grid: TerrainGrid, row: number, column: number) => grid.downM[ro
 
 /** Bilinear surface down at a north-east point, or null outside the grid. */
 export function terrainGridDownAt(grid: TerrainGrid, point: [number, number]): number | null {
+  validateTerrainGrid(grid)
+  if (!Array.isArray(point) || point.length !== 2 || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) throw new RangeError('Invalid terrain query point')
   const u = (point[0] - grid.originM[0]) / grid.cellM, v = (point[1] - grid.originM[1]) / grid.cellM
   if (!(u >= 0 && v >= 0 && u <= grid.rows - 1 && v <= grid.columns - 1)) return null
   const row = Math.min(Math.floor(u), grid.rows - 2), column = Math.min(Math.floor(v), grid.columns - 2), fu = u - row, fv = v - column

@@ -57,11 +57,12 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
       assert.match(refused.stderr, /without options/)
     }
   }
+  const fetchLocal = (input: string | URL, init?: RequestInit) => fetch(input, { ...init, signal: AbortSignal.timeout(10_000) })
   await withWorkspace(binary, 'demo', async (demo) => {
-    const html = await fetch(demo).then(r => r.text())
+    const html = await fetchLocal(demo).then(r => r.text())
     assert(html.includes('Farm tour'))
     for (const page of ['', ...participantPages, 'trial'])
-      assert.equal((await fetch(new URL('/' + page, demo))).status, 404)
+      assert.equal((await fetchLocal(new URL('/' + page, demo))).status, 404)
     if (browserArgs) {
       const start = performance.now()
       const res = await runDetachedCommand(process.execPath, ['scripts/qualify-partner-demo.ts', demo], { timeoutMs: partnerBrowserTimeoutMs })
@@ -78,18 +79,18 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
     assert.notEqual(new URL(url).origin, new URL(observerUrl).origin)
     const participant = new Set<string>([farmIcon])
     const cards = new Set<string>([farmIcon])
-    const home = await fetch(url).then(response => response.text())
+    const home = await fetchLocal(url).then(response => response.text())
     assert(home.includes('Farm workspace'))
-    for (const base of [url, observerUrl]) assert.equal((await fetch(new URL('/demo', base))).status, 404)
+    for (const base of [url, observerUrl]) assert.equal((await fetchLocal(new URL('/demo', base))).status, 404)
     for (const page of ['', ...participantPages, 'trial']) {
       const privatePage = page === 'trial'
       if (page && !privatePage) assert(home.includes('href="/' + page + '"'))
-      const response: Response = await fetch(privatePage ? observerUrl : url + page)
+      const response: Response = await fetchLocal(privatePage ? observerUrl : url + page)
       assert.equal(response.status, 200)
       assert.match(response.headers.get('content-type') ?? '', /^text\/html/)
       const html = await response.text()
       assert.doesNotMatch(html, /WeedsGalore|maize-reveal|amongMajorityGreen/)
-      assert.equal((await fetch(privatePage ? url + page : new URL('/' + page, observerUrl))).status, 404)
+      assert.equal((await fetchLocal(privatePage ? url + page : new URL('/' + page, observerUrl))).status, 404)
       if (!privatePage) assert.doesNotMatch(html, /href="\/(trial|demo)"|North is unseen|grower-ground-v1|Farm tour/)
       const assets = privatePage ? cards : participant
       assert(html.includes('Farm workspace') && !html.includes('Main navigation'))
@@ -100,21 +101,21 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
     }
     for (const [base, assets, other, shared] of [[url, participant, observerUrl, cards], [observerUrl, cards, url, participant]] as const) {
       for (const asset of assets) {
-        const response: Response = await fetch(new URL(asset, base))
+        const response: Response = await fetchLocal(new URL(asset, base))
         assert.equal(response.status, 200)
         const content = await response.text()
         assert(content.length > 0)
         assert.doesNotMatch(content, /WeedsGalore|maize-reveal|amongMajorityGreen/)
-        if (!shared.has(asset)) assert.equal((await fetch(new URL(asset, other))).status, 404)
+        if (!shared.has(asset)) assert.equal((await fetchLocal(new URL(asset, other))).status, 404)
       }
     }
     const assets = new Set([...participant, ...cards])
     assert([...assets].some(asset => asset.endsWith('.css')))
     assert([...assets].some(asset => asset.startsWith('/_stx/runtime.')))
-    assert.equal((await fetch(url, { method: 'POST', body: 'test' })).status, 405)
-    assert.equal((await fetch(url, { headers: { origin: 'https://example.org' } })).status, 403)
+    assert.equal((await fetchLocal(url, { method: 'POST', body: 'test' })).status, 405)
+    assert.equal((await fetchLocal(url, { headers: { origin: 'https://example.org' } })).status, 403)
     for (const path of ['build.json', 'examples/farming-plan.json', 'api', 'incidents', 'ground?file=example'])
-      assert.equal((await fetch(url + path)).status, 404)
+      assert.equal((await fetchLocal(url + path)).status, 404)
     if (browserArgs) {
       const start = performance.now()
       const res = await runDetachedCommand(process.execPath, ['scripts/qualify-farm-browser.ts', url, ...browserArgs], {
@@ -134,7 +135,10 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
 }
 
 if (import.meta.main) {
-  const split = process.argv[2] === '--participant'
-  console.log(await qualifyFarmWorkspace('storage/runtime-build/cli/drone', process.argv.slice(split ? 3 : 2),
+  const args = process.argv.slice(2)
+  const split = args[0] === '--participant'
+  const extra = split ? args.slice(1) : args
+  if (extra.some(arg => arg.startsWith('--'))) throw new Error(`Unknown option in qualify-farm-workspace.ts: ${extra.join(' ')}`)
+  console.log(await qualifyFarmWorkspace('storage/runtime-build/cli/drone', extra,
     split ? 'storage/runtime-build/cli/farm-participant' : undefined))
 }

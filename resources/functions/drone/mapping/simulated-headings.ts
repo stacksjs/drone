@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { validatePlainData } from '../shared/plain-data'
 import { collectSurveyCampaign } from './campaign-collection'
 import { SurveyCollectionLimit } from './capture-limits'
 import { exposureModel } from './exposure'
@@ -38,6 +39,8 @@ function preferred(candidate: Result, prior: Result | null) {
  * costs across directions, and never replace the requested configuration. */
 export async function compareSimulatedHeadings(input: unknown, packs: unknown, seconds: number, readoutUs?: number, output?: string) {
   if (!Number.isInteger(seconds) || seconds < 8 || seconds > 120) throw new RangeError('Invalid simulation duration')
+  validatePlainData(packs, { maxNodes: 2048, maxDepth: 8, maxWireBytes: 65536, onError: () => { throw new TypeError('Invalid survey packs input') } })
+  validatePlainData(input, { maxNodes: 65536, maxDepth: 10, maxWireBytes: 8 * 1024 * 1024, onError: () => { throw new TypeError('Invalid survey input') } })
   const inventory = structuredClone(packs)
   const settings = structuredClone(input)
   const directions = prepareDirections(settings, undefined, inventory)

@@ -5,6 +5,7 @@ import { decode } from 'ts-images'
 import { readBytes } from '../mapping/photo'
 import type { HerdMark, HerdSheet } from './herd-marks'
 import { readMissionFile } from '../missions/files'
+import { parseStrictJson } from '../shared/browser-files'
 import { practiceDigest } from './ground-practice'
 import type { reviewTrial } from './grower-trial'
 import { herdMarks, herdSheet } from './herd-marks'
@@ -127,7 +128,7 @@ export async function prepareGroundReview(kit: string) {
       results.push(await compare(task, task + '.csv', async saved => checkWalk(sheet, saved, task === 'pests')))
     }
     results.push(await compare('herd', 'herd-marks.json', async saved => {
-      const count = herdMarks(sheet, JSON.parse(saved))
+      const count = herdMarks(sheet, parseStrictJson(saved))
       return [
         ...checkAnimals(count.marks),
         ...(count.observerId !== 'observer-b' ? ['observerId'] : []),

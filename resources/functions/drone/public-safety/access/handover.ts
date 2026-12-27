@@ -128,7 +128,7 @@ export async function projectIncidentHandoverDesk(tx: HandoverReader, access: Ha
     if (facts && pending) {
       if (staged) {
         const source = staged.get(facts.sourceDigest)
-        if (!source) handoverConflict()
+        if (!source) throw new PublicSafetyAccessError(409, 'Workspace state has changed')
         await unchangedHandoverSource(tx, access.incident, source)
       }
       else await verifiedHandoverSource(tx, access.incident, facts.sourceDigest)
@@ -162,7 +162,9 @@ export async function offerIncidentCoordination(key: string, input: unknown): Pr
     const source = await unchangedHandoverSource(tx, access.incident, staged)
     // Recheck request identity after source verification and any awaited native queries.
     await requireHandoverAccess(key, 'write', tx, access.incident)
-    const offeredAt = new Date().toISOString(), expiry = Math.min(Date.now() + body.expiresInSeconds * 1000, Date.parse(access.incident.retain_until))
+    const nowMs = Date.now()
+    const offeredAt = new Date(nowMs).toISOString(), expiry = Math.min(nowMs + body.expiresInSeconds * 1000, Date.parse(access.incident.retain_until))
+    if (!Number.isFinite(expiry) || expiry <= nowMs) handoverConflict()
     const incident = await advance(tx, access.incident)
     assertIncidentPayload(incident)
     const facts: OfferFacts = { profile: handoverProfile, key: randomUUID(), incidentKey: incident.incident_key, incidentRevision: incident.revision!, coordinatorId: assignment.coordinatorId, coordinatorMembershipVersion: assignment.coordinatorMembershipVersion, recipientUserId: incoming.user_id, recipientRole: incoming.role, recipientMembershipVersion: incoming.version, outgoingRole: body.outgoingRole, sourceId: source.id, sourceDigest: source.digest, sourceByteLength: source.byte_length, sourceCreatedSequence: source.created_sequence, sourceUploaderId: source.uploader_id, sourceUploadedAt: source.uploaded_at_iso, configDigest: hashHandover(incident.config_json!), offeredAt, expiresAt: new Date(expiry).toISOString(), contextThroughSequence: incident.version }

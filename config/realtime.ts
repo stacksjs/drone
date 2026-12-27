@@ -13,6 +13,15 @@ import { env } from '@stacksjs/env'
  * - 'serverless': Uses API Gateway WebSocket + Lambda + DynamoDB
  */
 
+function parseEnvBool(value: unknown, fallback: boolean): boolean {
+  if (value === undefined || value === null || value === '') return fallback
+  if (typeof value === 'boolean') return value
+  const normalized = String(value).trim().toLowerCase()
+  if (normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on') return true
+  if (normalized === '0' || normalized === 'false' || normalized === 'no' || normalized === 'off') return false
+  return fallback
+}
+
 // Helper variables for union literal types
 const realtimeMode = String(env.REALTIME_MODE || 'server')
 const broadcastDriver = String(env.BROADCAST_DRIVER || 'bun')
@@ -36,7 +45,7 @@ export default {
 
     // Redis adapter for horizontal scaling
     redis: {
-      enabled: Boolean(env.BROADCAST_REDIS_ENABLED || false),
+      enabled: parseEnvBool(env.BROADCAST_REDIS_ENABLED, false),
       host: String(env.REDIS_HOST || 'localhost'),
       port: Number(env.REDIS_PORT || 6379),
       password: String(env.REDIS_PASSWORD || ''),
@@ -45,7 +54,7 @@ export default {
 
     // Rate limiting
     rateLimit: {
-      enabled: Boolean(env.BROADCAST_RATE_LIMIT_ENABLED ?? true),
+      enabled: parseEnvBool(env.BROADCAST_RATE_LIMIT_ENABLED, true),
       maxConnectionsPerIp: 100,
       maxMessagesPerSecond: 50,
       maxPayloadSize: 65536,
@@ -76,7 +85,7 @@ export default {
 
     // Metrics endpoint
     metrics: {
-      enabled: Boolean(env.BROADCAST_METRICS_ENABLED || false),
+      enabled: parseEnvBool(env.BROADCAST_METRICS_ENABLED, false),
       port: 9090,
       path: '/metrics',
     },
@@ -125,9 +134,9 @@ export default {
     key: String(env.PUSHER_APP_KEY || ''),
     secret: String(env.PUSHER_APP_SECRET || ''),
     cluster: String(env.PUSHER_APP_CLUSTER || 'mt1'),
-    useTLS: Boolean(env.PUSHER_APP_USE_TLS ?? true),
+    useTLS: parseEnvBool(env.PUSHER_APP_USE_TLS, true),
   },
 
   // Debug mode
-  debug: Boolean(env.BROADCAST_DEBUG || false),
+  debug: parseEnvBool(env.BROADCAST_DEBUG, false),
 } satisfies RealtimeConfig

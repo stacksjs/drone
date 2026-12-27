@@ -1,3 +1,4 @@
+import { env } from '@stacksjs/env'
 import { createMiddlewareErrorResponse, normalizeRequestPath, readJsonBody, RequestBodyError } from '@stacksjs/router'
 import { PatrolReviewError, routeDue, isPatrolDatabaseBusy } from './contract'
 import { authorizePatrol } from './policy'
@@ -5,7 +6,7 @@ import { createPatrolReviewSchedule, readPatrolReviewSchedule, decidePatrolRevie
 
 const headers = { 'Cache-Control': 'private, no-store', 'Cross-Origin-Resource-Policy': 'same-origin', Vary: 'Authorization, Cookie', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'application/json; charset=utf-8' }
 const messages: Record<number, string> = { 401: 'A valid patrol access token is required', 403: 'This patrol action is not permitted', 404: 'Patrol review is unavailable', 405: 'Patrol method is not allowed', 409: 'Patrol review conflicts with this request', 413: 'Request body is too large', 415: 'Content-Type must be application/json', 400: 'Invalid patrol JSON', 422: 'Invalid patrol request', 429: 'Too many patrol requests', 503: 'Patrol review is temporarily unavailable', 500: 'Patrol request failed' }
-const failure = (status: number, extraHeaders?: Headers | Record<string, string>) => {
+const failure = (status: number, extraHeaders?: Headers | Record<string, string>, head = false) => {
   const out = new Headers(headers)
   if (extraHeaders instanceof Headers) {
     extraHeaders.forEach((value, key) => {
@@ -17,18 +18,25 @@ const failure = (status: number, extraHeaders?: Headers | Record<string, string>
     for (const [key, value] of Object.entries(extraHeaders)) out.set(key, value)
   }
   if (status === 401 && !out.has('WWW-Authenticate')) out.set('WWW-Authenticate', 'Bearer')
-  return new Response(`${JSON.stringify({ error: messages[status] ?? messages[500] })}\n`, { status: messages[status] ? status : 500, headers: out })
+  const code = messages[status] ? status : 500
+  return new Response(head ? null : `${JSON.stringify({ error: messages[status] ?? messages[500] })}\n`, { status: code, headers: out })
+}
+function patrolApiPrefix(): string {
+  const raw = typeof env.API_PREFIX === 'string' ? env.API_PREFIX.trim().replace(/^\/+|\/+$/g, '') : ''
+  return raw ? `/${raw.toLowerCase()}` : '/api'
 }
 type WireRequest = { url: string, method: string, headers: Headers, body?: ReadableStream<Uint8Array> | null, getParam: (name: string) => string | undefined }
 export async function patrolHttpBoundary(request: Request, next: () => Response | null | Promise<Response | null>) {
   const normalized = normalizeRequestPath(new URL(request.url).pathname)
   const path = normalized?.toLowerCase()
-  if (!path || path !== '/api/patrol/reviews' && !path.startsWith('/api/patrol/reviews/')) return next()
+  const base = `${patrolApiPrefix()}/patrol/reviews`
+  if (!path || path !== base && !path.startsWith(`${base}/`)) return next()
+  const isHead = request.method.toUpperCase() === 'HEAD'
   let result: Response | null
   try { result = await next() }
   catch (error) {
-    if (error instanceof PatrolReviewError || error instanceof RequestBodyError) return failure(error.status)
-    if (isPatrolDatabaseBusy(error)) return failure(503)
+    if (error instanceof PatrolReviewError || error instanceof RequestBodyError) return failure(error.status, undefined, isHead)
+    if (isPatrolDatabaseBusy(error)) return failure(503, undefined, isHead)
     result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Patrol request failed'), request)
   }
   if (!result) return result
@@ -47,9 +55,9 @@ export async function patrolHttpBoundary(request: Request, next: () => Response 
         if (/Max-Age=0|Expires=Thu,\s*01 Jan 1970/i.test(cookie)) extra.append('Set-Cookie', cookie)
       }
     }
-    return failure(result.status, extra)
+    return failure(result.status, extra, isHead)
   }
-  if ([301, 302, 303, 307, 308].includes(result.status)) { void result.body?.cancel().catch(() => {}); return failure(401) }
+  if ([301, 302, 303, 307, 308].includes(result.status)) { void result.body?.cancel().catch(() => {}); return failure(401, undefined, isHead) }
   const outputHeaders = new Headers(result.headers)
   for (const [key, value] of Object.entries(headers)) outputHeaders.set(key, value)
   return new Response(result.body, { status: result.status, headers: outputHeaders })

@@ -755,6 +755,7 @@ try {
   await probe(elf, 'gaps', 62500000)
   // Nonintegral ticks per millisecond expose per-fix rounding.
   await probe(elf, 'timing', 1000000001)
+  assert(process.argv.length >= 3 && process.argv.length <= 4, 'Usage: bun scripts/qualify-homeos-heartbeat.ts <homeos-dir> [capture.jsonl]')
   if (process.argv[3]) {
     const capture = await readReplay(process.argv[3])
     console.log(JSON.stringify({ mode: 'model-8n1', rates: modelSerialBudget(capture.replay) }))

@@ -157,7 +157,7 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
     lastHostAtMs = nowMs
     counts.hostUpdates++
     weather?.observe(nowMs)
-    const batteryPercent = charge ? policyRemainingWh() / plan.power.availableWh * 100 : 100 - (legacy ? plan.power.hoverW * Math.max(0, nowMs - 600) / 3600000 : usedWh) / plan.power.availableWh * 100
+    const batteryPercent = Math.max(0, Math.min(100, charge ? policyRemainingWh() / plan.power.availableWh * 100 : 100 - (legacy ? plan.power.hoverW * Math.max(0, nowMs - 600) / 3600000 : usedWh) / plan.power.availableWh * 100))
     const runtime = board.snapshot()
     if (!linkProfile || nowMs < linkFaults[linkProfile][0] || nowMs >= linkFaults[linkProfile][1]) linkHeardAtMs = nowMs
     const observation = {
@@ -388,7 +388,7 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
       if (check.reason) return { binding: null, reason: check.reason }
     }
     if (a.state !== 'disarmed' || b.fault !== null || b.motorsN.some(n => n !== 0)) return { binding: null, reason: 'authority-not-neutral' }
-    const observation = observeMission({ estimate, authority: a.state, batteryPercent: charge ? policyRemainingWh() / plan.power.availableWh * 100 : 100 - usedWh / plan.power.availableWh * 100, onGround: truth.groundContact })
+    const observation = observeMission({ estimate, authority: a.state, batteryPercent: Math.max(0, Math.min(100, charge ? policyRemainingWh() / plan.power.availableWh * 100 : 100 - usedWh / plan.power.availableWh * 100)), onGround: truth.groundContact })
     const takeoff = plan.tasks.find(task => task.id === plan.start)!
     const goal = 'positionM' in takeoff ? takeoff.positionM : plan.rallyM
     if (lastHostAtMs === null || nowMs - lastHostAtMs > authorityPolicy.interlockAgeMs || estimate.nowMs !== nowMs || estimate.bootId !== a.bootId || b.bootId !== a.bootId || !observation.healthy || !truth.groundContact || truth.motorsN.some(n => n >= 0.01) || Math.hypot(...observation.velocityMps) >= 0.3 || Math.hypot(observation.positionM[0] - goal[0], observation.positionM[1] - goal[1]) > missionLimits.acceptanceM || Math.abs(observation.positionM[2]) > 0.2 || observation.batteryPercent < plan.power.reservePercent + requiredWh / plan.power.availableWh * 100) return { binding: null, reason: 'unqualified-launch-observation' }

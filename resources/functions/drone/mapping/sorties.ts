@@ -187,12 +187,49 @@ function sampleCoverage({ config }: SurveyPlan, positions: SensorVector[]) {
   const { terrain, calibration, heldOut } = config
   const camera = createCalibratedCamera(calibration, heldOut)
   const { grid, centres } = surveyGrid(config)
+  // Precompute a guaranteed conservative horizontal reach per station in North/East
+  // from the camera's certified optical cone (radius <= 2 * depth) and actual perimeter rays.
+  const leverN = Math.abs(camera.originBodyM[0]), leverE = Math.abs(camera.originBodyM[1]), leverD = camera.originBodyM[2]
+  const w = calibration.output.width, h = calibration.output.height
+  let maxRatioN = 0, maxRatioE = 0
+  for (let s = 0; s <= 8; s++) {
+    const u = w * s / 8, v = h * s / 8
+    for (const px of [[u, 0], [u, h], [0, v], [w, v]] as [number, number][]) {
+      const r = camera.bodyRay(px)
+      if (r[2] > 1e-6) {
+        maxRatioN = Math.max(maxRatioN, Math.abs(r[0]) / r[2])
+        maxRatioE = Math.max(maxRatioE, Math.abs(r[1]) / r[2])
+      }
+    }
+  }
+  const slope = Math.hypot(terrain.gradient[0], terrain.gradient[1])
+  const safeRatioN = Math.min(2, maxRatioN * 1.15 + 0.05)
+  const safeRatioE = Math.min(2, maxRatioE * 1.15 + 0.05)
+  const maxOpticalDepth = camera.report.maxDepthM
+  const g0 = terrain.gradient[0], g1 = terrain.gradient[1], d0 = terrain.downAtOriginM
+  const count = positions.length
+  const posN = new Float64Array(count), posE = new Float64Array(count), posD = new Float64Array(count)
+  const minN = new Float64Array(count), maxN = new Float64Array(count)
+  const minE = new Float64Array(count), maxE = new Float64Array(count)
+  const maxRayRadius = Math.hypot(safeRatioN, safeRatioE)
+  const denom = Math.max(0.1, 1 - slope * maxRayRadius)
+  for (let i = 0; i < count; i++) {
+    const p = positions[i]!
+    const pn = p[0], pe = p[1], pd = p[2]
+    posN[i] = pn; posE[i] = pe; posD[i] = pd
+    const groundAtStation = d0 + g0 * pn + g1 * pe
+    const depthBound = Math.min(maxOpticalDepth, Math.max(0, (groundAtStation - pd - leverD) + slope * Math.hypot(leverN, leverE)) / denom)
+    const reachN = safeRatioN * depthBound + leverN + 0.25
+    const reachE = safeRatioE * depthBound + leverE + 0.25
+    minN[i] = pn - reachN; maxN[i] = pn + reachN
+    minE[i] = pe - reachE; maxE[i] = pe + reachE
+  }
   function viewsAt(n: number, e: number) {
-    const down = terrain.downAtOriginM + terrain.gradient[0] * n + terrain.gradient[1] * e
+    const down = d0 + g0 * n + g1 * e
     let views = 0
-    for (const position of positions) {
-      const pixel = camera.projectBodyPoint([n - position[0], e - position[1], down - position[2]])
-      if (!pixel || pixel[0] >= calibration.output.width || pixel[1] >= calibration.output.height) continue
+    for (let i = 0; i < count; i++) {
+      if (n < minN[i]! || n > maxN[i]! || e < minE[i]! || e > maxE[i]!) continue
+      if (!camera.projectBodyPointVisible(n - posN[i]!, e - posE[i]!, down - posD[i]!)) continue
       if (++views === 2) break
     }
     return views

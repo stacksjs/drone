@@ -8,7 +8,7 @@ const root = process.cwd()
 assert(basename(root).startsWith('drone-patrol-review-'))
 const data = JSON.parse(await readFile(join(root, 'credentials.json'), 'utf8')) as { url: string, token: string, readOnly: string, control: string }
 assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(data.url))
-const control = async (action: string) => assert.equal((await fetch(`${data.url}/__fixture/${action}`, { headers: { 'x-fixture-control': data.control } })).status, 200)
+const control = async (action: string) => assert.equal((await fetch(`${data.url}/__fixture/${action}`, { headers: { 'x-fixture-control': data.control }, signal: AbortSignal.timeout(5000) })).status, 200)
 const evidence = process.env.WORKSPACE_BROWSER_EVIDENCE ?? join(root, 'evidence')
 await mkdir(evidence, { recursive: true })
 const browser = await startWorkspaceBrowser(root, { field: '#patrol-key', status: '[data-patrol-status]', text: 'Not connected' })
@@ -41,6 +41,7 @@ try {
   // The server saves this denial, then the page never receives a readable answer.
   await control('lose-next')
   await page.click('Deny')
+  await page.click('Confirm deny')
   await page.wait(`${state(1, 'Denied')} && ${entries(4)}`, 'The saved denial must appear')
   await page.wait("document.body.textContent.includes('The interrupted request was saved.') && !document.querySelector('[data-patrol-unresolved]')", 'The audit must resolve the lost answer')
   assert.equal(await page.evaluate("[...document.querySelectorAll('button')].some(button => ['Approve', 'Deny', 'Record approval used'].includes(button.textContent.trim()))"), false)

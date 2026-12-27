@@ -89,8 +89,9 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
     const beforeState = ekf.state()
     const beforeSnap = ekf.snapshot()
     const beforeCounters = { predictions: beforeSnap.predictions, updates: { ...beforeSnap.updates } }
-    // Rewind, fuse everything at this epoch in capture order, then stage replay of newer samples atomically.
-    ekf.restore(entry.predicted)
+    // Fast-path on-time measurements on the tip entry with no prior measurements: filter is already at entry.predicted.
+    const onTimeTip = index === history.length - 1 && entry.measurements.length === 0
+    if (!onTimeTip) ekf.restore(entry.predicted)
     const stagedMeasurements = [...entry.measurements, measurement].sort((a, b) => a.capturedAtUs - b.capturedAtUs || a.sequence - b.sequence)
     let own: InertialUpdateResult | null = null, replayRejected = 0, acceptedHeadingInReplay = false
     for (const earlier of stagedMeasurements) {

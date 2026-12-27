@@ -211,8 +211,8 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
       const key = active()
       if (!key) throw new Error('No active signing key')
       let clockFloor = key.clock_floor, ended = false
-      const anchorWall = wallTicks(wallMs), anchorMonotonic = monotonicMs()
-      let wall = anchorWall, monotonic = anchorMonotonic
+      const initialWall = wallTicks(wallMs), initialMonotonic = monotonicMs()
+      let wall = initialWall, lastRawWall = initialWall, monotonic = initialMonotonic
       if (wall < clockFloor) throw new Error(`The wall clock is behind ${iso(clockFloor)}, the latest time this key was used. Set the clock before signing.`)
       const stored = db.query<{ floor: number }, [number]>('SELECT floor FROM outgoing WHERE link = ?').get(linkId)?.floor ?? -1
       let outgoingFloor = stored, lastOutgoing = stored
@@ -256,13 +256,15 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
           const nextWall = wallTicks(wallMs), nextMonotonic = monotonicMs()
           if (!Number.isFinite(nextMonotonic)) throw new Error('The monotonic clock is invalid during a signed session')
           const elapsed = (nextMonotonic - monotonic) * 100
-          const expectedWall = anchorWall + Math.floor((nextMonotonic - anchorMonotonic) * 100)
-          // A large forward or backward step (>60 s from monotonic elapsed time) ends the session,
-          // while routine sub-minute NTP slews remain monotonic without faulting a live link.
-          if (!(elapsed >= 0) || !Number.isSafeInteger(expectedWall) || Math.abs(nextWall - expectedWall) > maximumStepTicks) throw new Error('The wall clock stepped during a signed session')
-          const next = Math.max(wall, expectedWall, nextWall)
+          const expectedStepWall = lastRawWall + Math.floor(elapsed)
+          const expectedMonotonicWall = wall + Math.floor(elapsed)
+          // A large forward or backward step (>60 s between monotonic samples) ends the session,
+          // while routine sub-minute NTP slews remain monotonic over multi-week sessions without faulting.
+          if (!(elapsed >= 0) || !Number.isSafeInteger(expectedStepWall) || Math.abs(nextWall - expectedStepWall) > maximumStepTicks) throw new Error('The wall clock stepped during a signed session')
+          const next = Math.max(wall, expectedMonotonicWall, nextWall)
           if (!Number.isSafeInteger(next) || next > maximumTicks) throw new Error('The signing timestamp range is exhausted')
           wall = next
+          lastRawWall = nextWall
           monotonic = nextMonotonic
           return BigInt(wall)
         },

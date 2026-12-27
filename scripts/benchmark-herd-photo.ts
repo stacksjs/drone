@@ -11,6 +11,7 @@ import { jpegFrame } from '../resources/functions/drone/agriculture/herd-jpeg'
 import { photoMarks } from '../resources/functions/drone/agriculture/herd-marks'
 
 // Test transfer of known image positions. No detector or human count is scored.
+assert(process.argv.length >= 3 && process.argv.length <= 5, 'Usage: bun scripts/benchmark-herd-photo.ts <url> [photo-dir] [--crowded]')
 const base = new URL(process.argv[2]!)
 const offline = base.protocol === 'file:' && !base.host && base.pathname.endsWith('/herd.html')
 assert(offline || ['localhost', '127.0.0.1'].includes(base.hostname))

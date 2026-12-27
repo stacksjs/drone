@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { resetX500ReadinessCache } from '../../resources/functions/drone/x500/http'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -73,6 +74,7 @@ describe('app/Actions contract and safety boundaries', () => {
       expect(unauthorizedCommand.status).toBe(401)
     }
     finally {
+      resetX500ReadinessCache()
       if (previous === undefined) delete process.env.DRONE_CAMERA_TOKEN
       else process.env.DRONE_CAMERA_TOKEN = previous
     }
@@ -121,13 +123,14 @@ describe('app/Actions contract and safety boundaries', () => {
       expect(Object.keys(payload.host as Record<string, unknown>).sort()).toEqual(['arch', 'boardModel', 'bunVersion', 'isPi5', 'kernel', 'platform'])
     }
     finally {
+      resetX500ReadinessCache()
       if (previous === undefined) delete process.env.DRONE_CAMERA_TOKEN
       else process.env.DRONE_CAMERA_TOKEN = previous
     }
   })
 
   test('x500ReadinessAsyncResponse coalesces concurrent probes, honors TTL, and fails closed with 503', async () => {
-    const { x500ReadinessAsyncResponse } = await import('../../resources/functions/drone/x500/http')
+    const { resetX500ReadinessCache, x500ReadinessAsyncResponse } = await import('../../resources/functions/drone/x500/http')
     const previous = process.env.DRONE_CAMERA_TOKEN
     try {
       const token = 'action-contract-readiness-singleflight-token-1234567890'
@@ -204,6 +207,7 @@ describe('app/Actions contract and safety boundaries', () => {
       expect(r4.headers.get('Vary')).toContain('Authorization')
     }
     finally {
+      resetX500ReadinessCache()
       if (previous === undefined) delete process.env.DRONE_CAMERA_TOKEN
       else process.env.DRONE_CAMERA_TOKEN = previous
     }

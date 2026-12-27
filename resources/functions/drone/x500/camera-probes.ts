@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { closeSync, constants, existsSync, fstatSync, openSync, readSync } from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, openSync, readSync, realpathSync } from 'node:fs'
 
 export const piCameraPythonProbeCode = [
   'import contextlib, sys',
@@ -17,7 +17,8 @@ export const maxImx500ModelBytes = 32 * 1024 * 1024
 export function readBoundedRegularBytes(filePath: string, maxBytes = maxImx500ModelBytes): Uint8Array | null {
   let fd: number | undefined
   try {
-    fd = openSync(filePath, constants.O_RDONLY | constants.O_NONBLOCK)
+    const realPath = realpathSync(filePath)
+    fd = openSync(realPath, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0))
     const info = fstatSync(fd)
     if (!info.isFile() || info.size < 0 || info.size > maxBytes) return null
     const chunks: Uint8Array[] = []

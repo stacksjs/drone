@@ -20,7 +20,7 @@ export function vehicleMetadataPath(uri: unknown): string {
   const match = typeof uri === 'string' ? /^mftp:\/\/(\[;comp=\d+\])?\/?([^/].*)$/.exec(uri) : null
   if (!match) throw new Error('Description is not stored on the vehicle')
   if (match[1]) throw new Error('Description is stored on another component')
-  const path = `/${match[2]}`
+  const path = match[2]!.startsWith('@') ? match[2]! : `/${match[2]}`
   filePath(path)
   return path
 }

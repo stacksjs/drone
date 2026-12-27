@@ -6,6 +6,8 @@ import type { SensorVector } from '../sensors/types'
 import type { SurveyConfig, SurveyLane, SurveyPlan, SurveyPoint } from './types'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { geodeticToEcef } from '../estimation/frames'
+import { expectPlainRecord } from '../shared/plain-data'
+import { volumeCross2D, volumeGeometryEpsilon, volumeOnSegment, volumeSegmentsTouch, volumeSignedArea } from '../volumes/geometry'
 
 // Untagged v1 plans budgeted diagonal transfers. Preserve both historical
 // arithmetic profiles only when rechecking the complete archived plan.
@@ -21,20 +23,16 @@ export function routeDistance(model: SurveyModel): DistanceModel {
 }
 
 function fail(reason: string): never { throw new RangeError(`Invalid survey: ${reason}`) }
-function record(value: unknown, fields: string[], label: string): asserts value is Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || fields.some(key => !Object.hasOwn(value, key)) || Object.keys(value).some(key => !fields.includes(key))) fail(`${label} fields`)
+function record(value: unknown, fields: string[], label: string): Record<string, unknown> {
+  return expectPlainRecord(value, fields, () => fail(`${label} fields`))
 }
 function bounded(value: unknown, min: number, max: number, label: string): asserts value is number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) fail(label)
 }
-function cross(a: SurveyPoint, b: SurveyPoint, c: SurveyPoint): number { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) }
-function on(a: SurveyPoint, b: SurveyPoint, p: SurveyPoint): boolean {
-  return Math.abs(cross(a, b, p)) < 1e-9 && p[0] >= Math.min(a[0], b[0]) - 1e-9 && p[0] <= Math.max(a[0], b[0]) + 1e-9 && p[1] >= Math.min(a[1], b[1]) - 1e-9 && p[1] <= Math.max(a[1], b[1]) + 1e-9
-}
-function intersects(a: SurveyPoint, b: SurveyPoint, c: SurveyPoint, d: SurveyPoint): boolean {
-  return on(a, b, c) || on(a, b, d) || on(c, d, a) || on(c, d, b) || (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0)
-}
-function area(ring: SurveyPoint[]): number { return Math.abs(ring.reduce((sum, p, i) => { const q = ring[(i + 1) % ring.length]!; return sum + p[0] * q[1] - q[0] * p[1] }, 0)) / 2 }
+const cross = (a: SurveyPoint, b: SurveyPoint, c: SurveyPoint): number => volumeCross2D(a, b, c)
+const on = (a: SurveyPoint, b: SurveyPoint, p: SurveyPoint): boolean => volumeOnSegment(p, a, b)
+const intersects = (a: SurveyPoint, b: SurveyPoint, c: SurveyPoint, d: SurveyPoint): boolean => volumeSegmentsTouch(a, b, c, d)
+const area = (ring: SurveyPoint[]): number => Math.abs(volumeSignedArea(ring))
 function inside(point: SurveyPoint, ring: SurveyPoint[]): boolean {
   let result = false
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -44,13 +42,16 @@ function inside(point: SurveyPoint, ring: SurveyPoint[]): boolean {
   }
   return result
 }
-function validateRing(value: unknown): asserts value is SurveyPoint[] {
+function validateRing(value: unknown): SurveyPoint[] {
   if (!Array.isArray(value) || value.length < 3 || value.length > 64) fail('polygon vertex budget')
+  const ring: SurveyPoint[] = []
   for (const p of value) {
     if (!Array.isArray(p) || p.length !== 2) fail('polygon coordinate')
-    for (const n of p) bounded(n, -500, 500, 'polygon coordinate')
+    const x = p[0], y = p[1]
+    bounded(x, -500, 500, 'polygon coordinate')
+    bounded(y, -500, 500, 'polygon coordinate')
+    ring.push([x, y])
   }
-  const ring = value as SurveyPoint[]
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i]!, b = ring[(i + 1) % ring.length]!
     if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-5) fail('duplicate polygon vertex')
@@ -59,9 +60,11 @@ function validateRing(value: unknown): asserts value is SurveyPoint[] {
       if (intersects(a, b, ring[j]!, ring[(j + 1) % ring.length]!)) fail('self-intersecting polygon')
     }
     const c = ring[(i + 2) % ring.length]!
-    if (Math.abs(cross(a, b, c)) < 1e-9) fail('collinear polygon vertices')
+    const edgeScale = Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1]))
+    if (Math.abs(cross(a, b, c)) < volumeGeometryEpsilon * edgeScale) fail('collinear polygon vertices')
   }
   if (area(ring) < .0001) fail('polygon area')
+  return ring
 }
 function ringsTouch(a: SurveyPoint[], b: SurveyPoint[]): boolean {
   return a.some((p, i) => b.some((q, j) => intersects(p, a[(i + 1) % a.length]!, q, b[(j + 1) % b.length]!)))
@@ -146,34 +149,49 @@ function surveyGeometry(input: unknown, model: DistanceModel, projection: 'recor
   const arithmetic = input && typeof input === 'object' && Object.hasOwn(input, 'simulationMath')
   const deadline = input && typeof input === 'object' && Object.hasOwn(input, 'deadlineModel')
   const split = input && typeof input === 'object' && Object.hasOwn(input, 'simulatorSplit')
-  record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut', ...(split ? ['simulatorSplit'] : []), ...(deadline ? ['deadlineModel'] : []), ...(arithmetic ? ['simulationMath'] : [])], 'config')
-  if (arithmetic && (input.simulationMath !== 'scaled-tilt-v1' || projection !== 'campaign' || series !== undefined))
+  const raw = record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut', ...(split ? ['simulatorSplit'] : []), ...(deadline ? ['deadlineModel'] : []), ...(arithmetic ? ['simulationMath'] : [])], 'config')
+  if (arithmetic && (raw.simulationMath !== 'scaled-tilt-v1' || projection !== 'campaign' || series !== undefined))
     fail('simulationMath requires scaled-tilt-v1 and a raw campaign')
-  if (deadline && (input.deadlineModel !== 'ground-settle' || projection !== 'campaign' || series !== undefined))
+  if (deadline && (raw.deadlineModel !== 'ground-settle' || projection !== 'campaign' || series !== undefined))
     fail('deadlineModel requires ground-settle and a raw campaign')
-  if (split && (input.simulatorSplit !== true || projection !== 'campaign' || series !== undefined))
+  if (split && (raw.simulatorSplit !== true || projection !== 'campaign' || series !== undefined))
     fail('simulatorSplit requires true and a raw campaign without recorded timing')
-  const c = input as unknown as SurveyConfig
-  if (c.version !== 1 || typeof c.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(c.id)) fail('version or identifier')
-  record(c.origin, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM'], 'origin'); geodeticToEcef(c.origin)
-  validateRing(c.boundary)
-  if (!Array.isArray(c.holes) || c.holes.length > 8) fail('hole budget')
-  for (let i = 0; i < c.holes.length; i++) {
-    const hole = c.holes[i]!; validateRing(hole)
-    if (ringsTouch(c.boundary, hole) || !hole.every(p => inside(p, c.boundary))) fail('hole outside or touching boundary')
-    for (let j = 0; j < i; j++) if (ringsTouch(hole, c.holes[j]!) || inside(hole[0]!, c.holes[j]!) || inside(c.holes[j]![0]!, hole)) fail('overlapping or nested holes')
+  const origin = record(raw.origin, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM'], 'origin') as unknown as SurveyConfig['origin']
+  geodeticToEcef(origin)
+  const boundary = validateRing(raw.boundary)
+  if (!Array.isArray(raw.holes) || raw.holes.length > 8) fail('hole budget')
+  const holes: SurveyPoint[][] = []
+  for (let i = 0; i < raw.holes.length; i++) {
+    const hole = validateRing(raw.holes[i])
+    if (ringsTouch(boundary, hole) || !hole.every(p => inside(p, boundary))) fail('hole outside or touching boundary')
+    for (let j = 0; j < i; j++) if (ringsTouch(hole, holes[j]!) || inside(hole[0]!, holes[j]!) || inside(holes[j]![0]!, hole)) fail('overlapping or nested holes')
+    holes.push(hole)
   }
-  if (c.boundary.length + c.holes.reduce((sum, h) => sum + h.length, 0) > 128) fail('total vertex budget')
+  if (boundary.length + holes.reduce((sum, h) => sum + h.length, 0) > 128) fail('total vertex budget')
+  const overlap = record(raw.overlap, ['front', 'side'], 'overlap') as unknown as SurveyConfig['overlap']
+  bounded(overlap.front, .1, .9, 'front overlap'); bounded(overlap.side, .1, .9, 'side overlap')
+  const terrain = record(raw.terrain, ['downAtOriginM', 'gradient'], 'terrain') as unknown as SurveyConfig['terrain']
+  bounded(terrain.downAtOriginM, -100, 100, 'terrain origin')
+  if (!Array.isArray(terrain.gradient) || terrain.gradient.length !== 2) fail('terrain gradient')
+  const gradient: SurveyPoint = [terrain.gradient[0]!, terrain.gradient[1]!]
+  for (const n of gradient) bounded(n, -.1, .1, 'terrain gradient')
+  const slope = Math.hypot(...gradient); if (slope > .1) fail('terrain slope')
+  const power = record(raw.power, ['availableWh', 'hoverW', 'reservePercent'], 'power') as unknown as SurveyConfig['power']
+  bounded(power.availableWh, .1, 10000, 'available power'); bounded(power.hoverW, 100, 2000, 'hover power'); bounded(power.reservePercent, 25, 80, 'reserve')
+  const c: SurveyConfig = {
+    ...(raw as unknown as SurveyConfig),
+    origin: { latitudeDeg: origin.latitudeDeg, longitudeDeg: origin.longitudeDeg, ellipsoidHeightM: origin.ellipsoidHeightM },
+    boundary,
+    holes,
+    overlap: { front: overlap.front, side: overlap.side },
+    terrain: { downAtOriginM: terrain.downAtOriginM, gradient },
+    power: { availableWh: power.availableWh, hoverW: power.hoverW, reservePercent: power.reservePercent },
+  }
+  if (c.version !== 1 || typeof c.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(c.id)) fail('version or identifier')
   bounded(c.altitudeAglM, .5, 100, 'altitude'); bounded(c.maxGsdM, .001, 10, 'maximum GSD')
-  record(c.overlap, ['front', 'side'], 'overlap'); bounded(c.overlap.front, .1, .9, 'front overlap'); bounded(c.overlap.side, .1, .9, 'side overlap')
   bounded(c.headingDeg, -180, 180, 'heading'); if (typeof c.crosshatch !== 'boolean') fail('crosshatch')
-  record(c.terrain, ['downAtOriginM', 'gradient'], 'terrain'); bounded(c.terrain.downAtOriginM, -100, 100, 'terrain origin')
-  if (!Array.isArray(c.terrain.gradient) || c.terrain.gradient.length !== 2) fail('terrain gradient')
-  for (const n of c.terrain.gradient) bounded(n, -.1, .1, 'terrain gradient')
-  const slope = Math.hypot(...c.terrain.gradient); if (slope > .1) fail('terrain slope')
   bounded(c.speedMps, .05, .6, 'speed'); bounded(c.minTriggerIntervalMs, 20, 10000, 'trigger interval'); bounded(c.exposureTimeUs, 10, 100000, 'exposure')
   if (!Number.isInteger(c.minTriggerIntervalMs) || !Number.isInteger(c.exposureTimeUs) || c.exposureTimeUs / 1000 >= c.minTriggerIntervalMs) fail('capture timing')
-  record(c.power, ['availableWh', 'hoverW', 'reservePercent'], 'power'); bounded(c.power.availableWh, .1, 10000, 'available power'); bounded(c.power.hoverW, 100, 2000, 'hover power'); bounded(c.power.reservePercent, 25, 80, 'reserve')
   const camera = createCalibratedCamera(c.calibration, c.heldOut), calibration = camera.calibration
   const offset = Math.hypot(camera.originBodyM[0], camera.originBodyM[1])
   if (calibration.evidence !== 'synthetic' && calibration.evidence !== 'declared-bench') fail('calibration evidence')

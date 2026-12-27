@@ -146,8 +146,10 @@ export async function runSoilSuite(ctx: FarmBrowserContext): Promise<void> {
     console.log('PASS offline two-team returns at two depths preserve missing cells and reproduce all four irrigation decisions')
   }
   finally {
-    await setDownloadDirectory(cdp, null)
-    await restoreNetwork()
+    try { await setDownloadDirectory(cdp, null) }
+    catch { /* browser may already be closed */ }
+    try { await restoreNetwork() }
+    catch { /* browser may already be closed */ }
     rmSync(soilRoot, { recursive: true, force: true })
   }
 }

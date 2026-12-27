@@ -93,7 +93,7 @@ export function createSurfacePlant(options: SurfacePlantOptions = {}): VehiclePl
     if (!extended) return { positionM: [n, e, 0], velocityMps: [vn, ve, 0], accelerationMps2: [an, ae, 0], quaternionWxyz: [Math.cos(yaw / 2), 0, 0, Math.sin(yaw / 2)], angularRateRadS: [0, 0, rate], onSurface: true, details: { surgeMps: surge, swayMps: sway } }
     // ZYX Euler rates to FRD body rates; `rate` is the yaw angle rate.
     const p = rollRate - rate * Math.sin(pitch), q = pitchRate * Math.cos(roll) + rate * Math.cos(pitch) * Math.sin(roll), r = -pitchRate * Math.sin(roll) + rate * Math.cos(pitch) * Math.cos(roll)
-    return { positionM: [n, e, heave], velocityMps: [vn, ve, heaveRate], accelerationMps2: [an, ae, heaveAcceleration], quaternionWxyz: quaternion(roll, pitch, yaw), angularRateRadS: [p, q, r], onSurface: !capsized,
+    return { positionM: [n, e, heave], velocityMps: [vn, ve, heaveRate], accelerationMps2: [an, ae, heaveAcceleration], quaternionWxyz: quaternion(roll, pitch, yaw), angularRateRadS: [p, q, r], onSurface: !capsized && !grounded,
       details: { surgeMps: surge, swayMps: sway, rollRad: roll, pitchRad: pitch, heaveDownM: heave, ...(underKeelM === null ? {} : { underKeelM }), grounded, capsized } }
   }
   /** Horizontal NED force to acceleration, with body-frame added mass when declared. */

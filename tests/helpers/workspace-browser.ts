@@ -77,12 +77,15 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
     if (!closing) console.log(`QA isolated Chrome exited unexpectedly: ${code}, elapsedMs:${Math.round(performance.now() - began)}`)
   })
   let port = ''
-  for (let attempt = 0; attempt < 400; attempt++) {
-    startup.tick()
-    portProbe.attempts++
-    port = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').then(value => { portProbe.successfulReads++; portProbe.lastReadError = null; return value.split('\n')[0]! }).catch(error => { portProbe.failedReads++; portProbe.lastReadError = browserFileErrorCode(error); return '' })
-    if (port) { portProbe.discovered = true; break }
-    await Bun.sleep(50)
+  if (childPid > 0) {
+    for (let attempt = 0; attempt < 400; attempt++) {
+      startup.tick()
+      portProbe.attempts++
+      port = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').then(value => { portProbe.successfulReads++; portProbe.lastReadError = null; return value.split('\n')[0]! }).catch(error => { portProbe.failedReads++; portProbe.lastReadError = browserFileErrorCode(error); return '' })
+      if (port) { portProbe.discovered = true; break }
+      if (launch.exitObserved) break
+      await Bun.sleep(50)
+    }
   }
   await startup.finishDiscovery()
   if (!port) { await cleanup(); await retain('startup-unavailable'); console.log(JSON.stringify({ oracle: 'browser-startup-unavailable', samples: startup.summary() })); throw new Error('Fresh browser must start') }
@@ -90,6 +93,7 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
   let browserSocket: WebSocket
   try {
     const response = await observeBrowserOperation('version-fetch', () => fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(5000) }))
+    assert(response.ok, `Browser version endpoint failed: ${response.status}`)
     const version = await observeBrowserOperation('version-json', () => response.json()) as { webSocketDebuggerUrl: string, Browser?: unknown }
     startup.recordVersion(version.Browser)
     browserSocket = await observeBrowserOperation('browser-socket', () => openSocket(version.webSocketDebuggerUrl))
@@ -103,16 +107,24 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
     async page(url: string, javascript = true) {
       pageVisited = true
       const response = await observeBrowserOperation('target-fetch', () => fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(5000) }))
+      assert(response.ok, `Browser target creation failed: ${response.status}`)
       const target = await observeBrowserOperation('target-json', () => response.json()) as { webSocketDebuggerUrl: string }
       const socket = await observeBrowserOperation('page-socket', () => openSocket(target.webSocketDebuggerUrl))
       let sequence = 0, phase = 'initial page'
       const waiting = new Map<number, { resolve: (value: any) => void, reject: (error: Error) => void }>()
       const errors: string[] = []
       const requests: Array<{ method: string, url: string, body: string }> = []
+      const rejectPending = (reason: string) => {
+        for (const pending of waiting.values()) pending.reject(new Error(reason))
+        waiting.clear()
+      }
       const send = <T = any>(method: string, params: object = {}) => new Promise<T>((resolve, reject) => { const id = ++sequence; const timeout = setTimeout(() => { waiting.delete(id); reject(new Error(`Browser command timed out: ${method}, ${phase}`)) }, 10000); waiting.set(id, { resolve: value => { clearTimeout(timeout); resolve(value) }, reject: error => { clearTimeout(timeout); reject(error) } }); socket.send(JSON.stringify({ id, method, params })) })
-      socket.onclose = () => { for (const pending of waiting.values()) pending.reject(new Error('Browser closed during command')); waiting.clear() }
+      socket.onclose = () => rejectPending('Browser closed during command')
+      socket.onerror = () => rejectPending('Browser socket error during command')
       socket.onmessage = event => {
-        const message = JSON.parse(String(event.data))
+        let message: any
+        try { message = JSON.parse(String(event.data)) }
+        catch { errors.push('Malformed CDP payload'); return }
         if (message.id) { const pending = waiting.get(message.id); waiting.delete(message.id); if (message.error) pending?.reject(new Error('Browser command failed')); else pending?.resolve(message.result) }
         if (message.method === 'Network.requestWillBeSent') { const request = message.params.request; requests.push({ method: request.method, url: request.url, body: request.postData ?? '' }) }
         if (message.method === 'Runtime.exceptionThrown') errors.push(String(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text).replace(/(https?:[^\s?]+)\?[^\s:]*/g, '$1?[redacted]'))
@@ -140,9 +152,9 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
           async screenshot(path: string, width = 1280, height = 1000) { await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 500 }); await Bun.sleep(100); const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }); await Bun.write(path, Buffer.from(shot.data, 'base64')) },
           close() { socket.close() },
         }
-        pages.push(page)
         await send('Page.navigate', { url })
         await page.wait(`document.querySelector(${JSON.stringify(markers.field)}) !== null${javascript ? ` && document.querySelector(${JSON.stringify(markers.status)})?.textContent.trim() === ${JSON.stringify(markers.text)}` : ''}`, 'Compiled workspace must initialize')
+        pages.push(page)
         return page
       }
       catch (error) {

@@ -94,7 +94,7 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
       || record.launchAuthorized !== false || record.chargeAuthorized !== false || record.physicalFlightEnabled !== false || record.executionState !== 'not-requested') throw new Error('Unexpected patrol response')
     return record
   }
-  async function read(): Promise<void> {
+  async function read(clearError = false): Promise<void> {
     const current = generation
     try {
       const record = checked(await send(`${root}/${view.scheduleKey}`))
@@ -103,7 +103,7 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
       owner = record.ownerUserId
       const saved = write && !view.busy && record.audit.some(entry => entry.requestId === write!.requestId)
       if (saved) write = null
-      publish({ record, status: 'current', unresolved: write?.label ?? null, ...(saved ? { error: '', notice: 'The interrupted request was saved.' } : view.status === 'stale' && !write ? { error: '' } : {}) })
+      publish({ record, status: 'current', unresolved: write?.label ?? null, ...(saved ? { error: '', notice: 'The interrupted request was saved.' } : (clearError || view.status === 'stale') && !write ? { error: '' } : {}) })
     }
     catch (failure) {
       if (current !== generation) return
@@ -117,10 +117,10 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
     }
   }
   /** Overlapping refreshes share one read. */
-  function refresh(): Promise<void> {
+  function refresh(clearError = false): Promise<void> {
     if (!credential) return Promise.resolve()
     if (reading) return reading
-    const operation = read().finally(() => { if (reading === operation) reading = null })
+    const operation = read(clearError).finally(() => { if (reading === operation) reading = null })
     reading = operation
     return operation
   }
@@ -176,9 +176,9 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
   return {
     get: () => view,
     subscribe(listener: (value: PatrolReviewView) => void) { listeners.add(listener); listener(view); return () => { listeners.delete(listener) } },
-    connect(key: string, token: string) { return begin(key, token) ? refresh() : Promise.resolve() },
+    connect(key: string, token: string) { return begin(key, token) ? refresh(true) : Promise.resolve() },
     disconnect: () => disconnect(),
-    refresh,
+    refresh: () => refresh(true),
     async create(key: string, token: string, draft: PatrolReviewDraft) {
       if (!draft.first && !draft.second) { publish({ error: 'Choose at least one flight.' }); return false }
       if (!begin(key, token)) return false

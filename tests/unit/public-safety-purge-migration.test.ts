@@ -16,6 +16,7 @@ for (const state of ['complete', 'intent', 'prepared', 'interrupted', 'blocked']
     await writeFile(config, ISOLATED_BUNFIG)
     const fixture = `${import.meta.dir}/../fixtures/public-safety-access/purge-migration.ts`
     const env: NodeJS.ProcessEnv = {
+      ...process.env,
       APP_ENV: 'test',
       APP_DEBUG: 'false',
       DEBUG: 'false',
@@ -44,8 +45,8 @@ for (const state of ['complete', 'intent', 'prepared', 'interrupted', 'blocked']
       const exited = waitForClose(child)
       const output = collectStream(child.stdout)
       const errors = collectStream(child.stderr)
-      const deadline = Date.now() + 120_000
-      while (!existsSync(join(root, 'kill-ready')) && child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+      const deadline = performance.now() + 120_000
+      while (!existsSync(join(root, 'kill-ready')) && child.exitCode === null && child.signalCode === null && performance.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 20))
       }
       expect(existsSync(join(root, 'kill-ready')), `${state}\n${child.exitCode === null && child.signalCode === null ? 'Native barrier not reached' : `${await output}\n${await errors}`}`).toBe(true)

@@ -20,6 +20,6 @@ export default defineModel({
     requestId: { required: true, fillable: true, validation: { rule: schema.string().max(36) } },
     requestDigest: { required: true, fillable: true, hidden: true, validation: { rule: schema.string().max(64) } },
     step: { required: true, fillable: true, validation: { rule: schema.enum(['intent', 'prepare', 'publish', 'claim', 'result']) } },
-    outcomeCode: { required: false, fillable: true, validation: { rule: schema.string().max(32) } },
+    outcomeCode: { required: false, nullable: true, fillable: true, validation: { rule: schema.string().max(32) } },
   },
 } as const)

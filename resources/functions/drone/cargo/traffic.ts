@@ -138,6 +138,7 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
    * returned leg ends at its stop. Null while the other may still move on, or when no way round leaves enough room.
    */
   function wayRound(own: OwnCarrierState, stopsM: readonly SensorVector[], options: WayRoundOptions): SensorVector[][] | null {
+    if (!own || !Number.isFinite(own.nowMs) || !vector(own.positionM, 1e5) || !vector(own.velocityMps, 100) || !vector(own.targetM, 1e5) || !finite(own.positionSigmaM, 100) || own.positionSigmaM < 0) throw new RangeError('Invalid own carrier state')
     const { stillForMs, marginM, areaRadiusM } = options
     if (!stopsM.length || stopsM.length > 4 || !stopsM.every(stop => vector(stop, 1e5)) || !Number.isSafeInteger(stillForMs) || stillForMs < o.maximumAgeMs || stillForMs > 120000 || !(marginM >= 0 && marginM <= 10) || !(areaRadiusM >= 1 && areaRadiusM <= 1000)) throw new RangeError('Invalid way round request')
     if (!report || (!report.finished && own.nowMs - report.capturedAtMs > o.maximumAgeMs) || !still || holdSinceMs === null || own.missionState !== 'paused' || state !== 'conflict' || own.nowMs - still.sinceMs < stillForMs) return null

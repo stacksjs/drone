@@ -151,7 +151,7 @@ export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): Mav
     const definition = definitions[messageId(bytes, offset, v2)]
     const flagsSupported = incompatibilityFlags === 0 || (incompatibilityFlags === 1 && signing !== undefined)
     const lengthValid = definition ? (v2 ? length >= 0 && length <= (definition.maxLength ?? definition.length) : length === definition.length) : false
-    if (signed && signing !== undefined) { offset++; continue }
+    if (signing !== undefined) { offset++; continue }
     if (!signed && (definition || (!flagsSupported && (incompatibilityFlags & ~1) !== 0))) {
       if (definition && (!lengthValid || flagsSupported)) { offset++; continue }
       if (!flagsSupported && (incompatibilityFlags & ~1) !== 0) { offset++; continue }

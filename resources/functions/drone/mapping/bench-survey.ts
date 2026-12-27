@@ -3,7 +3,7 @@ import { statfs } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { photoArchiveLimits, visitArchiveLimits, writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { pestHash } from '../agriculture/pests'
-import { startPiSeriesHealth } from '../agriculture/pi-health'
+import { startPiSeriesHealthAsync } from '../agriculture/pi-health'
 import { readMissionFile } from '../missions/files'
 import { payloadLimits, fullStill } from '../payloads/types'
 import { parseJsonSafe } from '../shared/browser-files'
@@ -85,19 +85,19 @@ export async function benchSurvey(schedule: string, digest: string, flight: stri
   if (pestHash(lens) !== plan.calibrationSha256) throw new Error('Unexpected bench lens')
   const lensBytes = Buffer.byteLength(lens)
   await requireSpace(dirname(root), frames, lensBytes)
-  const monitor = piHealth ? startPiSeriesHealth() : undefined
+  const monitor = piHealth ? await startPiSeriesHealthAsync() : undefined
   const copy = await publishCaptureSchedule(lens, 1, counts, root, surveyText)
   // Only reuse the pixel lookup. Every slot rereads the lens and verifies
   // its digest, acquires a fresh scene and writes all five original files.
   const lensFor = fullStillLens()
   const observations = []
-  monitor?.sample(0)
+  await monitor?.sample(0)
   for (let i = 1; i <= frames; i++) {
     const startedMs = performance.now()
     await requireSpace(root, frames - i + 1, lensBytes)
     const result = await captureSlot(join(root, 'schedule.json'), copy.scheduleSha256, flight, String(i), project, undefined, lensFor)
     collectGarbageIfAvailable()
-    monitor?.sample(i)
+    await monitor?.sample(i)
     observations.push({ ...result.timing, startedMs, finishedMs: performance.now(),
       slot: i, requestId: result.requestId, manifestSha256: result.manifestSha256 })
   }

@@ -1,7 +1,8 @@
-import type { VehicleController, VehicleControllerContext, VehicleControlOutput, VehicleMeasurement } from '../types'
+import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { spacecraftModel, spacecraftPropellantKg, spacecraftThrusters } from './plant'
 import { createVehicleControllerClock } from '../clock'
 import { vehicleReference } from '../measurements'
+import { createVehicleReplayGuard } from '../replay'
 import { wrapAngleRad } from '../../internal/math'
 import { qualifySpacecraftMeasurement } from './sensors'
 
@@ -43,7 +44,8 @@ export function allocateSpacecraft(forwardN: number, rightN: number, yawNm: numb
 }
 
 export function createSpacecraftController(): VehicleController {
-  let reference: string | null = null, sequence = 0, lastMeasurement: VehicleMeasurement | null = null, signature: string | null = null, capture = -Infinity, latched = '', braking = false
+  const replay = createVehicleReplayGuard('spacecraft-sensor-replay')
+  let latched = '', braking = false
   const clock = createVehicleControllerClock(60)
   // A valve is open for a whole control step or not at all. What a step could not deliver is carried over.
   const carried = spacecraftThrusters.map(() => 0)
@@ -67,18 +69,8 @@ export function createSpacecraftController(): VehicleController {
       if (e.nowMs !== c.nowMs || !fresh(a.capturedAtMs, 60) || !fresh(p.capturedAtMs, 200) || !fresh(p.predictedToMs, 40) || [...p.positionM, ...p.velocityMps, ...a.eulerRad].some(v => !Number.isFinite(v))) throw new Error('spacecraft-estimate-epoch')
       const estimateReference = vehicleReference(e)
       const m = qualifySpacecraftMeasurement(c.measurement, c.nowMs, estimateReference)
-      if (reference !== null && reference !== estimateReference) throw new Error('spacecraft-estimate-reference-changed')
-      if (reference !== null) {
-        if (m.sequence < sequence) throw new Error('spacecraft-sensor-replay')
-        if (m.sequence === sequence) {
-          signature ??= JSON.stringify(lastMeasurement)
-          if (JSON.stringify(m) !== signature) throw new Error('spacecraft-sensor-replay')
-        }
-        else if (m.capturedAtMs <= capture) throw new Error('spacecraft-sensor-replay')
-      }
-      if (m.sequence !== sequence || reference === null) {
-        reference = m.reference; sequence = m.sequence; lastMeasurement = m; signature = null; capture = m.capturedAtMs
-      }
+      if (replay.reference !== null && replay.reference !== estimateReference) throw new Error('spacecraft-estimate-reference-changed')
+      replay.check(m)
       const north = p.positionM[0]!, east = p.positionM[1]!, velocityN = p.velocityMps[0]!, velocityE = p.velocityMps[1]!, yaw = a.eulerRad[2], yawRate = (m.values.rateRadS as number[])[2]!
       const speed = Math.hypot(velocityN, velocityE)
       if (Math.hypot(north, east) > k.horizontalRangeM || speed > k.maximumSpeedMps || Math.abs(yawRate) > k.maximumYawRateRadS) throw new Error('spacecraft-operating-envelope')

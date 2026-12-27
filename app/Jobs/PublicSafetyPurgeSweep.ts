@@ -9,7 +9,8 @@ export default new Job({
   enabled: false, tries: 1,
   async handle(payload?: { purgeKey?: string }) {
     requirePurgeEnabled()
-    try { await runPublicSafetyPurgeBatch(payload?.purgeKey ? { purgeKey: payload.purgeKey } : {}) }
+    const hasKey = !!payload && typeof payload === 'object' && Object.hasOwn(payload, 'purgeKey') && payload.purgeKey !== undefined
+    try { await runPublicSafetyPurgeBatch(hasKey ? { purgeKey: payload.purgeKey } : {}) }
     catch (error) {
       if (error instanceof PublicSafetyAccessError) throw error
       throw new PublicSafetyAccessError(409, 'Local purge execution requires reconciliation', { cause: error })
