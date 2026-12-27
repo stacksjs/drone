@@ -7,6 +7,7 @@ import { canopyMap } from '../../resources/functions/drone/agriculture/canopy-ma
 import { compareCanopySoil } from '../../resources/functions/drone/agriculture/canopy-soil'
 import { writeCanopyWalk } from '../../resources/functions/drone/agriculture/canopy-walk'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
+import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'farming:canopy <visit>',
@@ -21,18 +22,24 @@ export default defineCommand({
   },
   async handle(options, visit) {
     try {
+      const previousPath = optionalStringOption(options.previous, 'Supply a single --previous path')
+      const maintenancePath = optionalStringOption(options.maintenance, 'Supply a single --maintenance path')
+      const soilPlanPath = optionalStringOption(options.soilPlan, 'Supply a single --soil-plan path')
+      const soilChecksPath = optionalStringOption(options.soilChecks, 'Supply a single --soil-checks path')
+      const mapPath = optionalStringOption(options.map, 'Supply a single --map path')
+      const walkPath = optionalStringOption(options.walk, 'Supply a single --walk directory')
       const read = (path: string) => readMissionFile(path, { maxBytes: canopyByteLimit, preserveBom: true })
-      const report = analyzeCanopy(await read(visit), options.previous === undefined ? undefined : await read(options.previous), options.maintenance === undefined ? undefined : await read(options.maintenance))
-      if (options.soilChecks !== undefined && options.soilPlan === undefined) throw new TypeError('Missing soil plan')
-      const soil = options.soilPlan === undefined ? undefined : compareCanopySoil(report, await read(options.soilPlan),
-        options.soilChecks === undefined ? undefined : await read(options.soilChecks))
+      const report = analyzeCanopy(await read(visit), previousPath === undefined ? undefined : await read(previousPath), maintenancePath === undefined ? undefined : await read(maintenancePath))
+      if (soilChecksPath !== undefined && soilPlanPath === undefined) throw new TypeError('Missing soil plan')
+      const soil = soilPlanPath === undefined ? undefined : compareCanopySoil(report, await read(soilPlanPath),
+        soilChecksPath === undefined ? undefined : await read(soilChecksPath))
       let mapSha256: string | null = null
-      if (options.map !== undefined && report.supported) {
+      if (mapPath !== undefined && report.supported) {
         const svg = canopyMap(report)
-        await writePrivateFile(options.map, svg, { exclusive: true, syncDir: true })
+        await writePrivateFile(mapPath, svg, { exclusive: true, syncDir: true })
         mapSha256 = createHash('sha256').update(svg).digest('hex')
       }
-      const walk = options.walk === undefined ? undefined : await writeCanopyWalk(options.walk, report, soil)
+      const walk = walkPath === undefined ? undefined : await writeCanopyWalk(walkPath, report, soil)
       await printAsync(JSON.stringify({ ...report, soil, mapSha256, walk }))
       process.exitCode = report.status === 'computed' && soil?.status !== 'partial' ? 0 : 2
     }

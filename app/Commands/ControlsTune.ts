@@ -1,8 +1,9 @@
-import { open, unlink } from 'node:fs/promises'
+import { open, readFile, unlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseNumberOption } from '@stacksjs/cli/parse'
+import { parseJsonText } from '@stacksjs/router/json'
 import { readBoundedTextFile } from '@stacksjs/storage/bounded-text-file'
 import { writePrivateFile } from '@stacksjs/storage/private-file'
 import type { TuningAxis, TuningRecord } from '../../resources/functions/drone/controls/tuning'
@@ -11,6 +12,30 @@ import { optionalStringOption, requireStringOption } from '../../resources/funct
 
 const recordByteLimit = 1048576
 
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  }
+  catch (error) {
+    return (error as NodeJS.ErrnoException | null)?.code === 'EPERM'
+  }
+}
+
+async function tryReclaimStaleLock(lockPath: string): Promise<boolean> {
+  try {
+    const raw = await readFile(lockPath, 'utf8')
+    const parsed = JSON.parse(raw) as { pid?: unknown }
+    if (typeof parsed?.pid === 'number' && !isProcessAlive(parsed.pid)) {
+      await unlink(lockPath).catch(() => {})
+      return true
+    }
+  }
+  catch {}
+  return false
+}
+
 async function withRecordLock<T>(targetPath: string, work: () => Promise<T>): Promise<T> {
   const lockPath = `${resolve(targetPath)}.lock`
   let handle: Awaited<ReturnType<typeof open>>
@@ -18,16 +43,27 @@ async function withRecordLock<T>(targetPath: string, work: () => Promise<T>): Pr
     handle = await open(lockPath, 'wx', 0o600)
   }
   catch (error) {
-    if ((error as NodeJS.ErrnoException | null)?.code === 'EEXIST') {
+    if ((error as NodeJS.ErrnoException | null)?.code === 'EEXIST' && await tryReclaimStaleLock(lockPath)) {
+      handle = await open(lockPath, 'wx', 0o600)
+    }
+    else if ((error as NodeJS.ErrnoException | null)?.code === 'EEXIST') {
       throw new Error('Another controls:tune operation is already updating this record')
     }
-    throw error
+    else throw error
   }
+  const cleanup = () => { void unlink(lockPath).catch(() => {}) }
+  const onSigInt = () => { cleanup(); process.exit(130) }
+  const onSigTerm = () => { cleanup(); process.exit(143) }
+  process.once('SIGINT', onSigInt)
+  process.once('SIGTERM', onSigTerm)
   try {
+    await handle.writeFile(`${JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() })}\n`)
     await handle.close()
     return await work()
   }
   finally {
+    process.removeListener('SIGINT', onSigInt)
+    process.removeListener('SIGTERM', onSigTerm)
     try { await unlink(lockPath) } catch {}
   }
 }
@@ -47,7 +83,7 @@ export default defineCommand({
     try {
       if (typeof path !== 'string' || path.length === 0) throw new RangeError('A record path is required')
       if (options.verify) {
-        const record = JSON.parse(await readBoundedTextFile(path, { maxBytes: recordByteLimit })) as TuningRecord
+        const record = parseJsonText(await readBoundedTextFile(path, { maxBytes: recordByteLimit }), { rejectDuplicateKeys: true }) as TuningRecord
         await printAsync(JSON.stringify({ scales: await verifyTuningRecord(record), entries: record.entries.length }, null, 2))
         return
       }
@@ -59,7 +95,7 @@ export default defineCommand({
       await withRecordLock(path, async () => {
         let record: TuningRecord
         try {
-          record = JSON.parse(await readBoundedTextFile(path, { maxBytes: recordByteLimit })) as TuningRecord
+          record = parseJsonText(await readBoundedTextFile(path, { maxBytes: recordByteLimit }), { rejectDuplicateKeys: true }) as TuningRecord
         }
         catch (error) {
           if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') {

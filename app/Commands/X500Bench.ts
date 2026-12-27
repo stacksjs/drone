@@ -2,7 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
 import { telemetrySerialRates } from '../../resources/functions/drone/serial'
-import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
+import { optionalStringOption, parseStrictNonNegativeInt, parseStrictPositiveInt, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 import { runX500BenchSnapshot } from '../../resources/functions/drone/x500/bench-session'
 
 export default defineCommand({
@@ -21,16 +21,13 @@ export default defineCommand({
       const output = requireStringOption(options.output, 'Supply --output <new-directory>')
       const serial = optionalStringOption(options.serial, 'Supply a single --serial device path')
       const rawDriver = optionalStringOption(options.driver, 'Select --driver px4 or ardupilot')
-      const rawSeconds = options.telemetrySeconds ?? '0'
-      const rawBaud = options.baud ?? '115200'
-      const seconds = typeof rawSeconds === 'string' && /^\d+$/.test(rawSeconds.trim()) ? Number(rawSeconds.trim()) : Number.NaN
-      const baud = typeof rawBaud === 'string' && /^\d+$/.test(rawBaud.trim()) ? Number(rawBaud.trim()) : Number.NaN
+      const rawSeconds = typeof options.telemetrySeconds === 'number' ? String(options.telemetrySeconds) : (options.telemetrySeconds ?? '0')
+      const rawBaud = typeof options.baud === 'number' ? String(options.baud) : (options.baud ?? '115200')
+      const seconds = parseStrictNonNegativeInt(rawSeconds, 'Select --telemetry-seconds between 0 and 120', 120)
+      const baud = parseStrictPositiveInt(rawBaud, `Select --baud from ${telemetrySerialRates.join(', ')}`)
       const driver = rawDriver as AutopilotDriverId | undefined
       if (driver !== undefined && driver !== 'px4' && driver !== 'ardupilot') {
         throw new TypeError('Select --driver px4 or ardupilot')
-      }
-      if (!Number.isInteger(seconds) || seconds < 0 || seconds > 120) {
-        throw new RangeError('Select --telemetry-seconds between 0 and 120')
       }
       if (!telemetrySerialRates.some(rate => rate === baud)) {
         throw new RangeError(`Select --baud from ${telemetrySerialRates.join(', ')}`)

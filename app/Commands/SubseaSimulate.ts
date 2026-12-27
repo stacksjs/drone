@@ -2,6 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseNumberOption } from '@stacksjs/cli/parse'
 import { writePrivateFile } from '@stacksjs/storage/private-file'
+import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 import { createSubseaProfile, reduceSubseaInspection, subseaScenarios } from '../../resources/functions/drone/vehicles/subsea/index'
 import type { SubseaScenario } from '../../resources/functions/drone/vehicles/subsea/index'
 import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
@@ -21,7 +22,8 @@ export default defineCommand({
   async handle(options) {
     try {
       const seconds = parseNumberOption(options.seconds, { name: 'seconds', min: 2, max: 180 })
-      const scenario = options.scenario as SubseaScenario
+      const scenario = requireStringOption(options.scenario ?? 'nominal', 'Select a single valid subsea scenario') as SubseaScenario
+      const inspectionPath = optionalStringOption(options.inspection, 'Supply a single --inspection file path')
       const uncertainty = {
         positionSigmaM: parseNumberOption(options.positionSigma, { name: 'position-sigma', min: 0, max: 10 }),
         attitudeSigmaRad: parseNumberOption(options.attitudeSigma, { name: 'attitude-sigma', min: 0, max: 0.5 }),
@@ -30,12 +32,12 @@ export default defineCommand({
       }
       const run = runVehicleSimulation(createSubseaProfile(scenario), { scenario, seconds })
       let exportedFrames = 0
-      if (options.inspection) {
+      if (inspectionPath) {
         const inspection = reduceSubseaInspection(run.path, run.trace, uncertainty)
-        await writePrivateFile(options.inspection, `${JSON.stringify(inspection, null, 2)}\n`, { exclusive: false, syncDir: true })
+        await writePrivateFile(inspectionPath, `${JSON.stringify(inspection, null, 2)}\n`, { exclusive: true, syncDir: true })
         exportedFrames = inspection.frames.length
       }
-      await printAsync(JSON.stringify({ inspectionFile: options.inspection ?? null, exportedFrames, vehicle: 'subsea', scenario, status: run.status, fault: run.fault, mission: run.mission, navigationEvidence: run.navigationEvidence, authority: run.authority, board: run.board, recordedMissionRows: run.trace.rows.length, evaluatedPathRows: run.path.length, physicalValidation: false }, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
+      await printAsync(JSON.stringify({ inspectionFile: inspectionPath ?? null, exportedFrames, vehicle: 'subsea', scenario, status: run.status, fault: run.fault, mission: run.mission, navigationEvidence: run.navigationEvidence, authority: run.authority, board: run.board, recordedMissionRows: run.trace.rows.length, evaluatedPathRows: run.path.length, physicalValidation: false }, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
       const expected = ['nominal', 'current'].includes(scenario) ? 'completed' : scenario === 'host-loss' ? 'host-lost' : 'blocked'
       if (run.status !== expected) process.exitCode = 1
     }

@@ -30,6 +30,15 @@ function parseEnvBool(value: unknown, fallback: boolean): boolean {
   return fallback
 }
 
+function parseEnvInt(value: unknown, fallback: number, min: number, max: number): number {
+  if (value === undefined || value === null || value === '') return fallback
+  const trimmed = String(value).trim()
+  if (!/^-?\d+$/.test(trimmed)) return fallback
+  const parsed = Number(trimmed)
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) return fallback
+  return parsed
+}
+
 // Helper to extract the queue driver with correct union type
 const queueDriver = String(env.QUEUE_DRIVER || 'sync')
 const failedDriver = String(env.QUEUE_FAILED_DRIVER || 'database')
@@ -61,14 +70,14 @@ export default {
       redis: {
         url: String(env.REDIS_URL || ''),
         host: String(env.REDIS_HOST || 'localhost'),
-        port: Number(env.REDIS_PORT || 6379),
+        port: parseEnvInt(env.REDIS_PORT, 6379, 1, 65535),
         password: String(env.REDIS_PASSWORD || ''),
-        db: Number(env.REDIS_DB || 0),
+        db: parseEnvInt(env.REDIS_DB, 0, 0, 15),
       },
       // Key prefix for all queue keys
       prefix: String(env.QUEUE_PREFIX || 'stacks:queue'),
       // Worker concurrency (number of jobs processed simultaneously)
-      concurrency: Number(env.QUEUE_CONCURRENCY || 5),
+      concurrency: parseEnvInt(env.QUEUE_CONCURRENCY, 5, 1, 1024),
       // Log level for queue operations
       logLevel: String(env.QUEUE_LOG_LEVEL || 'info') as 'debug' | 'info' | 'warn' | 'error' | 'silent',
       // Enable distributed locking for job processing
@@ -79,8 +88,8 @@ export default {
       maxStalledJobRetries: 3,
       // Rate limiting configuration
       limiter: parseEnvBool(env.QUEUE_RATE_LIMIT_ENABLED, false) ? {
-        max: Number(env.QUEUE_RATE_LIMIT_MAX || 100),
-        duration: Number(env.QUEUE_RATE_LIMIT_DURATION || 1000),
+        max: parseEnvInt(env.QUEUE_RATE_LIMIT_MAX, 100, 1, 1_000_000),
+        duration: parseEnvInt(env.QUEUE_RATE_LIMIT_DURATION, 1000, 1, 86_400_000),
       } : undefined,
       // Metrics collection
       metrics: {
@@ -90,14 +99,14 @@ export default {
       // Dead letter queue for failed jobs
       defaultDeadLetterOptions: {
         enabled: parseEnvBool(env.QUEUE_DLQ_ENABLED, true),
-        maxRetries: Number(env.QUEUE_DLQ_MAX_RETRIES || 3),
+        maxRetries: parseEnvInt(env.QUEUE_DLQ_MAX_RETRIES, 3, 0, 100),
         queueSuffix: '-dead-letter',
       },
       // Horizontal scaling (for multi-instance deployments)
       horizontalScaling: parseEnvBool(env.QUEUE_HORIZONTAL_SCALING_ENABLED, false) ? {
         enabled: true,
-        maxWorkersPerInstance: Number(env.QUEUE_MAX_WORKERS || 10),
-        jobsPerWorker: Number(env.QUEUE_JOBS_PER_WORKER || 10),
+        maxWorkersPerInstance: parseEnvInt(env.QUEUE_MAX_WORKERS, 10, 1, 1024),
+        jobsPerWorker: parseEnvInt(env.QUEUE_JOBS_PER_WORKER, 10, 1, 1024),
         leaderElection: {
           heartbeatInterval: 5000,
           leaderTimeout: 15000,
@@ -148,7 +157,7 @@ export default {
 
   // Worker configuration
   worker: {
-    concurrency: Number(env.QUEUE_WORKER_CONCURRENCY || 5),
+    concurrency: parseEnvInt(env.QUEUE_WORKER_CONCURRENCY, 5, 1, 1024),
     shutdownTimeout: 30000,
   },
 } satisfies QueueConfig

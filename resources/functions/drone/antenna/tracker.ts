@@ -44,7 +44,7 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
   let velocity = { panDegPerSecond: 0, tiltDegPerSecond: 0 }, goal: AntennaAngles | null = null
   let pointing: AntennaSnapshot['pointing'] = null, uncertainty: number | null = null, manualUntil = 0
   // Bounded lifetime replay ledger, retained across selection/override/stop. Recreate the tracker after 16 distinct streams.
-  const watermarks = new Map<string, { sequence: number, capturedAtMs: number }>()
+  const watermarks = new Map<string, { sequence: number, capturedAtMs: number, linkCapturedAtMs: number }>()
   const streamKey = (s: AntennaSelection) => JSON.stringify([s.targetId, s.telemetrySessionId])
   function halt(why: AntennaStopReason, next: AntennaMode = 'fault') {
     if (mode !== 'emergency') { mode = next; reason = why }
@@ -73,7 +73,7 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
       const key = streamKey(next)
       if (!watermarks.has(key)) {
         if (watermarks.size >= 16) throw new RangeError('Antenna stream ledger exhausted; create a new tracker session')
-        watermarks.set(key, { sequence: -1, capturedAtMs: -1 })
+        watermarks.set(key, { sequence: -1, capturedAtMs: -1, linkCapturedAtMs: -1 })
       }
       selection = { targetId: next.targetId, telemetrySessionId: next.telemetrySessionId }; latest = null; tickAt = at; halt('disabled', 'disabled'); return true
     },
@@ -94,6 +94,7 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
         else if (!sample.link || ![sample.link.capturedAtMs, sample.link.rssiDbm, sample.link.snrDb, sample.link.packetLossFraction].every(finite)
           || sample.link.capturedAtMs < 0 || sample.link.capturedAtMs > at || at - sample.link.capturedAtMs + sample.clockUncertaintyMs > c.maxFixAgeMs
           || sample.link.rssiDbm < -150 || sample.link.rssiDbm > 10 || sample.link.snrDb < c.minSnrDb || sample.link.snrDb > 100 || sample.link.packetLossFraction < 0 || sample.link.packetLossFraction > c.maxPacketLossFraction) failure = 'link-quality'
+        else if (sample.link.capturedAtMs < previous.linkCapturedAtMs) failure = 'replay'
         else {
           try { geodeticToEcef(sample.position) }
           catch { failure = 'invalid-target' }
@@ -108,7 +109,7 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
         link: { capturedAtMs: sample.link.capturedAtMs, rssiDbm: sample.link.rssiDbm, snrDb: sample.link.snrDb, packetLossFraction: sample.link.packetLossFraction },
         receivedAtMs: at,
       }
-      watermarks.set(streamKey(selection), { sequence: sample.sequence, capturedAtMs: sample.capturedAtMs })
+      watermarks.set(streamKey(selection), { sequence: sample.sequence, capturedAtMs: sample.capturedAtMs, linkCapturedAtMs: sample.link.capturedAtMs })
       return { accepted: true, reason: null }
     },
     engage(): boolean {
@@ -128,7 +129,7 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
       }
       else {
         if (mode === 'tracking' && at - tickAt > c.maxTickGapMs) { halt('tick-gap'); return false }
-        if (mode !== 'tracking') velocity = { panDegPerSecond: 0, tiltDegPerSecond: 0 }
+        velocity = { panDegPerSecond: 0, tiltDegPerSecond: 0 }
         tickAt = at
       }
       mode = 'manual'; reason = null; goal = { panDeg: next.panDeg, tiltDeg: next.tiltDeg }; pointing = null; uncertainty = null; latest = null; manualUntil = at + leaseMs; return true
@@ -164,13 +165,14 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
         const error = target - current
         const a = c.maxAccelerationDegPerSecond2
         const desired = Math.sign(error) * Math.min(c.maxRateDegPerSecond, Math.sqrt(2 * a * Math.abs(error)), Math.abs(error) / dt)
-        let nextSpeed = speed + clamp(desired - speed, -a * dt, a * dt)
-        // Enforce discrete-time braking speed against hard travel/cable stops using worst-case tick gap
-        // so variable dt never exceeds maxAccelerationDegPerSecond2 or overshoots a limit.
         const brakeDt = Math.max(dt, c.maxTickGapMs / 1000)
         const brakeFor = (dist: number) => dist <= 0 ? 0 : -0.5 * a * brakeDt + Math.sqrt((0.5 * a * brakeDt) ** 2 + 2 * a * dist)
-        if (nextSpeed > 0) nextSpeed = Math.min(nextSpeed, brakeFor(maxLimit - current))
-        else if (nextSpeed < 0) nextSpeed = Math.max(nextSpeed, -brakeFor(current - minLimit))
+        const maxSafe = brakeFor(maxLimit - current)
+        const minSafe = -brakeFor(current - minLimit)
+        const boundedDesired = clamp(desired, minSafe, maxSafe)
+        let nextSpeed = speed + clamp(boundedDesired - speed, -a * dt, a * dt)
+        if (nextSpeed > maxSafe && speed <= maxSafe) nextSpeed = maxSafe
+        else if (nextSpeed < minSafe && speed >= minSafe) nextSpeed = minSafe
         return { position: current + nextSpeed * dt, speed: nextSpeed }
       }
       const panMin = Math.max(c.panMinDeg, c.cableNeutralPanDeg - c.maxCableTwistDeg)

@@ -1,4 +1,11 @@
+import { parseArgs } from 'node:util'
 import { createSimulator } from '../resources/functions/drone'
+
+const { values } = parseArgs({ args: process.argv.slice(2), strict: true, allowPositionals: false, options: { help: { type: 'boolean', short: 'h' } } })
+if (values.help) {
+  console.log('Usage: bun scripts/simulate.ts\nRuns a short local simulator scenario.')
+  process.exit(0)
+}
 
 const simulation = createSimulator()
 simulation.command('start')

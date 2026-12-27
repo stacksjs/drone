@@ -1,3 +1,4 @@
+import { parseArgs } from 'node:util'
 import { open } from 'node:fs/promises'
 import { runParityProcess } from './parity-process'
 import inventory from '../docs/roadmap/upstream-inventory.json'
@@ -91,14 +92,32 @@ export async function writeUpstreamSnapshot(output: string, snapshot: UpstreamSn
 
 if (import.meta.main) {
   try {
-    const args = process.argv.slice(2), refs: Record<string, string> = {}
-    let output: string | undefined
-    for (let i = 0; i < args.length; i++) {
-      if (args[i] === '--output') output = args[++i]
-      else if (args[i] === '--px4') refs.px4 = args[++i] ?? ''
-      else if (args[i] === '--ardupilot') refs.ardupilot = args[++i] ?? ''
-      else throw new Error(`Unknown argument: ${args[i]}`)
+    const { values } = parseArgs({
+      args: process.argv.slice(2),
+      strict: true,
+      allowPositionals: false,
+      options: {
+        output: { type: 'string' },
+        px4: { type: 'string' },
+        ardupilot: { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+    if (values.help) {
+      console.log('Usage: bun scripts/parity-refresh.ts --output <file> [--px4 <ref>] [--ardupilot <ref>]')
+      process.exit(0)
     }
+    const requireFlagValue = (flag: string, value: string | undefined) => {
+      if (value === undefined) return undefined
+      if (!value || value.startsWith('-')) throw new Error(`Invalid value for ${flag}: ${value}`)
+      return value
+    }
+    const output = requireFlagValue('--output', values.output)
+    const refs: Record<string, string> = {}
+    const px4 = requireFlagValue('--px4', values.px4)
+    const ardupilot = requireFlagValue('--ardupilot', values.ardupilot)
+    if (px4 !== undefined) refs.px4 = px4
+    if (ardupilot !== undefined) refs.ardupilot = ardupilot
     if (!output) throw new Error('Provide --output for a reviewable candidate snapshot')
     const snapshot = await refreshUpstreamSnapshot(inventory, refs)
     await writeUpstreamSnapshot(output, snapshot)

@@ -12,6 +12,13 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+
+const { values } = parseArgs({ args: process.argv.slice(2), strict: true, allowPositionals: false, options: { help: { type: 'boolean', short: 'h' } } })
+if (values.help) {
+  console.log('Usage: bun scripts/qualify-farm-install.ts\nRuns the standalone farm CLI install qualification suite.')
+  process.exit(0)
+}
 
 const root = mkdtempSync(join(tmpdir(), 'drone-install-'))
 const binary = join(root, 'drone')

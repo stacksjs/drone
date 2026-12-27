@@ -71,7 +71,7 @@
         "*.stx": "./buddy lint --stx"
       }
     },
-    "commit-msg": "bun x gitlint --edit \"$1\""
+    "commit-msg": "bun x --bun gitlint --edit \"$1\""
   },
   "devDependencies": {
     "@stacksjs/query-builder": "^0.76.8",

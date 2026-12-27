@@ -4,6 +4,7 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { depressionMap, terrainDepressions } from '../../resources/functions/drone/mapping/depressions'
 import { readCheckedGrid } from '../../resources/functions/drone/mapping/grid-files'
+import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'mapping:depressions <grid> <metadata> <checkpoints>',
@@ -14,12 +15,14 @@ export default defineCommand({
   },
   async handle(options, path, metadata, checkpoints) {
     try {
-      const { grid, report } = await readCheckedGrid(options.format, path, metadata, checkpoints)
+      const format = requireStringOption(options.format, 'Supply a single --format name')
+      const mapPath = optionalStringOption(options.map, 'Supply a single --map path')
+      const { grid, report } = await readCheckedGrid(format, path, metadata, checkpoints)
       const terrain = report.counts.within === report.total ? terrainDepressions(grid) : null
       let mapSha256: string | null = null
-      if (terrain && options.map !== undefined) {
+      if (terrain && mapPath !== undefined) {
         const svg = depressionMap(terrain, report.evidence === 'synthetic')
-        await writePrivateFile(options.map, svg, { exclusive: true, syncDir: true })
+        await writePrivateFile(mapPath, svg, { exclusive: true, syncDir: true })
         mapSha256 = createHash('sha256').update(svg).digest('hex')
       }
       const status = !terrain ? 'checkpoint-review' : terrain.missing || terrain.unresolved ? 'partial' : 'computed'

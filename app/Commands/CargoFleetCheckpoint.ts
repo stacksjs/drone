@@ -4,6 +4,7 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { cargoFleetScenarios, createCargoFleetSession } from '../../resources/functions/drone/cargo/fleet'
 import { cargoFleetCheckpointLimits, saveCargoFleet } from '../../resources/functions/drone/cargo/fleet-checkpoint'
+import { parseStrictNonNegativeInt, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
   name: 'cargo:fleet-checkpoint',
@@ -15,16 +16,17 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const rawAtMs = typeof options.atMs === 'number' ? String(options.atMs) : typeof options.atMs === 'string' ? options.atMs.trim() : ''
-      if (!/^\d+$/.test(rawAtMs)) throw new TypeError('cargo-fleet-checkpoint-arguments')
-      const atMs = Number(rawAtMs)
-      if (!options.output || !Number.isSafeInteger(atMs) || atMs < 0 || atMs > cargoFleetCheckpointLimits.lastMs || atMs % 4 !== 0) throw new TypeError('cargo-fleet-checkpoint-arguments')
-      const world = createCargoFleetSession({ scenario: options.scenario }), path = resolve(options.output)
+      const scenario = requireStringOption(options.scenario ?? 'nominal', 'cargo-fleet-checkpoint-arguments')
+      const output = requireStringOption(options.output, 'cargo-fleet-checkpoint-arguments')
+      const rawAtMs = typeof options.atMs === 'number' ? String(options.atMs) : options.atMs
+      const atMs = parseStrictNonNegativeInt(rawAtMs, 'cargo-fleet-checkpoint-arguments', cargoFleetCheckpointLimits.lastMs)
+      if (atMs % 4 !== 0) throw new TypeError('cargo-fleet-checkpoint-arguments')
+      const world = createCargoFleetSession({ scenario }), path = resolve(output)
       try {
         for (let nowMs = 0; nowMs <= atMs; nowMs += 4) world.step(nowMs)
         await writePrivateFile(path, saveCargoFleet(world), { exclusive: true, syncDir: true })
         const { ownership, source, receiver } = world.snapshot()
-        await printAsync(JSON.stringify({ evidence: 'owned-cargo-fleet-checkpoint', scenario: options.scenario, atMs, path, parcel: ownership.owner, source: source?.mission.taskId ?? null, receiver: receiver?.mission.taskId ?? null }))
+        await printAsync(JSON.stringify({ evidence: 'owned-cargo-fleet-checkpoint', scenario, atMs, path, parcel: ownership.owner, source: source?.mission.taskId ?? null, receiver: receiver?.mission.taskId ?? null }))
       }
       finally { world.close() }
     }

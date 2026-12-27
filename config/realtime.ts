@@ -22,6 +22,15 @@ function parseEnvBool(value: unknown, fallback: boolean): boolean {
   return fallback
 }
 
+function parseEnvInt(value: unknown, fallback: number, min: number, max: number): number {
+  if (value === undefined || value === null || value === '') return fallback
+  const trimmed = String(value).trim()
+  if (!/^-?\d+$/.test(trimmed)) return fallback
+  const parsed = Number(trimmed)
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) return fallback
+  return parsed
+}
+
 // Helper variables for union literal types
 const realtimeMode = String(env.REALTIME_MODE || 'server')
 const broadcastDriver = String(env.BROADCAST_DRIVER || 'bun')
@@ -39,7 +48,7 @@ export default {
   // Server mode configuration (ts-broadcasting)
   server: {
     host: String(env.BROADCAST_HOST || '0.0.0.0'),
-    port: Number(env.BROADCAST_PORT || 6001),
+    port: parseEnvInt(env.BROADCAST_PORT, 6001, 1, 65535),
     scheme: broadcastScheme as 'ws' | 'wss',
     driver: 'bun',
 
@@ -47,7 +56,7 @@ export default {
     redis: {
       enabled: parseEnvBool(env.BROADCAST_REDIS_ENABLED, false),
       host: String(env.REDIS_HOST || 'localhost'),
-      port: Number(env.REDIS_PORT || 6379),
+      port: parseEnvInt(env.REDIS_PORT, 6379, 1, 65535),
       password: String(env.REDIS_PASSWORD || ''),
       prefix: String(env.BROADCAST_REDIS_PREFIX || 'stacks:realtime:'),
     },
@@ -120,7 +129,7 @@ export default {
 
   // Legacy socket configuration
   socket: {
-    port: Number(env.BROADCAST_PORT || 6001),
+    port: parseEnvInt(env.BROADCAST_PORT, 6001, 1, 65535),
     host: String(env.BROADCAST_HOST || 'localhost'),
     cors: {
       origin: String(env.BROADCAST_CORS_ORIGIN || env.APP_URL || 'http://localhost:3000'),

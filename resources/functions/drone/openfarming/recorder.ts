@@ -67,8 +67,8 @@ export function startFlightRecording(options: {
   const directory = join(root, `flight-${missionId}`)
   mkdirSync(root, { recursive: true, mode: 0o700 })
   if (existsSync(directory)) throw new Error(`Flight ${missionId} already has a recording`)
-  makeRoom(root)
   mkdirSync(directory, { mode: 0o700 })
+  makeRoom(root, directory)
   const startMs = (options.nowMs ?? (() => performance.now()))()
   writeFileSync(join(directory, 'flight.json'), JSON.stringify({ version: 1, missionId, startedAt: (options.wallClock ?? (() => new Date()))().toISOString() }), { mode: 0o600 })
 
@@ -147,7 +147,7 @@ export class IncompleteFlightMetadataError extends Error {
 }
 
 function readBoundedUtf8Sync(filePath: string, maxBytes: number): string {
-  const fd = openSync(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  const fd = openSync(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
     const info = fstatSync(fd)
     if (!info.isFile()) throw new TypeError('Expected regular file')
@@ -165,7 +165,7 @@ function readBoundedUtf8Sync(filePath: string, maxBytes: number): string {
 }
 
 async function readBoundedUtf8Async(filePath: string, maxBytes: number): Promise<string> {
-  const handle = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  const handle = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
     const info = await handle.stat()
     if (!info.isFile()) throw new TypeError('Expected regular file')
@@ -231,17 +231,22 @@ export async function recordedFlightsAsync(root: string): Promise<string[]> {
   return rows.sort((a, b) => a.at - b.at || a.numeric - b.numeric || a.path.localeCompare(b.path)).map(entry => entry.path)
 }
 
-function makeRoom(root: string) {
-  const waiting = recordedFlights(root)
+function makeRoom(root: string, preserveDirectory?: string) {
+  const waiting = recordedFlights(root).filter(dir => dir !== preserveDirectory)
   for (const directory of waiting.slice(0, Math.max(0, waiting.length - maximumWaiting + 1))) rmSync(directory, { recursive: true, force: true })
 }
 
-function parseFlightMetadata(rawText: string): { missionId: number, startedAt: string } {
+function parseFlightMetadata(rawText: string, directory?: string): { missionId: number, startedAt: string } {
   let about: { version?: unknown, missionId?: unknown, startedAt?: unknown }
   try { about = JSON.parse(rawText) as { version?: unknown, missionId?: unknown, startedAt?: unknown } }
   catch { throw new IncompleteFlightMetadataError('Truncated flight metadata') }
-  if (!about || typeof about !== 'object' || about.version !== 1 || !Number.isSafeInteger(about.missionId) || typeof about.startedAt !== 'string' || !Number.isFinite(Date.parse(about.startedAt))) throw new TypeError('Unreadable flight recording')
-  return { missionId: about.missionId as number, startedAt: about.startedAt }
+  if (!about || typeof about !== 'object' || about.version !== 1 || !Number.isSafeInteger(about.missionId) || (about.missionId as number) < 1 || typeof about.startedAt !== 'string' || !Number.isFinite(Date.parse(about.startedAt))) throw new TypeError('Unreadable flight recording')
+  const missionId = about.missionId as number
+  if (directory) {
+    const dirName = directory.split(/[\\/]/).at(-1) ?? ''
+    if (flightDirectory.test(dirName) && dirName !== `flight-${missionId}`) throw new TypeError('Flight directory name does not match metadata missionId')
+  }
+  return { missionId, startedAt: about.startedAt }
 }
 
 function parseTrackLines(trackText: string): TrackPoint[] {
@@ -282,7 +287,7 @@ export function readRecording(directory: string): FlightRecording {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new IncompleteFlightMetadataError('Missing flight metadata')
     throw error
   }
-  const { missionId, startedAt } = parseFlightMetadata(metadataText)
+  const { missionId, startedAt } = parseFlightMetadata(metadataText, directory)
   const track = join(directory, 'track.jsonl')
   let points: TrackPoint[] = []
   if (existsSync(track)) {
@@ -309,7 +314,7 @@ export async function readRecordingAsync(directory: string): Promise<FlightRecor
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new IncompleteFlightMetadataError('Missing flight metadata')
     throw error
   }
-  const { missionId, startedAt } = parseFlightMetadata(metadataText)
+  const { missionId, startedAt } = parseFlightMetadata(metadataText, directory)
   const track = join(directory, 'track.jsonl')
   let points: TrackPoint[] = []
   if (await fileExistsAsync(track)) {

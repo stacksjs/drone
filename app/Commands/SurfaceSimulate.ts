@@ -2,6 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseNumberOption, parseOptionalNumberOption } from '@stacksjs/cli/parse'
 import { writePrivateFile } from '@stacksjs/storage/private-file'
+import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 import { createSurfaceProfile, reduceSurfaceSurvey, surfaceScenarios } from '../../resources/functions/drone/vehicles/surface/index'
 import type { SurfaceScenario } from '../../resources/functions/drone/vehicles/surface/index'
 import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
@@ -21,10 +22,11 @@ export default defineCommand({
   async handle(options) {
     try {
       const seconds = parseNumberOption(options.seconds, { name: 'seconds', min: 2, max: 180 })
-      const scenario = options.scenario as SurfaceScenario
+      const scenario = requireStringOption(options.scenario ?? 'nominal', 'Select a single valid surface scenario') as SurfaceScenario
+      const surveyPath = optionalStringOption(options.survey, 'Supply a single --survey file path')
       const run = runVehicleSimulation(createSurfaceProfile(scenario), { scenario, seconds })
       let exportedSoundings = 0
-      if (options.survey) {
+      if (surveyPath) {
         const uncertainty = {
           positionSigmaM: parseNumberOption(options.positionSigma, { name: 'position-sigma', min: 0, max: 10 }),
           timeSigmaMs: parseNumberOption(options.clockSigma, { name: 'clock-sigma', min: 0, max: 100 }),
@@ -32,10 +34,10 @@ export default defineCommand({
         }
         const heaveSigmaM = parseOptionalNumberOption(options.heaveSigma, { name: 'heave-sigma', min: 0, max: 1 })
         const survey = reduceSurfaceSurvey(run.path, uncertainty, { ...(options.skipTiltedPings ? { tiltedPings: 'skip' as const } : {}), ...(heaveSigmaM === undefined ? {} : { heave: { source: 'estimated-position' as const, sigmaM: heaveSigmaM } }) })
-        await writePrivateFile(options.survey, `${JSON.stringify(survey, null, 2)}\n`, { exclusive: false, syncDir: true })
+        await writePrivateFile(surveyPath, `${JSON.stringify(survey, null, 2)}\n`, { exclusive: true, syncDir: true })
         exportedSoundings = survey.soundings.length
       }
-      await printAsync(JSON.stringify({ surveyFile: options.survey ?? null, exportedSoundings, vehicle: 'surface', scenario, status: run.status, fault: run.fault, mission: run.mission, authority: run.authority, board: run.board, recordedMissionRows: run.trace.rows.length, evaluatedPathRows: run.path.length, physicalValidation: false }, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
+      await printAsync(JSON.stringify({ surveyFile: surveyPath ?? null, exportedSoundings, vehicle: 'surface', scenario, status: run.status, fault: run.fault, mission: run.mission, authority: run.authority, board: run.board, recordedMissionRows: run.trace.rows.length, evaluatedPathRows: run.path.length, physicalValidation: false }, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
       const expected = ['nominal', 'harbour-return', 'current', 'waves'].includes(scenario) ? 'completed' : scenario === 'host-loss' ? 'host-lost' : 'blocked'
       if (run.status !== expected) process.exitCode = 1
     }

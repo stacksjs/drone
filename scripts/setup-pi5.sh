@@ -15,22 +15,21 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 read_package_bun_version() {
   local pkg="$1"
   [ -f "$pkg" ] || return 1
-  awk '
-    /"engines"[[:space:]]*:/ { in_engines = 1; next }
-    in_engines && /\}/ { in_engines = 0 }
-    in_engines && /"bun"[[:space:]]*:/ {
-      val = $0
-      sub(/.*"bun"[[:space:]]*:[[:space:]]*"/, "", val)
-      sub(/".*/, "", val)
-      sub(/^(>=|<=|[~^=])[[:space:]]*/, "", val)
-      print val
-      exit
-    }
-  ' "$pkg"
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import json, re, sys; d = json.load(open(sys.argv[1])); v = str(d.get("engines", {}).get("bun", "")); print(re.sub(r"^(>=|<=|[~^=])\s*", "", v))' "$pkg"
+    return $?
+  fi
+  tr -d '\n\r' < "$pkg" | sed -n 's/.*"engines"[[:space:]]*:[[:space:]]*{[^}]*"bun"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed 's/^[><=~^ ]*//'
 }
 
-DEFAULT_BUN_VERSION="$(read_package_bun_version "$REPO_ROOT/package.json" || true)"
-DEFAULT_BUN_VERSION="${DEFAULT_BUN_VERSION:-1.4.4}"
+DEFAULT_BUN_VERSION="$(read_package_bun_version "$REPO_ROOT/package.json")" || {
+  printf 'Error: Could not read engines.bun from %s/package.json\n' "$REPO_ROOT" >&2
+  exit 1
+}
+[ -n "$DEFAULT_BUN_VERSION" ] || {
+  printf 'Error: engines.bun is empty in %s/package.json\n' "$REPO_ROOT" >&2
+  exit 1
+}
 BUN_VERSION="${BUN_VERSION:-$DEFAULT_BUN_VERSION}"
 
 # Embedded SHA-256 digests for the pinned Bun 1.4.4 Linux release archives.
@@ -94,28 +93,6 @@ cleanup_temp() {
 trap cleanup_temp EXIT
 
 [[ "$BUN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid BUN_VERSION (expected X.Y.Z): $BUN_VERSION"
-
-semver_lt() {
-  # Returns 0 if installed version ($1) is strictly less than required release ($2).
-  # Prereleases of the same X.Y.Z (e.g. 1.4.4-canary) are strictly less than 1.4.4.
-  local inst="${1%%+*}" req="${2%%+*}"
-  local inst_core="${inst%%-*}"
-  local inst_pre=""
-  [ "$inst_core" != "$inst" ] && inst_pre="${inst#*-}"
-  local req_core="${req%%-*}"
-  local i1 i2 i3 r1 r2 r3
-  IFS=. read -r i1 i2 i3 <<< "$inst_core"
-  IFS=. read -r r1 r2 r3 <<< "$req_core"
-  i1="${i1:-0}"; i2="${i2:-0}"; i3="${i3:-0}"
-  r1="${r1:-0}"; r2="${r2:-0}"; r3="${r3:-0}"
-  if ! [[ "$i1" =~ ^[0-9]+$ && "$i2" =~ ^[0-9]+$ && "$i3" =~ ^[0-9]+$ ]]; then
-    return 0
-  fi
-  if [ "$i1" -ne "$r1" ]; then [ "$i1" -lt "$r1" ]; return; fi
-  if [ "$i2" -ne "$r2" ]; then [ "$i2" -lt "$r2" ]; return; fi
-  if [ "$i3" -ne "$r3" ]; then [ "$i3" -lt "$r3" ]; return; fi
-  [ -n "$inst_pre" ]
-}
 
 [ "$(uname -s)" = "Linux" ] || fail "This bootstrap script is for Raspberry Pi 5 running Linux (detected $(uname -s)). On macOS/dev hosts run: ./buddy x500:setup"
 [ "$(id -u)" -gt 0 ] || fail "Run this script as your regular Pi user account (not root)."

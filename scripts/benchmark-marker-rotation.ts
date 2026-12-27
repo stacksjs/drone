@@ -49,5 +49,16 @@ export function rotationTrial(degrees: number) {
     maximumShiftPx: pairs ? maximumShiftPx : null }
 }
 
-if (import.meta.main) console.log(JSON.stringify({ synthetic: true, registrationAllowed: false, facePixels: face, ids: prints.length,
-  rotations: [0, .5, 1, 3, 15, 30, 45].map(rotationTrial) }, null, 2))
+if (import.meta.main) {
+  const args = process.argv.slice(2)
+  if (args.includes('-h') || args.includes('--help')) {
+    console.log('Usage: bun scripts/benchmark-marker-rotation.ts\nRuns synthetic marker rotation trials.')
+    process.exit(0)
+  }
+  if (args.length > 0) {
+    console.error(`Unknown argument: ${args[0]}`)
+    process.exit(1)
+  }
+  console.log(JSON.stringify({ synthetic: true, registrationAllowed: false, facePixels: face, ids: prints.length,
+    rotations: [0, .5, 1, 3, 15, 30, 45].map(rotationTrial) }, null, 2))
+}

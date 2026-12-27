@@ -1,5 +1,6 @@
 import type { Answer, OpenFarmingClient } from './client'
-import { access, rm, stat, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { access, open, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { IncompleteFlightMetadataError, readRecordingAsync, recordedFlightsAsync } from './recorder'
@@ -84,7 +85,7 @@ export async function sendRecordings(root: string, client: OpenFarmingClient, op
     const trackStat = await stat(track).catch(() => null)
     const touched = Math.max(dirStat.mtimeMs, trackStat?.mtimeMs ?? 0)
     if (!flight.ended && now() - touched < cutOffAfterMs) { report.waiting.push(id); continue }
-    if (!flight.ended) await writeFile(join(directory, 'ended'), '', { mode: 0o600 })
+    if (!flight.ended) await writeMarker(join(directory, 'ended'))
 
     const drop = async () => { await rm(directory, { recursive: true, force: true }); report.dropped.push(id) }
     if (flight.points.length < 2) { await drop(); continue }
@@ -104,7 +105,7 @@ export async function sendRecordings(root: string, client: OpenFarmingClient, op
       const step = await attempt(() => client.sendPicture(id, index + 1, picture))
       if (typeof step === 'object') { report.stopped = step.stop; break }
       if (step === 'later') { report.stopped = `Flight ${id} is no longer known`; break }
-      await writeFile(`${picture.file}.sent`, '', { mode: 0o600 })
+      await writeMarker(`${picture.file}.sent`)
       if (step === 'done') report.pictures++
     }
     if (report.stopped) { report.waiting.push(id); continue }
@@ -112,4 +113,14 @@ export async function sendRecordings(root: string, client: OpenFarmingClient, op
     report.sent.push(id)
   }
   return report
+}
+
+async function writeMarker(path: string): Promise<void> {
+  try {
+    const handle = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
+    await handle.close()
+  }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
 }
