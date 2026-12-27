@@ -64,7 +64,8 @@ test('a carrier that a pilot takes over is never flown by the software again', (
   for (const [carrier, atMs] of [['source', 6000], ['receiver', takenAtMs + 6000]] as const) {
     const { authority, board } = check({ carrier, kind: 'rc-override', atMs })[carrier].runtime
     const taken = authority.events.findIndex(event => event.to === 'manual')
-    expect([carrier, taken >= 0, authority.events[taken]?.atMs]).toEqual([carrier, true, atMs])
+    // Authority is checked every 20 ms, so the software lets go at the first check after the pilot takes over.
+    expect([carrier, authority.events[taken]?.atMs]).toEqual([carrier, Math.ceil(atMs / 20) * 20])
     expect([carrier, authority.events.slice(taken).some(event => event.to === 'autonomous' || event.to === 'armed-idle')]).toEqual([carrier, false])
     expect([carrier, board.actuators]).toEqual([carrier, [0, 0, 0, 0]])
   }
