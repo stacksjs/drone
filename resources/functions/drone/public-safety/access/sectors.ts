@@ -121,17 +121,19 @@ async function projectBoard(tx: HandoverReader, access: SectorAccess, loaded: Lo
   const view = loaded.ledger.view(Math.max(nowMs, loaded.lastAtMs)), seesEveryone = coordinator || access.member.role === 'evidence-custodian'
   const holder = (team: string): SectorHolder => ({ mine: team === mine, userId: seesEveryone || team === mine ? parseGeneration(team).userId : null })
   const sectors = view.sectors.map((sector, index): SectorRow => {
-    const offer = sector.offer && active.has(sector.offer.teamId) ? sector.offer : null, owns = sector.owner === mine
-    const status = sector.status === 'find-reported' ? sector.status : sector.owner && !active.has(sector.owner) ? 'membership-ended' : sector.status === 'offered' && !offer ? 'unassigned' : sector.status
+    const offerActive = sector.offer && active.has(sector.offer.teamId) ? sector.offer : null, owns = sector.owner === mine
+    const offerRevoked = Boolean(sector.offer && !offerActive)
+    const status = sector.status === 'find-reported' ? sector.status : sector.owner && !active.has(sector.owner) ? 'membership-ended' : offerRevoked ? 'membership-ended' : sector.status
     const actions: SectorRow['actions'] = []
     if (writing && coordinator) {
       if (sector.offer) actions.push('withdraw')
       else if (!view.findUnderReview) actions.push('offer')
       if (sector.owner) actions.push('revoke')
     }
-    if (writing && offer?.teamId === mine) actions.push(...(view.findUnderReview ? ['decline'] as const : ['accept', 'decline'] as const))
+    if (writing && offerActive?.teamId === mine) actions.push(...(view.findUnderReview ? ['decline'] as const : ['accept', 'decline'] as const))
     if (writing && owns) actions.push('report', 'find', 'release')
-    return { id: loaded.ids[index]!, basis: loaded.basis[index]!, status, owner: sector.owner ? holder(sector.owner) : null, offer: offer ? { ...holder(offer.teamId), expiresAt: new Date(offer.expiresAtMs).toISOString() } : null, chance: sector.initialPoa, coverage: sector.coverage, detected: sector.pod, remainingChance: sector.poa, actions }
+    const projectedOffer = offerActive ?? (offerRevoked && seesEveryone ? sector.offer : null)
+    return { id: loaded.ids[index]!, basis: loaded.basis[index]!, status, owner: sector.owner ? holder(sector.owner) : null, offer: projectedOffer ? { ...holder(projectedOffer.teamId), expiresAt: new Date(projectedOffer.expiresAtMs).toISOString() } : null, chance: sector.initialPoa, coverage: sector.coverage, detected: sector.pod, remainingChance: sector.poa, actions }
   })
   return { ...empty, opened: true, actions: { canOpen: false, canResumeSearch: writing && coordinator && view.findUnderReview, canCheckIn: writing && loaded.teams.has(mine) }, settings: { contactTimeoutSeconds: loaded.open.contactTimeoutMs / 1000, offerSeconds: loaded.open.offerTtlMs / 1000, maxSectorsPerMember: loaded.open.maxSectorsPerMember }, findUnderReview: view.findUnderReview, findBasis: loaded.findBasis, successChance: view.pos, outsideChance: view.rowPoa, sectors, events: loaded.events }
 }

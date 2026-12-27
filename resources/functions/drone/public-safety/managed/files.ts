@@ -26,7 +26,7 @@ export function managedRoot(): CompletedArtifactIdentity {
     const configured = env.PUBLIC_SAFETY_MANAGED_ROOT || storagePath('app/private/public-safety-managed')
     const path = realpathSync(configured)
     const knownPublic = [publicPath(), storagePath('app/public')].map(value => { try { return realpathSync(value) } catch { return resolve(value) } })
-    if (knownPublic.some(parent => beneath(path, parent))) managedUnavailable()
+    if (knownPublic.some(parent => beneath(path, parent) || beneath(parent, path))) managedUnavailable()
     const identity = observedIdentity(path)
     if (identity.type !== 'directory' || identity.uid !== String(process.getuid?.()) || identity.mode !== 0o700) managedUnavailable()
     return identity

@@ -59,5 +59,7 @@ export async function renderPublicSafetyDataset(input: PublicSafetyRun) {
     files: files.map(file => ({ path: file.path, bytes: typeof file.contents === 'string' ? new TextEncoder().encode(file.contents).length : file.contents.length, sha256: sha256(file.contents) })),
     persistence: 'exclusive-files-and-directory-fsync-before-manifest-link', hardwarePowerLossTested: false,
   }
-  return { files, manifestJson: `${JSON.stringify(manifest, null, 2)}\n`, directories: ['images'] }
+  const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`
+  if (bytes + Buffer.byteLength(manifestJson, 'utf8') > 32 * 1024 * 1024) throw new RangeError('Public-safety dataset exceeds 32 MiB')
+  return { files, manifestJson, directories: ['images'] }
 }

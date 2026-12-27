@@ -4,7 +4,7 @@ import { createBroadcastHub, createBroadcastResponse } from '@stacksjs/realtime'
 import { getCurrentRequest, runWithRequest } from '@stacksjs/router'
 import limits from '../../../../../config/workspace'
 import { PublicSafetyAccessError } from '../access/errors'
-import { associateIncidentDeadline } from '../access/deadline'
+import { assertIncidentDeadline, associateIncidentDeadline } from '../access/deadline'
 import { privateHeaders } from '../access/http'
 import { readWorkspaceAccess } from './policy'
 import { isChannelBuffered, workspaceRefreshChannel } from './updates'
@@ -35,7 +35,7 @@ export function captureWorkspaceCheck(key: string) {
   return async () => {
     if (streamCounters.pendingChecks >= limits.pendingChecks) throw new PublicSafetyAccessError(409, 'Workspace checks are busy')
     streamCounters.pendingChecks++
-    const pending = current().finally(() => { streamCounters.pendingChecks-- })
+    const pending = Promise.resolve().then(() => current()).finally(() => { streamCounters.pendingChecks-- })
     void pending.catch(() => {})
     const began = performance.now()
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -53,7 +53,11 @@ export function captureWorkspaceCheck(key: string) {
 
 export async function openIncidentWorkspaceStream(check: ReturnType<typeof captureWorkspaceCheck>, signal: AbortSignal, head = false): Promise<Response> {
   const initial = await check()
-  if (head) return associateIncidentDeadline(new Response(null, { headers }), initial.deadline)
+  if (head) {
+    const response = associateIncidentDeadline(new Response(null, { headers }), initial.deadline)
+    assertIncidentDeadline(response)
+    return response
+  }
   const accountCount = streamCounters.accounts.get(initial.accountId) ?? 0, incidentCount = streamCounters.incidents.get(initial.incidentId) ?? 0
   if (streamCounters.connections >= limits.globalConnections || accountCount >= limits.accountConnections || incidentCount >= limits.incidentConnections) return Response.json({ error: 'Workspace connections are busy' }, { status: 429, headers: privateHeaders })
   streamCounters.connections++; streamCounters.accounts.set(initial.accountId, accountCount + 1); streamCounters.incidents.set(initial.incidentId, incidentCount + 1)

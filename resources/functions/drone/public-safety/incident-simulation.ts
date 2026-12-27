@@ -101,8 +101,9 @@ export function simulateIncidentSearch(input: IncidentSimulationInput): Incident
   if (!Array.isArray(c.teams) || c.teams.length < 1) fail('teams')
   const resources = c.teams.flatMap(t => t.resources)
   if (resources.length < 1 || resources.length > searchAllocationLimits.resources) fail('resources')
-  if (!Number.isSafeInteger(c.sortieMs) || c.sortieMs < 60000) fail('sortieMs')
+  if (!Number.isSafeInteger(c.sortieMs) || c.sortieMs < 60000 || c.sortieMs > 14_400_000) fail('sortieMs')
   if (!Number.isSafeInteger(c.maxSorties) || c.maxSorties < 1 || c.maxSorties > 64) fail('maxSorties')
+  if (!Number.isSafeInteger(c.seed)) fail('seed')
   if (!(c.falseAlarmPerReport >= 0 && c.falseAlarmPerReport < 1)) fail('falseAlarmPerReport')
   if (c.subjectSectorId !== null && !c.sectors.some(s => s.id === c.subjectSectorId)) fail('subjectSectorId')
   const teamOf = new Map(c.teams.flatMap(t => t.resources.map(r => [r.id, t.id] as const)))
@@ -110,7 +111,7 @@ export function simulateIncidentSearch(input: IncidentSimulationInput): Incident
   for (const d of c.disruptions) {
     if (!Number.isSafeInteger(d.atSortie) || d.atSortie < 0 || d.atSortie >= c.maxSorties) fail('disruption sortie')
     if ((d.kind === 'contact-loss' || d.kind === 'contact-restored') && !c.teams.some(t => t.id === d.teamId)) fail('disruption team')
-    if (d.kind === 'endurance' && (!teamOf.has(d.resourceId) || !(d.enduranceS >= 0))) fail('disruption resource')
+    if (d.kind === 'endurance' && (!teamOf.has(d.resourceId) || !Number.isFinite(d.enduranceS) || d.enduranceS < 0 || d.enduranceS > 86400)) fail('disruption resource')
     if (d.kind === 'boundary' && !d.closeSectorIds.every(id => c.sectors.some(s => s.id === id))) fail('disruption sector')
     if (d.kind === 'revoke' && !c.sectors.some(s => s.id === d.sectorId)) fail('disruption sector')
   }
@@ -163,8 +164,16 @@ export function simulateIncidentSearch(input: IncidentSimulationInput): Incident
     for (const team of c.teams) {
       if (silent.has(team.id) || !unreported.has(team.id)) continue
       for (const u of unreported.get(team.id)!) {
-        if (send(t0 + 2, { kind: 'report', actor: team.id, sectorId: u.sectorId, coverage: u.coverage }))
-          send(t0 + 2, { kind: 'release', actor: team.id, sectorId: u.sectorId })
+        let remaining = u.coverage, reported = true
+        if (remaining === 0) reported = send(t0 + 2, { kind: 'report', actor: team.id, sectorId: u.sectorId, coverage: 0 })
+        else {
+          while (remaining > 0 && reported) {
+            const chunk = Math.min(10, remaining)
+            reported = send(t0 + 2, { kind: 'report', actor: team.id, sectorId: u.sectorId, coverage: chunk })
+            remaining = Math.max(0, remaining - chunk)
+          }
+        }
+        if (reported) send(t0 + 2, { kind: 'release', actor: team.id, sectorId: u.sectorId })
       }
       unreported.delete(team.id)
     }

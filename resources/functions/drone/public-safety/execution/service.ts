@@ -2,6 +2,8 @@ import type { PublicSafetyEvent, PublicSafetyScenario } from '../runtime-types'
 import type { ExecutionStatusInput, ExecutionView, ExecutionStartInput, ExecutionLocator, ExecutionPhase, ExecutionReason, ExecutionCompletion, ExecutionAttachment, ExecutionAdmissionInput } from './types'
 import type { ExecutionContext, ExecutionBinding, ExecutionAuthority } from './policy'
 import { randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import limits from '../../../../../config/execution'
 import { PublicSafetyAccessError } from '../access/errors'
 import { exactRecord, expectedVersion } from '../access/mutations'
@@ -212,8 +214,14 @@ function pump(slot: ExecutionSlot): void {
   slot.processing = true
   const token = ++slot.pumpToken
   const generation = slot.generation, owner = slot.owner
+  let ownerAuthorityChecked = false
   void (async () => {
-    const current = await checkExecutionAuthority(owner, slot.binding.scope, slot.binding)
+    let current: ExecutionAuthority
+    try { current = await checkExecutionAuthority(owner, slot.binding.scope, slot.binding, 'hold') }
+    catch {
+      if (active(slot) && slot.generation === generation) stop(slot, 'authority-unavailable')
+      return
+    }
     if (!active(slot) || slot.generation !== generation || !sameSubscriber(slot, subscriber)) return
     slot.binding.authorityUntil = Math.min(slot.binding.authorityUntil, current.deadline)
     slot.phase = 'running'; slot.latestEvent = event
@@ -222,7 +230,13 @@ function pump(slot: ExecutionSlot): void {
     if (!active(slot) || slot.generation !== generation || !sameSubscriber(slot, subscriber)) return
     // An asynchronous observer can outlive its pre-delivery authority. Re-enter
     // both captured contexts after it settles, before releasing another credit.
-    const ownerCredit = await checkExecutionAuthority(owner, slot.binding.scope, slot.binding)
+    let ownerCredit: ExecutionAuthority
+    try { ownerCredit = await checkExecutionAuthority(owner, slot.binding.scope, slot.binding, 'hold') }
+    catch {
+      if (active(slot) && slot.generation === generation) stop(slot, 'authority-unavailable')
+      return
+    }
+    ownerAuthorityChecked = true
     const subscriberCredit = await checkExecutionAuthority(subscriber.context, slot.binding.scope, slot.binding)
     if (!active(slot) || slot.generation !== generation || !sameSubscriber(slot, subscriber)) return
     slot.binding.authorityUntil = Math.min(slot.binding.authorityUntil, ownerCredit.deadline, subscriberCredit.deadline)
@@ -231,7 +245,7 @@ function pump(slot: ExecutionSlot): void {
     slot.lastSequence = event.sequence; slot.pendingEvent = null; slot.processing = false
     Atomics.store(slot.control, words.credit, event.sequence); Atomics.notify(slot.control, words.credit)
   })().catch(() => {
-    if (active(slot) && slot.generation === generation && slot.subscriber === subscriber) stop(slot, 'authority-unavailable')
+    if (active(slot) && slot.generation === generation && (!ownerAuthorityChecked || slot.subscriber === subscriber)) stop(slot, 'authority-unavailable')
   }).finally(() => {
     if (slot.pumpToken === token) slot.processing = false
     if (active(slot) && slot.pendingEvent && slot.subscriber?.active && slot.subscriber !== subscriber) queueMicrotask(() => pump(slot))
@@ -245,7 +259,7 @@ async function complete(slot: ExecutionSlot): Promise<void> {
     const current = await checkExecutionAuthority(slot.owner, slot.binding.scope, slot.binding, 'hold')
     if (!active(slot) || slot.generation !== generation || !slot.candidate || !slot.finishedAck) return
     slot.binding.authorityUntil = Math.min(slot.binding.authorityUntil, current.deadline)
-    if (Date.now() >= deadline(slot)) { stop(slot, 'deadline-expired'); finishStopped(slot); return }
+    if (Date.now() >= deadline(slot)) { stop(slot, 'deadline-expired'); return }
     clearTimers(slot)
     slot.recording = slot.candidate.recording; slot.completion = slot.candidate.completion; slot.candidate = null
     slot.phase = 'completed'; slot.producer = 'finished'; slot.owner = null; slot.reason = null
@@ -340,7 +354,15 @@ export async function startIncidentExecution(context: ExecutionContext, input: E
     const sameOwner = retained.binding.accountId === current.binding.accountId && retained.binding.tokenId === current.binding.tokenId
     throw new PublicSafetyAccessError(sameOwner ? 409 : 429, 'An execution reservation is already retained')
   }
-  if (!(workerUrl instanceof URL) || workerUrl.protocol !== 'file:' || workerUrl.host || workerUrl.search || workerUrl.hash || !/\/app\/Workers\/PublicSafetySimulation\.(?:ts|js)$/.test(workerUrl.pathname)) throw new PublicSafetyAccessError(422, 'Invalid owned Worker entrypoint')
+  if (!(workerUrl instanceof URL) || workerUrl.protocol !== 'file:' || workerUrl.host || workerUrl.search || workerUrl.hash) throw new PublicSafetyAccessError(422, 'Invalid owned Worker entrypoint')
+  let resolvedWorkerPath: string
+  try { resolvedWorkerPath = realpathSync(fileURLToPath(workerUrl)) }
+  catch { throw new PublicSafetyAccessError(422, 'Invalid owned Worker entrypoint') }
+  const allowedWorkerPaths = ['PublicSafetySimulation.ts', 'PublicSafetySimulation.js'].flatMap((name) => {
+    try { return [realpathSync(fileURLToPath(new URL(`../../../../../app/Workers/${name}`, import.meta.url)))] }
+    catch { return [] }
+  })
+  if (!allowedWorkerPaths.includes(resolvedWorkerPath)) throw new PublicSafetyAccessError(422, 'Invalid owned Worker entrypoint')
   const config = JSON.parse(current.binding.configJson)
   if (config.survey.calibration.evidence !== 'synthetic') throw new PublicSafetyAccessError(422, 'Execution requires synthetic calibration')
   const at = Date.now(), slot: ExecutionSlot = {
@@ -475,7 +497,7 @@ export async function admitIncidentExecution(context: ExecutionContext, input: E
     // Before the sole-writer guard accepted, no source write was reachable.
     // Afterwards even a lost/withheld response can follow durable COMMIT.
     slot.admission = guardAccepted ? 'unknown' : 'unsubmitted'
-    if (guardAccepted) slot.reason = 'admission-outcome-unknown'
+    if (guardAccepted) { slot.recording = null; slot.reason = 'admission-outcome-unknown' }
     throw error
   }
   finally {

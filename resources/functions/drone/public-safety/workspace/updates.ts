@@ -12,7 +12,7 @@ export function workspaceRefreshChannel(incidentId: number): string {
 }
 export function isChannelBuffered(channel: string): boolean {
   const bare = channel.replace(/^(?:private|presence)-/, '')
-  const matches = (pattern: string, name: string) => pattern === '*' || pattern === name || (pattern.endsWith('.*') && name.startsWith(pattern.slice(0, -1)))
+  const matches = (pattern: string, name: string) => pattern === '*' || pattern === name || (pattern.endsWith('*') && name.startsWith(pattern.slice(0, -1)))
   return Boolean(getReplayBuffer()?.channels.some(pattern => matches(pattern, channel) || matches(pattern, bare)))
 }
 

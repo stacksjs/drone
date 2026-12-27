@@ -56,14 +56,14 @@ function validate(sectors: readonly SearchSector[], resources: readonly SearchRe
   if (!Array.isArray(resources) || resources.length < 1 || resources.length > searchAllocationLimits.resources) throw new RangeError('Invalid search resources')
   const ids = new Set<string>()
   for (const s of sectors) {
-    if (!id(s.id) || ids.has(s.id) || !finite(s.poa, 0, 1) || !Array.isArray(s.polygon) || s.polygon.length < 3 || s.polygon.length > 64 || !s.polygon.every((p: unknown) => Array.isArray(p) && p.length === 2 && p.every((v: unknown) => finite(v, -1e6, 1e6)))) throw new RangeError('Invalid search sector')
-    if (!s.condition || !searchModalities.every(m => finite(s.condition[m], 0, 1)) || Object.keys(s.condition).length !== searchModalities.length) throw new RangeError('Invalid search sector condition')
+    if (!s || typeof s !== 'object' || Array.isArray(s) || !id(s.id) || ids.has(s.id) || !finite(s.poa, 0, 1) || !Array.isArray(s.polygon) || s.polygon.length < 3 || s.polygon.length > 64 || !s.polygon.every((p: unknown) => Array.isArray(p) && p.length === 2 && p.every((v: unknown) => finite(v, -1e6, 1e6)))) throw new RangeError('Invalid search sector')
+    if (!s.condition || typeof s.condition !== 'object' || Array.isArray(s.condition) || !searchModalities.every(m => finite(s.condition[m], 0, 1)) || Object.keys(s.condition).length !== searchModalities.length) throw new RangeError('Invalid search sector condition')
     if (Math.abs(volumeSignedArea(s.polygon)) < 1) throw new RangeError('Invalid search sector area')
     ids.add(s.id)
   }
   if (sectors.reduce((t, s) => t + s.poa, 0) > 1 + 1e-9) throw new RangeError('Sector POA exceeds one')
   for (const r of resources) {
-    if (!id(r.id) || ids.has(r.id) || !searchModalities.includes(r.modality) || !finite(r.sweepWidthM, 0.1, 1000) || !finite(r.speedMps, 0.1, 100) || !finite(r.enduranceS, 1, 86400) || !Array.isArray(r.baseM) || r.baseM.length !== 2 || !r.baseM.every((v: unknown) => finite(v, -1e6, 1e6))) throw new RangeError('Invalid search resource')
+    if (!r || typeof r !== 'object' || Array.isArray(r) || !id(r.id) || ids.has(r.id) || !searchModalities.includes(r.modality) || !finite(r.sweepWidthM, 0.1, 1000) || !finite(r.speedMps, 0.1, 100) || !finite(r.enduranceS, 1, 86400) || !Array.isArray(r.baseM) || r.baseM.length !== 2 || !r.baseM.every((v: unknown) => finite(v, -1e6, 1e6))) throw new RangeError('Invalid search resource')
     ids.add(r.id)
   }
 }
@@ -116,8 +116,19 @@ export function planSearchSortie(sectors: readonly SearchSector[], resources: re
 
 /** POA after a sortie that found nothing: Bayes' rule over the sectors and the rest of the world. */
 export function updateSearchPoa<T extends { id: string, poa: number }>(sectors: readonly T[], sortie: Pick<SearchSortie, 'sectors'>): T[] {
-  const pods = new Map(sortie.sectors.map(s => [s.id, s.pod]))
-  if (sectors.some(s => !pods.has(s.id))) throw new RangeError('Sortie does not cover these sectors')
+  if (!Array.isArray(sectors) || !sortie || typeof sortie !== 'object' || !Array.isArray(sortie.sectors)) throw new RangeError('Invalid search POA update input')
+  const pods = new Map<string, number>()
+  for (const s of sortie.sectors) {
+    if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !finite(s.pod, 0, 1)) throw new RangeError('Invalid sortie sector outcome')
+    pods.set(s.id, s.pod)
+  }
+  let totalPoa = 0
+  for (const s of sectors) {
+    if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !finite(s.poa, 0, 1)) throw new RangeError('Invalid search sector POA')
+    if (!pods.has(s.id)) throw new RangeError('Sortie does not cover these sectors')
+    totalPoa += s.poa
+  }
+  if (totalPoa > 1 + 1e-9) throw new RangeError('Sector POA exceeds one')
   const missed = 1 - sectors.reduce((t, s) => t + s.poa * pods.get(s.id)!, 0)
   if (!(missed > 0)) throw new RangeError('Search found the subject with certainty')
   return sectors.map(s => ({ ...s, poa: s.poa * (1 - pods.get(s.id)!) / missed }))
