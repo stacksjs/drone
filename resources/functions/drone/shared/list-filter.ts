@@ -22,6 +22,18 @@ export function sliceFilteredItems<T>(
   return slice
 }
 
+export function countFilteredMatches<T>(
+  items: readonly T[],
+  query: string,
+  matches: (item: T, normalizedQuery: string) => boolean,
+): number {
+  const normalized = query.trim().toLowerCase()
+  if (!normalized) return items.length
+  let count = 0
+  for (const item of items) if (matches(item, normalized)) count++
+  return count
+}
+
 export function formatTruncatedList<T>(items: readonly T[], maxShown = 24): string {
   if (items.length <= maxShown) return items.join(', ')
   return `${items.slice(0, maxShown).join(', ')}, +${items.length - maxShown} more`

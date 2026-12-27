@@ -1,7 +1,7 @@
 <script client>
 import type { IrrigationReview } from '../functions/drone/agriculture/irrigation-client'
 import { irrigationReview } from '../functions/drone/agriculture/irrigation-client'
-import { sliceFilteredItems } from '../functions/drone/shared/list-filter'
+import { countFilteredMatches, sliceFilteredItems } from '../functions/drone/shared/list-filter'
 
 const cutoff = state('')
 const report = state<IrrigationReview | null>(null)
@@ -15,6 +15,11 @@ const visibleSites = derived(() => sliceFilteredItems(
   siteFilter(),
   (site, query) => String(site.index).includes(query) || site.label.toLowerCase().includes(query) || site.decision.toLowerCase().includes(query),
   { pinned: focus(), sameItem: (a, b) => a.index === b.index },
+))
+const visibleSiteMatchCount = derived(() => countFilteredMatches(
+  report()?.sites ?? [],
+  siteFilter(),
+  (site, query) => String(site.index).includes(query) || site.label.toLowerCase().includes(query) || site.decision.toLowerCase().includes(query),
 ))
 const renderedCells = derived(() => {
   const sites = report()?.sites ?? []
@@ -101,6 +106,7 @@ async function openFiles(event: Event) {
           <div :if="(report()?.sites.length ?? 0) > 250" class="mb-3">
             <label for="irrigation-site-filter" class="block text-sm">Filter {{ report()?.sites.length }} sampling sites</label>
             <input id="irrigation-site-filter" type="search" x-model="siteFilter" placeholder="Cell number or decision" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
+            <p :if="siteFilter().trim()" role="status" class="mt-1 text-neutral-300 text-xs">{{ visibleSiteMatchCount() === 0 ? 'No items match this filter.' : `${visibleSiteMatchCount()} matching sites.` }}</p>
           </div>
           <label for="irrigation-site" class="block text-sm">Inspect a sampling site</label>
           <select id="irrigation-site" x-model="selected" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">

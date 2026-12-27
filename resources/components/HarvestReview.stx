@@ -2,7 +2,7 @@
 import type { HarvestVisit } from '../functions/drone/agriculture/harvest-client'
 import { harvestArea, harvestMap, harvestRows, readHarvestVisit } from '../functions/drone/agriculture/harvest-client'
 import { compareHarvestVisits, HarvestWindowError } from '../functions/drone/agriculture/harvest'
-import { sliceFilteredItems } from '../functions/drone/shared/list-filter'
+import { countFilteredMatches, sliceFilteredItems } from '../functions/drone/shared/list-filter'
 
 const cutoff = state('')
 const visit = state<HarvestVisit | null>(null)
@@ -29,6 +29,11 @@ const visiblePlots = derived(() => {
     { pinned: focused, sameItem: (a, b) => a.id === b.id },
   )
 })
+const visiblePlotMatchCount = derived(() => countFilteredMatches(
+  map()?.plots ?? [],
+  zoneFilter(),
+  (plot, query) => plot.id.toLowerCase().includes(query) || plot.status.toLowerCase().includes(query) || String(plot.number).includes(query),
+))
 const visibleMapPlots = derived(() => {
   const plots = map()?.visible ?? []
   const focused = plots.find(plot => plot.id === selected()) ?? null
@@ -199,6 +204,7 @@ async function openFiles(event: Event) {
             <div :if="(map()?.plots.length ?? 0) > 250" class="mb-3">
               <label for="harvest-zone-filter" class="block text-sm">Filter {{ map()?.plots.length }} zones (showing up to 250)</label>
               <input id="harvest-zone-filter" type="search" x-model="zoneFilter" placeholder="Filter by zone ID or status" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
+              <p :if="zoneFilter().trim()" role="status" class="mt-1 text-neutral-300 text-xs">{{ visiblePlotMatchCount() === 0 ? 'No items match this filter.' : `${visiblePlotMatchCount()} matching zones.` }}</p>
             </div>
             <label for="harvest-plot" class="block text-sm">Inspect a zone</label>
             <select id="harvest-plot" x-model="selected" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">

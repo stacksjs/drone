@@ -23,6 +23,24 @@ const validSectorCoverage = derived(() => {
   const value = Number(sectorCoverage())
   return Number.isFinite(value) && value >= 0.01 && value <= 10
 })
+const sectorBoardError = derived(() => {
+  const sectors = current()?.incident.config.sectors ?? []
+  const map = chances()
+  let sum = 0
+  for (const sector of sectors) {
+    const raw = map[sector.id]
+    if (raw === undefined || !raw.trim()) return `Enter a chance percentage (0 to 100) for ${sector.id}.`
+    const value = Number(raw)
+    if (!Number.isFinite(value) || value < 0 || value > 100) return `Chance for ${sector.id} must be between 0 and 100.`
+    sum += value
+  }
+  if (sum > 100 + 1e-6) return `Sector chances total ${sum.toFixed(1)}%, which exceeds 100%.`
+  const contact = Number(contactMinutes()), offer = Number(offerMinutes()), limit = Number(sectorsPerMember())
+  if (!Number.isInteger(contact) || contact < 1 || contact > 60) return 'Out of contact minutes must be a whole number from 1 to 60.'
+  if (!Number.isInteger(offer) || offer < 1 || offer > 30) return 'Offer duration must be a whole number from 1 to 30 minutes.'
+  if (!Number.isInteger(limit) || limit < 1 || limit > 8) return 'Most sectors per person must be a whole number from 1 to 8.'
+  return ''
+})
 
 let lastReset = -1, lastRoster = ''
 effect(() => {
@@ -48,6 +66,7 @@ function sectorActionText(action: SectorRow['actions'][number]) { return sectorL
 const sectorPercent = (value: number) => `${(value * 100).toFixed(1)}%`
 function sectorPerson(person: SectorRow['owner']) { return !person ? 'None' : person.mine ? 'You' : person.userId === null ? 'Another member' : `Account ${person.userId}` }
 function setChance(id: string, event: { target: unknown }) {
+  confirmOpen.set(false)
   const raw = (event.target as { value: string }).value
   const next = { ...chances() }
   if (!raw.trim()) delete next[id]
@@ -55,7 +74,7 @@ function setChance(id: string, event: { target: unknown }) {
   chances.set(next)
 }
 function requestOpenSectors() {
-  if (!ready()) return
+  if (!ready() || sectorBoardError()) return
   confirmOpen.set(true)
   void nextTick(() => confirmOpenBoardBtn.current?.focus())
 }
@@ -64,6 +83,7 @@ function cancelOpenSectors() {
   void nextTick(() => openBoardBtn.current?.focus())
 }
 function confirmOpenSectors() {
+  if (!ready() || sectorBoardError()) { confirmOpen.set(false); return }
   confirmOpen.set(false)
   const sectors = current()?.incident.config.sectors ?? []
   void model.openSectors({ chances: sectors.map(sector => ({ sectorId: sector.id, chance: Number(chances()[sector.id] ?? '0') / 100 })), contactTimeoutSeconds: Number(contactMinutes()) * 60, offerSeconds: Number(offerMinutes()) * 60, maxSectorsPerMember: Number(sectorsPerMember()) })
@@ -99,13 +119,14 @@ function confirmSectorAction() {
     <p :if="!current()?.sectors.opened && !current()?.sectors.actions.canOpen" class="mt-5 text-neutral-400 text-sm">The coordinator has not opened the sector board.</p>
     <form :if="current()?.sectors.actions.canOpen" @submit.prevent="requestOpenSectors()" class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 mt-5" aria-label="Open the sector board">
       <div :for="sector in current()?.incident.config.sectors ?? []" :key="sector.id"><label class="block mb-2 text-sm">Chance the subject is in {{ sector.id }}, percent<input type="number" min="0" max="100" step="0.1" required :value="chances()[sector.id] ?? ''" @input="setChance(sector.id, $event)" :data-sector-chance="sector.id" class="mt-2 px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></label></div>
-      <div><label for="sector-contact" class="block mb-2 text-sm">Out of contact after, minutes</label><input id="sector-contact" x-model.number="contactMinutes" type="number" min="1" max="60" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
-      <div><label for="sector-offer" class="block mb-2 text-sm">Offers last, minutes</label><input id="sector-offer" x-model.number="offerMinutes" type="number" min="1" max="30" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
-      <div><label for="sector-limit" class="block mb-2 text-sm">Most sectors per person</label><input id="sector-limit" x-model.number="sectorsPerMember" type="number" min="1" max="8" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
+      <div><label for="sector-contact" class="block mb-2 text-sm">Out of contact after, minutes</label><input id="sector-contact" x-model.number="contactMinutes" @input="confirmOpen.set(false)" type="number" min="1" max="60" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
+      <div><label for="sector-offer" class="block mb-2 text-sm">Offers last, minutes</label><input id="sector-offer" x-model.number="offerMinutes" @input="confirmOpen.set(false)" type="number" min="1" max="30" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
+      <div><label for="sector-limit" class="block mb-2 text-sm">Most sectors per person</label><input id="sector-limit" x-model.number="sectorsPerMember" @input="confirmOpen.set(false)" type="number" min="1" max="8" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-500 rounded focus-visible:outline-emerald-200"></div>
       <p class="sm:col-span-2 lg:col-span-3 text-neutral-400 text-xs">Chances may add up to less than 100. The rest is the chance that the subject is outside every sector. These settings cannot be changed later. Once the board is open, only the person responsible for the selected sector can start a search of it.</p>
-      <button :if="!confirmOpen()" ref="openBoardBtn" type="submit" :disabled="!ready()" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40" data-sector-open>Open sector board</button>
+      <p :if="sectorBoardError()" id="sector-board-error" role="alert" class="sm:col-span-2 lg:col-span-3 text-red-200 text-sm">{{ sectorBoardError() }}</p>
+      <button :if="!confirmOpen()" ref="openBoardBtn" type="submit" :disabled="!ready() || !!sectorBoardError()" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40" data-sector-open>Open sector board</button>
       <div :if="confirmOpen()" class="flex flex-wrap gap-3 items-center sm:col-span-2 lg:col-span-3">
-        <button ref="confirmOpenBoardBtn" type="button" @click="confirmOpenSectors()" :disabled="!ready()" class="px-4 py-3 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-amber-200 disabled:opacity-40" data-sector-open-confirm>Confirm open sector board</button>
+        <button ref="confirmOpenBoardBtn" type="button" @click="confirmOpenSectors()" :disabled="!ready() || !!sectorBoardError()" class="px-4 py-3 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-amber-200 disabled:opacity-40" data-sector-open-confirm>Confirm open sector board</button>
         <button type="button" @click="cancelOpenSectors()" class="px-3 py-3 text-sm underline focus-visible:outline-emerald-200">Cancel</button>
       </div>
     </form>

@@ -39,6 +39,8 @@ const dot = derived(() => {
 })
 const prior = derived(() => frames().find(f => f.manifestSha256 === photo()?.manifestSha256))
 const remaining = state(0)
+const failedPair = state<string | null>(null)
+const skippedPairs = state<string[]>([])
 let pending: Awaited<ReturnType<typeof labelQueue>> = []
 let closed = false
 
@@ -54,6 +56,8 @@ async function folder(event: Event) {
     if (closed) return
     pending = queued
     remaining.set(pending.length)
+    failedPair.set(null)
+    skippedPairs.set([])
     if (!pending.length) message.set('All photos in this folder are already recorded.')
   }
   catch { if (!closed) message.set('Choose a visit folder with one folder per photo, each containing only image.png and manifest.json. Include all previously recorded pairs.') }
@@ -65,6 +69,7 @@ async function nextPhoto() {
   if (!next || busy() || photo()) return
   busy.set(true)
   message.set('')
+  failedPair.set(null)
   try {
     const image = await openLabelPhoto(next.pair)
     if (closed || image.manifestSha256 !== next.digest) {
@@ -74,13 +79,28 @@ async function nextPhoto() {
     photo.set(image)
     void nextTick(() => fullImage.current?.focus())
   }
-  catch { if (!closed) message.set('Could not verify ' + next.name + '. Save your progress and check this pair before continuing.') }
+  catch {
+    if (!closed) {
+      failedPair.set(next.name)
+      message.set('Could not verify ' + next.name + '. Save your progress and check this pair, or skip it to continue the folder queue.')
+    }
+  }
   finally { if (!closed) busy.set(false) }
+}
+
+function skipBrokenPair() {
+  const broken = pending.shift()
+  if (!broken) return
+  remaining.set(pending.length)
+  failedPair.set(null)
+  skippedPairs.set([...skippedPairs(), broken.name])
+  message.set(`Skipped unreadable pair ${broken.name}.`)
 }
 
 function unload() {
   pending = []
   remaining.set(0)
+  failedPair.set(null)
   message.set('')
 }
 onDestroy(() => { closed = true; releaseMarkerUrl(photo()?.url ?? ''); releaseMarkerUrl(download()) })
@@ -275,8 +295,10 @@ function finish(unknown: boolean) {
     <p>Work from the corrected photo and your independent field notes. Keep the scan and planned IDs closed. Record every photo, including empty or uncertain ones.</p>
     <div :if="remaining()" class="grid gap-3">
       <button ref="nextPhotoBtn" id="next" type="button" :disabled="busy()" @click="nextPhoto()" class="p-3 text-neutral-950 bg-emerald-200 rounded">Open next photo · {{ remaining() }} remaining</button>
+      <button :if="failedPair()" id="skip-pair" type="button" :disabled="busy()" @click="skipBrokenPair()" class="p-3 text-amber-200 border border-amber-300 rounded">Skip broken pair ({{ failedPair() }})</button>
       <button type="button" :disabled="busy()" class="py-2.5 min-h-11 underline" @click="unload()">Close folder and keep recorded labels</button>
     </div>
+    <p :if="skippedPairs().length" role="alert" class="text-amber-200 text-sm">Skipped unreadable pairs: {{ skippedPairs().join(', ') }}</p>
     <label :if="!remaining()" class="grid gap-2">Open a review folder with one subfolder per photo, each containing only image.png and manifest.json
       <input ref="folderInput" type="file" id="folder" webkitdirectory multiple :disabled="busy()" @change="folder($event)" class="p-3 w-full border border-neutral-500 rounded">
     </label>

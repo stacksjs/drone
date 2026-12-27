@@ -3,7 +3,7 @@ import type { GroundReview } from '../functions/drone/agriculture/ground-review'
 import { cropShortcuts, findReviewSite, pestCountRows, reviewDraw, reviewGround, surveyFollowUp } from '../functions/drone/agriculture/ground-review'
 import { tappedSite } from '../functions/drone/agriculture/field-plot'
 import { buildScoutGapGroups, buildScoutSitePaths } from '../functions/drone/agriculture/scout-view'
-import { sliceFilteredItems } from '../functions/drone/shared/list-filter'
+import { countFilteredMatches, sliceFilteredItems } from '../functions/drone/shared/list-filter'
 
 const digest = state('')
 const result = state<GroundReview | null>(null)
@@ -25,6 +25,11 @@ const visibleSites = derived(() => sliceFilteredItems(
   siteFilter(),
   (site, query) => site.sample.toLowerCase().includes(query) || site.status.toLowerCase().includes(query) || site.finding.toLowerCase().includes(query),
   { pinned: focus(), sameItem: (a, b) => a.sample === b.sample },
+))
+const visibleSiteMatchCount = derived(() => countFilteredMatches(
+  result()?.sites ?? [],
+  siteFilter(),
+  (site, query) => site.sample.toLowerCase().includes(query) || site.status.toLowerCase().includes(query) || site.finding.toLowerCase().includes(query),
 ))
 const siteShapes = derived(() => (result()?.sites ?? []).map(site => site.shape))
 const renderedSitePaths = derived(() => buildScoutSitePaths(result()?.sites ?? []))
@@ -207,6 +212,7 @@ async function openFiles(event: Event) {
           <div :if="(result()?.sites.length ?? 0) > 250" class="mb-3">
             <label for="scout-filter" class="block text-sm">Filter large roster ({{ result()?.sites.length }} sites, showing up to 250)</label>
             <input id="scout-filter" type="search" x-model="siteFilter" placeholder="Filter by sample ID, status or finding" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
+            <p :if="siteFilter().trim()" role="status" class="mt-1 text-neutral-300 text-xs">{{ visibleSiteMatchCount() === 0 ? 'No items match this filter.' : `${visibleSiteMatchCount()} matching sites.` }}</p>
           </div>
           <label for="scout-site" class="block text-sm">Inspect a sample · Misses and false alarms first</label>
           <select id="scout-site" x-model="selected" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">

@@ -97,6 +97,13 @@ export function openIncidentExecution(settings: ExecutionClientOptions) {
         catch { conceal(); publish({ error: 'Execution progress is unavailable. Read current status before continuing.' }) }
       },
       onStatus(connected) { if (current()) publish({ connected, notice: connected ? '' : 'Progress connection renewed through GET only. No simulation is restarted.' }) },
+      onError(info) {
+        if (!current()) return
+        if (info?.terminal) {
+          conceal()
+          publish({ error: 'Execution progress stream ended. Read current execution status before continuing.', notice: '' })
+        }
+      },
     })
     if (current()) stream = created
     else created.close()

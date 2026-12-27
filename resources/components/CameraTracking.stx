@@ -61,7 +61,7 @@ async function refresh() {
   const controller = new AbortController()
   activeRequest = controller
   try {
-    const response = await cameraRequest(token(), undefined, controller.signal)
+    const response = await cameraRequest(token().trim(), undefined, controller.signal)
     if (requestedRevision !== revision) return
     current.set(response); connected.set(true); pollError.set('')
   }
@@ -69,6 +69,7 @@ async function refresh() {
     if (requestedRevision !== revision) return
     const authLost = failure instanceof CameraRequestError && (failure.status === 401 || failure.status === 403)
     if (!connected() || authLost) {
+      if (authLost) token.set('')
       current.set(null); connected.set(false); commandError.set('')
       pollError.set(failure instanceof Error ? failure.message : 'Camera connection failed')
     }
@@ -91,7 +92,7 @@ async function command(body: Record<string, unknown>) {
   const controller = new AbortController()
   activeRequest = controller
   try {
-    const response = await cameraRequest(token(), body, controller.signal)
+    const response = await cameraRequest(token().trim(), body, controller.signal)
     if (requestedRevision !== revision) return
     current.set(response); pollError.set(''); commandError.set('')
   }
@@ -99,6 +100,7 @@ async function command(body: Record<string, unknown>) {
     if (requestedRevision !== revision) return
     const authLost = failure instanceof CameraRequestError && (failure.status === 401 || failure.status === 403)
     if (authLost) {
+      token.set('')
       current.set(null); connected.set(false); commandError.set('')
       pollError.set(failure instanceof Error ? failure.message : 'Camera authorization expired')
     }

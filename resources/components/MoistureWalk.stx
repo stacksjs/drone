@@ -50,6 +50,9 @@ function clearWalk() {
   void nextTick(() => moistureCutoff.current?.focus())
 }
 onDestroy(() => { generation++; releaseFile() })
+effect(() => {
+  if ((walk()?.entries.length ?? 0) <= 250 && entryFilter()) entryFilter.set('')
+})
 
 async function update(next: Promise<MoistureWalk>, error: string, form?: HTMLFormElement, onSuccess?: () => void) {
   const token = ++generation

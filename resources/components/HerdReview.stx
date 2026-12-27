@@ -53,6 +53,7 @@ function invalidate() {
 }
 function edit(active: boolean) {
   invalidate()
+  if (active) lastRemovedMark.set(null)
   moving.set(false)
   candidates.set([])
   choice.set(0)
@@ -139,6 +140,7 @@ function mark(event: MouseEvent) {
   if (moving() && selected() === undefined) return
   try {
     marks.set(markHerdPoint(current, marks(), event, selected()))
+    lastRemovedMark.set(null)
     edit(false)
   }
   catch { error.set(moving() ? 'Choose an unmarked pixel inside the photo.' : 'Mark a different pixel inside the image. The limit is 2000 marks.') }
@@ -161,6 +163,7 @@ function markKey(event: KeyboardEvent) {
 function undo() {
   if (editing()) return
   invalidate()
+  lastRemovedMark.set(null)
   marks.set(marks().slice(0, -1))
 }
 function prepare(event: Event) {

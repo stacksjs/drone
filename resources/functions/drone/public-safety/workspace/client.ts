@@ -53,8 +53,8 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   const requestTimeoutMs = settings.requestTimeoutMs ?? 15000
   const pending = new Set<AbortController>()
   let sourceAbort: AbortController | null = null, reviewsAbort: AbortController | null = null
-  let reviewSelection = 0, authority = '', fieldRefusal = false
-  const executionClient = openIncidentExecution({ endpoint: () => `${base()}/workspace/execution`, request, stream: settings.stream, refreshWorkspace: refresh,
+  let reviewSelection = 0, authority = '', fieldRefusal = false, preserveExecution = false
+  const executionClient = openIncidentExecution({ endpoint: () => `${base()}/workspace/execution`, request: (path, init) => request(path, init, true), stream: settings.stream, refreshWorkspace: refresh,
     async sourceExists(digest) {
       const generation = identity, binding = scope
       try {
@@ -69,7 +69,10 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   })
   const publish = (patch: Partial<WorkspaceClientView>) => {
     view = { ...view, ...patch }
-    executionClient.sync({ available: view.status === 'current' && !!view.snapshot && !!view.snapshot.actions.canRegisterSource, scope, canMutate: !!view.snapshot?.actions.canRegisterSource, version: view.snapshot?.incident.version ?? 0, catalogDigests: view.snapshot?.sources.entries.map(source => source.digest) ?? [] })
+    const snapshotAvailable = view.status === 'current' && !!view.snapshot && !!view.snapshot.actions.canRegisterSource
+    const executionAvailable = snapshotAvailable || (preserveExecution && view.status === 'synchronizing')
+    if (view.status !== 'synchronizing') preserveExecution = false
+    executionClient.sync({ available: executionAvailable, scope, canMutate: !!view.snapshot?.actions.canRegisterSource, version: view.snapshot?.incident.version ?? 0, catalogDigests: view.snapshot?.sources.entries.map(source => source.digest) ?? [] })
     for (const listener of listeners) listener(view)
   }
   const base = () => `/api/public-safety/incidents/${incident}`
@@ -79,6 +82,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     reviewSelection++
   }
   function discard(clearDrafts = true) {
+    preserveExecution = false
     if (clearDrafts) { fieldRefusal = false; executionClient.clear() }
     activity++
     abortDetailReads()
@@ -144,6 +148,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     if (reading) return reading
     const generation = identity
     const operation = (async () => {
+      let conflictRetries = 0
       while (dirty && generation === identity && credential && connected) {
         dirty = false
         const version = activity
@@ -155,12 +160,15 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
             disconnect('Incident scope or account changed. Connect again to review its current identity.', true)
             return
           }
+          const delay = Date.parse(snapshot.availableUntil) - Date.now()
+          if (!Number.isFinite(delay) || delay <= 0) throw new Error('Incident content has expired')
           const nextAuthority = JSON.stringify([snapshot.incident.membership, snapshot.incident.status, snapshot.viewer.canCoordinate, snapshot.handover.assignment, snapshot.actions])
-          // Validate availability deadline before mutating scope/account/authority state.
-          deadline(snapshot, generation)
           if (authority && authority !== nextAuthority) discard()
+          // Arm availability deadline AFTER any authority-change discard() so clearTimeout(expiry) does not disarm it.
+          deadline(snapshot, generation)
           authority = nextAuthority
           scope = snapshot.scope; accountId = snapshot.viewer.accountId
+          conflictRetries = 0
           const keepNotice = savedNotice
           savedNotice = false
           publish({ snapshot, status: 'current', error: view.confirmationRequired || fieldRefusal ? view.error : '', notice: view.confirmationRequired || keepNotice ? view.notice : '' })
@@ -169,8 +177,13 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
           if (generation !== identity || version !== activity) continue
           if (failure instanceof WireFailure && [401, 403, 404].includes(failure.status)) return
           if (failure instanceof WireFailure && failure.status === 409) {
+            if (conflictRetries < 2) {
+              conflictRetries++
+              dirty = true
+              continue
+            }
             discard(false)
-            publish({ status: 'synchronizing', notice: 'Workspace updated during refresh. Resynchronizing current state.' })
+            publish({ status: 'reconnecting', notice: 'Workspace updated during refresh. Resynchronizing current state.' })
             return
           }
           if (failure instanceof WireFailure && failure.status === 422) { refused(failure.status); return }
@@ -219,6 +232,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     activity++; abortDetailReads()
     options = { ...options, sourceDigest: digest, contextCursor: undefined }
     retry = null
+    preserveExecution = view.status === 'current' && !!view.snapshot?.actions.canRegisterSource
     publish({ snapshot: null, source: null, reviewTarget: null, reviewObservation: null, reviews: null, loadingSource: false, loadingReviews: false, confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, status: 'synchronizing' })
     void refresh()
   }
@@ -241,6 +255,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     activity++; abortDetailReads()
     options = { ...options, offerKey: normalized, handoverAfterSequence: undefined }
     retry = null
+    preserveExecution = view.status === 'current' && !!view.snapshot?.actions.canRegisterSource
     publish({ loadingSource: false, loadingReviews: false, confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, snapshot: null, error: '', status: 'synchronizing' })
     void refresh()
   }

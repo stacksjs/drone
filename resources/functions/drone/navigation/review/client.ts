@@ -103,7 +103,16 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
       owner = record.ownerUserId
       const saved = write && !view.busy && record.audit.some(entry => entry.requestId === write!.requestId)
       if (saved) write = null
-      publish({ record, status: 'current', unresolved: write?.label ?? null, ...(saved ? { error: '', notice: 'The interrupted request was saved.' } : (clearError || view.status === 'stale') && !write ? { error: '' } : {}) })
+      publish({
+        record,
+        status: 'current',
+        unresolved: write?.label ?? null,
+        ...(saved
+          ? { error: '', notice: 'The interrupted request was saved.' }
+          : write
+            ? { error: 'The earlier request outcome is still unresolved. Review current records before retrying or sending another decision.' }
+            : (clearError || view.status === 'stale') ? { error: '' } : {}),
+      })
     }
     catch (failure) {
       if (current !== generation) return

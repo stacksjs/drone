@@ -76,6 +76,10 @@ function clearWalk() {
   void nextTick(() => soilFiles.current?.focus())
 }
 onDestroy(() => { generation++; releaseFile() })
+effect(() => {
+  if (remaining().length <= 250 && cellFilter()) cellFilter.set('')
+  if (samples().length <= 250 && sampleFilter()) sampleFilter.set('')
+})
 function update(current: SoilWalk, rows: SoilSample[]) {
   const nextUrl = rows.length ? soilDownload(current, rows) : ''
   releaseFile()
@@ -138,8 +142,14 @@ function undoRemoveReading() {
     lastRemoved.set(null)
     return
   }
-  lastRemoved.set(null)
-  update(current, [...samples(), removed].sort((a, b) => a.index - b.index))
+  try {
+    update(current, [...samples(), removed].sort((a, b) => a.index - b.index))
+    lastRemoved.set(null)
+  }
+  catch (cause) {
+    const detail = cause instanceof Error && cause.message && cause.message.length <= 140 ? ` (${cause.message})` : ''
+    message.set('Could not restore the removed reading.' + detail)
+  }
 }
 </script>
 
@@ -173,6 +183,7 @@ function undoRemoveReading() {
         <div :if="remaining().length > 250" class="mb-3">
           <label for="soil-cell-filter" class="block text-sm">Filter {{ remaining().length }} unrecorded cells</label>
           <input id="soil-cell-filter" type="search" x-model="cellFilter" placeholder="Type cell number" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
+          <p :if="cellFilter().trim() && !visibleRemaining().length" role="status" class="mt-1 text-amber-200 text-xs">No items match "{{ cellFilter().trim() }}".</p>
         </div>
         <label for="soil-index" class="block text-sm">Unrecorded cell</label>
         <select id="soil-index" name="index" required :aria-invalid="!!message() || positionError()" :aria-describedby="message() ? 'soil-alert' : positionError() ? 'soil-position-alert' : undefined" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-500 rounded">
