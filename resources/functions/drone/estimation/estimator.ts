@@ -22,7 +22,7 @@ interface Source { sequence: number, capturedUs: bigint, deviceId: string, calib
  * differences to a usable acceleration. The proportional fraction applies per GNSS fix, the integral
  * moves gyro bias by this many rad/s per radian of body-frame error.
  */
-export const gnssAccelerationAiding = Object.freeze({ minimumBaselineS: 0.45, maximumBaselineS: 0.55, minimumSampleFraction: 0.8, historySamples: 64, proportional: 0.05, integral: 0.05, rejectRad: 0.2, maximumBiasRadS: 0.2 })
+export const gnssAccelerationAiding = Object.freeze({ minimumBaselineS: 0.4, maximumBaselineS: 0.7, minimumSampleFraction: 0.8, historySamples: 64, proportional: 0.05, integral: 0.05, rejectRad: 0.2, maximumBiasRadS: 0.2 })
 
 export function createEstimator(options: { simulationMath?: SimulationMath, origin?: GeodeticOrigin, gravityCorrection?: 'norm-gated' | 'initialization-only' | 'gnss-acceleration', positionPrediction?: 'constant-velocity' | 'fixture-imu' } = {}) {
   const math = options.simulationMath

@@ -73,9 +73,18 @@ export function identifyRateAxes(samplesInput: RateIdentificationSample[], optio
   const history: { atMs: number, torqueNm: SensorVector }[] = []
   let motor: SensorVector = [0, 0, 0], previousAt: number | null = null
   for (const s of samples) {
-    if (![s.controlAtMs, s.rateCapturedAtMs].every(Number.isFinite) || s.angularRateRadS.length !== 3 || s.achievedTorqueNm.length !== 3 || ![...s.angularRateRadS, ...s.achievedTorqueNm].every(Number.isFinite) || (previousAt !== null && s.controlAtMs <= previousAt)) throw new RangeError('Invalid rate identification sample')
-    const dt = previousAt === null ? 0 : (s.controlAtMs - previousAt) / 1000, blend = 1 - Math.exp(-dt / options.motorTimeConstantS)
-    motor = motor.map((n, i) => n + (s.achievedTorqueNm[i]! - n) * blend) as SensorVector
+    if (!s || typeof s !== 'object' || !Array.isArray(s.angularRateRadS) || !Array.isArray(s.achievedTorqueNm)
+      || ![s.controlAtMs, s.rateCapturedAtMs].every(Number.isFinite) || s.angularRateRadS.length !== 3 || s.achievedTorqueNm.length !== 3
+      || ![...s.angularRateRadS, ...s.achievedTorqueNm].every(Number.isFinite) || (previousAt !== null && s.controlAtMs <= previousAt)) {
+      throw new RangeError('Invalid rate identification sample')
+    }
+    if (previousAt === null) {
+      motor = [...s.achievedTorqueNm] as SensorVector
+    }
+    else {
+      const dt = (s.controlAtMs - previousAt) / 1000, blend = 1 - Math.exp(-dt / options.motorTimeConstantS)
+      motor = motor.map((n, i) => n + (s.achievedTorqueNm[i]! - n) * blend) as SensorVector
+    }
     history.push({ atMs: s.controlAtMs, torqueNm: [...motor] as SensorVector }); previousAt = s.controlAtMs
   }
   const torqueAt = (atMs: number) => {

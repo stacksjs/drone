@@ -93,7 +93,7 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
     const onTimeTip = index === history.length - 1 && entry.measurements.length === 0
     if (!onTimeTip) ekf.restore(entry.predicted)
     const stagedMeasurements = [...entry.measurements, measurement].sort((a, b) => a.capturedAtUs - b.capturedAtUs || a.sequence - b.sequence)
-    let own: InertialUpdateResult | null = null, replayRejected = 0, acceptedHeadingInReplay = false
+    let own: InertialUpdateResult | null = null, replayRejected = 0, acceptedHeadingInReplay = false, replayedHeadingRejections = 0
     for (const earlier of stagedMeasurements) {
       const result = apply(earlier, earlier !== measurement)
       if (!ekf.snapshot().valid) {
@@ -103,10 +103,13 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
       if (earlier === measurement) {
         own = result
         if (!result.accepted) break
-        if (earlier.kind === 'heading') acceptedHeadingInReplay = true
+        if (earlier.kind === 'heading') { acceptedHeadingInReplay = true; replayedHeadingRejections = 0 }
       }
-      else if (!result.accepted) replayRejected++
-      else if (earlier.kind === 'heading') acceptedHeadingInReplay = true
+      else if (!result.accepted) {
+        replayRejected++
+        if (earlier.kind === 'heading' && result.reason === 'innovation-gate') replayedHeadingRejections++
+      }
+      else if (earlier.kind === 'heading') { acceptedHeadingInReplay = true; replayedHeadingRejections = 0 }
     }
     if (!own!.accepted) {
       const restored = measurement.kind === 'heading' && own!.reason === 'innovation-gate'
@@ -130,17 +133,21 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
           ekf.restore(beforeState, { counters: beforeCounters })
           return reject('filter-invalid', delayUs)
         }
-        if (!applied.accepted) replayRejected++
-        else if (replay.kind === 'heading') acceptedHeadingInReplay = true
+        if (!applied.accepted) {
+          replayRejected++
+          if (replay.kind === 'heading' && applied.reason === 'innovation-gate') replayedHeadingRejections++
+        }
+        else if (replay.kind === 'heading') { acceptedHeadingInReplay = true; replayedHeadingRejections = 0 }
       }
     }
-    // Preserve consecutive heading rejections accumulated since the last accepted heading when a delayed
-    // non-heading measurement (GNSS / visual velocity) rewinds and replays across those epochs.
-    if (!acceptedHeadingInReplay && beforeState.consecutiveHeadingRejections > 0) {
-      const current = ekf.state()
-      if (current.consecutiveHeadingRejections < beforeState.consecutiveHeadingRejections) {
-        ekf.restore({ ...current, consecutiveHeadingRejections: beforeState.consecutiveHeadingRejections })
-      }
+    // Preserve consecutive heading rejections accumulated since the last accepted heading and
+    // include any replayed headings newly rejected by the innovation gate.
+    const current = ekf.state()
+    const expectedRejections = acceptedHeadingInReplay
+      ? replayedHeadingRejections
+      : Math.max(current.consecutiveHeadingRejections, beforeState.consecutiveHeadingRejections) + replayedHeadingRejections
+    if (current.consecutiveHeadingRejections !== expectedRejections) {
+      ekf.restore({ ...current, consecutiveHeadingRejections: expectedRejections })
     }
     entry.measurements = stagedMeasurements
     for (let i = 0; i < stagedPredicted.length; i++) history[index + 1 + i]!.predicted = stagedPredicted[i]!

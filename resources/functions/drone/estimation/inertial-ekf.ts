@@ -214,23 +214,31 @@ function symmetrize(a: Float64Array | number[], size: number) {
   }
 }
 
-/** Lower Cholesky factor, or null when the matrix is not numerically positive definite. */
-export function cholesky(a: ArrayLike<number>, size: number): number[] | null {
-  const l = Array.from({ length: size * size }, () => 0)
+/** Allocation-free lower Cholesky factor into `out`, returning false when not positive definite. */
+function choleskyInto(a: ArrayLike<number>, size: number, out: Float64Array): boolean {
+  out.fill(0, 0, size * size)
   for (let i = 0; i < size; i++) {
+    const iRow = i * size
     for (let j = 0; j <= i; j++) {
-      let sum = a[i * size + j]!
-      for (let k = 0; k < j; k++) sum -= l[i * size + k]! * l[j * size + k]!
+      const jRow = j * size
+      let sum = a[iRow + j]!
+      for (let k = 0; k < j; k++) sum -= out[iRow + k]! * out[jRow + k]!
       if (i === j) {
-        if (!(sum > 0) || !Number.isFinite(sum)) return null
-        l[i * size + i] = Math.sqrt(sum)
+        if (!(sum > 0) || !Number.isFinite(sum)) return false
+        out[iRow + i] = Math.sqrt(sum)
       }
       else {
-        l[i * size + j] = sum / l[j * size + j]!
+        out[iRow + j] = sum / out[jRow + j]!
       }
     }
   }
-  return l
+  return true
+}
+
+/** Lower Cholesky factor, or null when the matrix is not numerically positive definite. */
+export function cholesky(a: ArrayLike<number>, size: number): number[] | null {
+  const out = new Float64Array(size * size)
+  return choleskyInto(a, size, out) ? Array.from(out) : null
 }
 
 /** Solve A X = B for symmetric positive definite A using its Cholesky factor. B is size x columns. */
@@ -391,6 +399,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   const fpScratch = new Float64Array(n * n)
   const covScratch = new Float64Array(n * n)
   const ikhScratch = new Float64Array(n * n)
+  const cholScratch = new Float64Array(n * n)
   const maxFastM = 6
   const phtScratch = new Float64Array(n * maxFastM)
   const gainScratch = new Float64Array(n * maxFastM)
@@ -548,7 +557,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     cov.set(covScratch)
     symmetrize(cov, n)
     inject(dxScratch)
-    if (!cholesky(cov, n)) fail('covariance-not-positive-definite')
+    if (!choleskyInto(cov, n, cholScratch)) fail('covariance-not-positive-definite')
     return fault ? { accepted: false, reason: 'filter-invalid', nis, dof: m } : { accepted: true, nis, dof: m }
   }
 
@@ -608,21 +617,25 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
 
   /** Mean bias-corrected specific force and the bias-corrected rotation vector over dt. */
   function propagate(dt: number, angle: SensorVector, force: SensorVector) {
-    const r = quaternionMatrix(q)
-    const world = rotateBodyToNed(q, force)
-    const acceleration: SensorVector = [world[0], world[1], world[2] + inertialEkfModel.gravityMps2]
-    for (let i = 0; i < 3; i++) {
-      p[i]! += v[i]! * dt + 0.5 * acceleration[i]! * dt * dt
-      v[i]! += acceleration[i]! * dt
-    }
+    const [qw, qx, qy, qz] = q
+    const r00 = 1 - 2 * (qy * qy + qz * qz), r01 = 2 * (qx * qy - qw * qz), r02 = 2 * (qx * qz + qw * qy)
+    const r10 = 2 * (qx * qy + qw * qz), r11 = 1 - 2 * (qx * qx + qz * qz), r12 = 2 * (qy * qz - qw * qx)
+    const r20 = 2 * (qx * qz - qw * qy), r21 = 2 * (qy * qz + qw * qx), r22 = 1 - 2 * (qx * qx + qy * qy)
+    const fx = force[0], fy = force[1], fz = force[2]
+    const ax = r00 * fx + r01 * fy + r02 * fz
+    const ay = r10 * fx + r11 * fy + r12 * fz
+    const az = r20 * fx + r21 * fy + r22 * fz + inertialEkfModel.gravityMps2
+    const halfDt2 = 0.5 * dt * dt
+    p[0] += v[0] * dt + halfDt2 * ax
+    p[1] += v[1] * dt + halfDt2 * ay
+    p[2] += v[2] * dt + halfDt2 * az
+    v[0] += ax * dt
+    v[1] += ay * dt
+    v[2] += az * dt
     const deltaQ = rotationQuaternion(angle)
     q = normalizeQuaternion(multiplyQuaternion(q, deltaQ))
     // Discrete error-state transition (Sola 2017, eq. 269), local attitude error.
     // Exploit the exact block sparsity of F to compute F * P * F^T without allocating n x n matrices.
-    const fx = force[0], fy = force[1], fz = force[2]
-    const r00 = r[0]!, r01 = r[1]!, r02 = r[2]!
-    const r10 = r[3]!, r11 = r[4]!, r12 = r[5]!
-    const r20 = r[6]!, r21 = r[7]!, r22 = r[8]!
     // F_v_th = -dt * R * [force]_x
     const fvth00 = -dt * (r01 * fz - r02 * fy), fvth01 = -dt * (r02 * fx - r00 * fz), fvth02 = -dt * (r00 * fy - r01 * fx)
     const fvth10 = -dt * (r11 * fz - r12 * fy), fvth11 = -dt * (r12 * fx - r10 * fz), fvth12 = -dt * (r10 * fy - r11 * fx)
@@ -632,10 +645,10 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const fvba10 = -dt * r10, fvba11 = -dt * r11, fvba12 = -dt * r12
     const fvba20 = -dt * r20, fvba21 = -dt * r21, fvba22 = -dt * r22
     // F_th_th = R(deltaQ)^T
-    const rdq = quaternionMatrix(deltaQ)
-    const ft00 = rdq[0]!, ft01 = rdq[3]!, ft02 = rdq[6]!
-    const ft10 = rdq[1]!, ft11 = rdq[4]!, ft12 = rdq[7]!
-    const ft20 = rdq[2]!, ft21 = rdq[5]!, ft22 = rdq[8]!
+    const [dw, dx, dy, dz] = deltaQ
+    const ft00 = 1 - 2 * (dy * dy + dz * dz), ft01 = 2 * (dx * dy + dw * dz), ft02 = 2 * (dx * dz - dw * dy)
+    const ft10 = 2 * (dx * dy - dw * dz), ft11 = 1 - 2 * (dx * dx + dz * dz), ft12 = 2 * (dy * dz + dw * dx)
+    const ft20 = 2 * (dx * dz + dw * dy), ft21 = 2 * (dy * dz - dw * dx), ft22 = 1 - 2 * (dx * dx + dy * dy)
 
     // Step 1: fpScratch = F * cov
     for (let j = 0; j < n; j++) {
@@ -776,10 +789,12 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }
     }
     const measured = rotateBodyToNed(q, sample.fieldBodyGauss)
+    const measuredHorizontal = Math.hypot(measured[0], measured[1])
     const norm = Math.hypot(...measured), expected = Math.hypot(...reference)
-    const inclination = Math.atan2(measured[2], Math.hypot(measured[0], measured[1]))
+    const inclination = Math.atan2(measured[2], measuredHorizontal)
     const expectedInclination = Math.atan2(reference[2], horizontal)
-    if (Math.abs(norm - expected) > inertialEkfModel.magneticNormTolerance * expected
+    if (measuredHorizontal < inertialEkfModel.minimumHorizontalFieldGauss
+      || Math.abs(norm - expected) > inertialEkfModel.magneticNormTolerance * expected
       || Math.abs(inclination - expectedInclination) > inertialEkfModel.magneticInclinationToleranceRad) {
       updates.rejected++
       return { accepted: false, reason: 'magnetic-disturbance', nis: null, dof: 1 }
@@ -790,9 +805,22 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const levelY = -Math.sin(yaw) * measured[0] + Math.cos(yaw) * measured[1]
     const declination = Math.atan2(reference[1], reference[0])
     const yawRad = declination - Math.atan2(levelY, levelX)
-    // Field noise across the horizontal component plus tilt error coupled through the inclination.
-    const tiltVariance = Math.max(cov[TH * n + TH]!, cov[(TH + 1) * n + TH + 1]!)
+    // Project local attitude covariance into NED horizontal tilt axes for inclination coupling.
+    const r = quaternionMatrix(q)
+    let nedTilt0 = 0, nedTilt1 = 0
+    for (let a = 0; a < 3; a++) {
+      for (let b = 0; b < 3; b++) {
+        const pAb = cov[(TH + a) * n + TH + b]!
+        nedTilt0 += r[a]! * pAb * r[b]!
+        nedTilt1 += r[3 + a]! * pAb * r[3 + b]!
+      }
+    }
+    const tiltVariance = Math.max(0, nedTilt0, nedTilt1)
     const variance = (sample.sigmaGauss / horizontal) ** 2 + Math.tan(expectedInclination) ** 2 * tiltVariance
+    if (!Number.isFinite(variance) || variance <= 0 || variance > 1e4) {
+      updates.rejected++
+      return { accepted: false, reason: 'magnetic-disturbance', nis: null, dof: 1 }
+    }
     return correctHeading({ yawRad: wrapAngleRad(yawRad), variance })
   }
 
@@ -806,8 +834,8 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const before = quaternionEuler(q)[2]
     const delta = wrapAngleRad(sample.yawRad - before)
     const oldR = quaternionMatrix(q)
-    q = normalizeQuaternion(multiplyQuaternion([Math.cos(delta / 2), 0, 0, Math.sin(delta / 2)], q))
-    const newR = quaternionMatrix(q)
+    const nextQ = normalizeQuaternion(multiplyQuaternion([Math.cos(delta / 2), 0, 0, Math.sin(delta / 2)], q))
+    const newR = quaternionMatrix(nextQ)
     const rz = [Math.cos(delta), -Math.sin(delta), 0, Math.sin(delta), Math.cos(delta), 0, 0, 0, 1]
     // Local to global attitude error with the old rotation, rotate with the estimate, then back.
     const toGlobal = identity(n), fromGlobal = identity(n)
@@ -819,7 +847,8 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     global[yawIndex * n + yawIndex] = sample.variance
     global = multiply(multiply(fromGlobal, global, n, n, n), transpose(fromGlobal, n, n), n, n, n)
     symmetrize(global, n)
-    if (!cholesky(global, n)) { fail('covariance-not-positive-definite'); return { accepted: false as const, reason: 'filter-invalid' as const } }
+    if (!choleskyInto(global, n, cholScratch)) { fail('covariance-not-positive-definite'); return { accepted: false as const, reason: 'filter-invalid' as const } }
+    q = nextQ
     cov.set(global)
     yawResets++
     headingRejections = 0
@@ -954,18 +983,20 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   }
 
   /** Restore a state previously returned by state(), e.g. to re-fuse a delayed measurement. */
-  function restore(saved: InertialEkfState, options?: { counters?: { predictions: number, updates: { gnss: number, heading: number, rejected: number } } }) {
+  function restore(saved: InertialEkfState, options?: { counters?: { predictions: number, updates: { gnss: number, heading: number, rejected: number }, barometer?: { accepted: number, consecutiveRejections: number, steps: number, resets: number }, opticalFlow?: { flowAccepted: number, rangeAccepted: number, outsideGeometry: number, consecutiveRejections: number } } }) {
     if (!saved || !Number.isSafeInteger(saved.atUs) || saved.atUs < 0 || !vec3(saved.positionM) || !vec3(saved.velocityMps, 1e3) || !vec3(saved.gyroBiasRadS, 1) || !vec3(saved.accelBiasMps2, 10)
       || !Array.isArray(saved.quaternionWxyz) || saved.quaternionWxyz.length !== 4 || !saved.quaternionWxyz.every(x => Number.isFinite(x))
       || !Array.isArray(saved.covariance) || saved.covariance.length !== n * n || !saved.covariance.every(x => Number.isFinite(x))
-      || !vec3(saved.rateRadS, 35) || (saved.headingAtUs !== null && !Number.isSafeInteger(saved.headingAtUs))
+      || !vec3(saved.rateRadS, 35) || (saved.headingAtUs !== null && (!Number.isSafeInteger(saved.headingAtUs) || saved.headingAtUs < 0 || saved.headingAtUs > saved.atUs))
       || !Number.isSafeInteger(saved.consecutiveHeadingRejections) || saved.consecutiveHeadingRejections < 0 || !Number.isSafeInteger(saved.yawResets) || saved.yawResets < 0
       || (baro ? !finite(saved.barometerOffsetM, 1e4) : saved.barometerOffsetM !== null)) {
       throw new TypeError('Invalid inertial EKF state')
     }
     const c = options?.counters
     if (c !== undefined && (!c || typeof c !== 'object' || !c.updates || typeof c.updates !== 'object'
-      || ![c.predictions, c.updates.gnss, c.updates.heading, c.updates.rejected].every(x => Number.isSafeInteger(x) && x >= 0))) {
+      || ![c.predictions, c.updates.gnss, c.updates.heading, c.updates.rejected].every(x => Number.isSafeInteger(x) && x >= 0)
+      || (c.barometer !== undefined && (!c.barometer || typeof c.barometer !== 'object' || ![c.barometer.accepted, c.barometer.consecutiveRejections, c.barometer.steps, c.barometer.resets].every(x => Number.isSafeInteger(x) && x >= 0)))
+      || (c.opticalFlow !== undefined && (!c.opticalFlow || typeof c.opticalFlow !== 'object' || ![c.opticalFlow.flowAccepted, c.opticalFlow.rangeAccepted, c.opticalFlow.outsideGeometry, c.opticalFlow.consecutiveRejections].every(x => Number.isSafeInteger(x) && x >= 0))))) {
       throw new TypeError('Invalid inertial EKF counters')
     }
     for (let i = 0; i < n; i++) {
@@ -973,7 +1004,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
         if (Math.abs(saved.covariance[i * n + j]! - saved.covariance[j * n + i]!) > 1e-9) throw new TypeError('Invalid inertial EKF state')
       }
     }
-    if (!cholesky(saved.covariance, n)) throw new TypeError('Invalid inertial EKF state')
+    if (!choleskyInto(saved.covariance, n, cholScratch)) throw new TypeError('Invalid inertial EKF state')
     let nextQ: Quaternion
     try { nextQ = normalizeQuaternion([...saved.quaternionWxyz] as Quaternion) }
     catch { throw new TypeError('Invalid inertial EKF state') }
@@ -988,6 +1019,8 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       updates.gnss = c.updates.gnss
       updates.heading = c.updates.heading
       updates.rejected = c.updates.rejected
+      if (c.barometer) Object.assign(barometer, c.barometer)
+      if (c.opticalFlow) Object.assign(opticalFlow, c.opticalFlow)
     }
     fault = null
   }

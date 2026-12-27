@@ -76,7 +76,7 @@ export function createImuDeltaAccumulator(startUs: number, options: ImuDeltaOpti
   let fromUs = startUs, lastUs = startUs, count = 0
   let alpha: SensorVector = [0, 0, 0], beta: SensorVector = [0, 0, 0], nu: SensorVector = [0, 0, 0], scul: SensorVector = [0, 0, 0]
   // The previous increment survives an interval boundary: it is the slope estimate for the next one.
-  let previousAngle: SensorVector | null = null, previousVelocity: SensorVector | null = null
+  let previousAngle: SensorVector | null = null, previousVelocity: SensorVector | null = null, previousDt: number | null = null
 
   function add(increment: ImuIncrement): ImuIncrementResult {
     if (!increment || !Number.isSafeInteger(increment.atUs) || !bounded(increment.deltaAngleRad, imuDeltaModel.maximumDeltaAngleRad)
@@ -90,8 +90,10 @@ export function createImuDeltaAccumulator(startUs: number, options: ImuDeltaOpti
     const da: SensorVector = [...increment.deltaAngleRad], dv: SensorVector = [...increment.deltaVelocityMps]
     if (compensate) {
       // Without a previous increment the slope term is zero, the first-order form.
-      const a = plus(alpha, scale(previousAngle ?? [0, 0, 0], 1 / 6))
-      const n = plus(nu, scale(previousVelocity ?? [0, 0, 0], 1 / 6))
+      // Weight the slope estimate by dt / previousDt so variable minor intervals remain unbiased.
+      const slopeWeight = previousDt !== null ? (dt / previousDt) / 6 : 0
+      const a = plus(alpha, scale(previousAngle ?? [0, 0, 0], slopeWeight))
+      const n = plus(nu, scale(previousVelocity ?? [0, 0, 0], slopeWeight))
       beta = plus(beta, scale(cross(a, da), 0.5))
       scul = plus(scul, scale(plus(cross(a, dv), cross(n, da)), 0.5))
       // Second-order rotation of this increment's force, 1/2 phi x (phi x dnu) at its midpoint.
@@ -102,6 +104,7 @@ export function createImuDeltaAccumulator(startUs: number, options: ImuDeltaOpti
     nu = plus(nu, dv)
     previousAngle = da
     previousVelocity = dv
+    previousDt = dt
     lastUs = increment.atUs
     count++
     return { accepted: true }
@@ -140,6 +143,7 @@ export function createImuDeltaAccumulator(startUs: number, options: ImuDeltaOpti
     scul = [0, 0, 0]
     previousAngle = null
     previousVelocity = null
+    previousDt = null
   }
 
   return { add, take, restart, pending: () => count }

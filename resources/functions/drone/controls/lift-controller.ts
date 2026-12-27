@@ -255,8 +255,10 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
           const achievedFeedback = (allocation.achieved.torqueNm[i]! - trim) / outputScale[i]!
           lqrTorque[i] = lqrTorque[i]! + torqueBlend * (achievedFeedback - lqrTorque[i]!)
           const k3 = law.integralGain[i]!, bound = k3 > 0 ? liftControlGains.rate[i]!.integralLimit / k3 : 0
+          const axisSaturated = Math.abs(allocation.achieved.torqueNm[i]! - torque[i]!) > 1e-9
           const pushingIntoLimit = lqrAngle[i]! * lqrExcess[i]! < 0
-          if (!allocation.limited && !pushingIntoLimit) lqrIntegral[i] = Math.max(-bound, Math.min(bound, lqrIntegral[i]! + lqrAngle[i]! * dt))
+          const unwinding = lqrAngle[i]! * lqrIntegral[i]! < 0
+          if ((!axisSaturated && !pushingIntoLimit) || unwinding) lqrIntegral[i] = Math.max(-bound, Math.min(bound, lqrIntegral[i]! + lqrAngle[i]! * dt))
         }
       }
       else for (let i = 0; i < 3; i++) ratePid[i]!.track((allocation.achieved.torqueNm[i]! - torque[i]!) / outputScale[i]!, dt)
@@ -281,7 +283,7 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
       }
       previous = allocation.motorsN
       const coasting = now - position.capturedAtMs > liftObservationLimits.fixAgeMs
-      return { kind: 'simulated-control' as const, atMs: lastNow, inhibited: false, reason: coasting ? 'position-coast' as const : 'simulation-feedback' as const, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, motorsN: [...previous] as Motors, limited: allocation.limited, desiredVelocityMps: velocity, desiredAccelerationMps2: acceleration, desiredRatesRadS: rates, desiredWrench, achievedWrench: allocation.achieved, ...(observer ? { disturbanceTorqueNm: [...disturbance] as SensorVector } : {}), integrals: { velocity: velocityPid.map(p => p.state().integral), rate: ratePid.map(p => p.state().integral) } }
+      return { kind: 'simulated-control' as const, atMs: lastNow, inhibited: false, reason: coasting ? 'position-coast' as const : 'simulation-feedback' as const, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, motorsN: [...previous] as Motors, limited: allocation.limited, desiredVelocityMps: velocity, desiredAccelerationMps2: acceleration, desiredRatesRadS: rates, desiredWrench, achievedWrench: allocation.achieved, ...(observer ? { disturbanceTorqueNm: [...disturbance] as SensorVector } : {}), integrals: { velocity: velocityPid.map(p => p.state().integral), rate: lqrAngle && law ? [...lqrIntegral] : ratePid.map(p => p.state().integral) } }
     },
   }
 }

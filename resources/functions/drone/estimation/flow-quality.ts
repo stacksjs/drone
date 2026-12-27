@@ -20,7 +20,7 @@ export const flowQualityPolicy = Object.freeze({
   maximumImageFlowRadS: 7,
   recoverSamples: 5,
 })
-export type FlowQualityPolicy = typeof flowQualityPolicy
+export type FlowQualityPolicy = typeof flowQualityPolicy & { readonly maximumEpochGapMs?: number }
 
 export interface FlowQualityReport {
   atMs: number
@@ -38,7 +38,8 @@ export function createFlowQualityQualifier(baseVariance: number, policy: FlowQua
     || !Number.isFinite(policy.minimumQuality) || policy.minimumQuality < 0 || policy.minimumQuality > policy.maximumQuality
     || !Number.isFinite(policy.qualityExponent) || policy.qualityExponent < 0
     || !Number.isFinite(policy.maximumImageFlowRadS) || policy.maximumImageFlowRadS <= 0
-    || !Number.isSafeInteger(policy.recoverSamples) || policy.recoverSamples < 0) {
+    || !Number.isSafeInteger(policy.recoverSamples) || policy.recoverSamples < 0
+    || (policy.maximumEpochGapMs !== undefined && (!Number.isFinite(policy.maximumEpochGapMs) || policy.maximumEpochGapMs < 0))) {
     throw new RangeError('Invalid flow quality policy')
   }
   const cfg: FlowQualityPolicy = {
@@ -47,18 +48,23 @@ export function createFlowQualityQualifier(baseVariance: number, policy: FlowQua
     qualityExponent: policy.qualityExponent,
     maximumImageFlowRadS: policy.maximumImageFlowRadS,
     recoverSamples: policy.recoverSamples,
+    ...(policy.maximumEpochGapMs !== undefined ? { maximumEpochGapMs: policy.maximumEpochGapMs } : {}),
   }
   let lastAtMs = -Infinity, recovering = 0
+  const qualityFloor = cfg.minimumQuality > 0 ? cfg.minimumQuality : 1e-6
   return {
     qualify(report: FlowQualityReport): FlowQuality {
       const refuse = (reason: string): FlowQuality => { recovering = cfg.recoverSamples; return { admitted: false, variance: null, reasons: [reason] } }
       if (!report || !Number.isSafeInteger(report.atMs) || report.atMs < 0 || report.atMs <= lastAtMs || !Number.isFinite(report.quality) || report.quality < 0 || report.quality > cfg.maximumQuality
         || !Array.isArray(report.flowRadS) || report.flowRadS.length !== 2 || !report.flowRadS.every(Number.isFinite)) return refuse('flow-quality-invalid')
+      if (cfg.maximumEpochGapMs !== undefined && lastAtMs !== -Infinity && report.atMs - lastAtMs > cfg.maximumEpochGapMs) {
+        recovering = cfg.recoverSamples
+      }
       lastAtMs = report.atMs
       if (report.quality < cfg.minimumQuality) return refuse('flow-low-quality')
       if (Math.hypot(...report.flowRadS) > cfg.maximumImageFlowRadS) return refuse('flow-saturated')
       if (recovering > 0) { recovering--; return { admitted: false, variance: null, reasons: ['flow-recovering'] } }
-      return { admitted: true, variance: baseVariance * (cfg.maximumQuality / Math.max(report.quality, 1)) ** cfg.qualityExponent, reasons: [] }
+      return { admitted: true, variance: baseVariance * (cfg.maximumQuality / Math.max(report.quality, qualityFloor)) ** cfg.qualityExponent, reasons: [] }
     },
   }
 }

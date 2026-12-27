@@ -52,6 +52,13 @@ export function discreteLqrGain(a: readonly number[], b: readonly number[], q: r
       for (let m = 0; m < n; m++) apa += a[m * n + i]! * pa[m * n + j]!
       return (i === j ? q[i]! : 0) + apa - bpa[i]! * gain[j]!
     })
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const sym = 0.5 * (next[i * n + j]! + next[j * n + i]!)
+        next[i * n + j] = sym
+        next[j * n + i] = sym
+      }
+    }
     let maxDiff = 0, maxMag = 0
     for (let k = 0; k < next.length; k++) {
       const v = next[k]!

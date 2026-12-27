@@ -80,15 +80,20 @@ export function createDynamicNotch(options: DynamicNotchOptions) {
   if (!Number.isSafeInteger(harmonic) || harmonic < 1 || harmonic > 4 || !Number.isFinite(minimumHz) || minimumHz <= 0 || minimumHz >= 0.45 * sampleHz)
     throw new RangeError('Invalid dynamic notch: harmonic 1..4 and a minimum center below 0.45 of sampling')
   const centerFor = (motorRadS: number) => Math.min(0.45 * sampleHz * (1 - 1e-9), Math.max(minimumHz, harmonic * motorRadS / (2 * Math.PI)))
+  let currentCenterHz = minimumHz
   const filter = createNotchFilter(designNotch({ sampleHz, centerHz: minimumHz, q }))
   return {
     step(x: number, motorRadS: number): number {
       if (!Number.isFinite(motorRadS) || motorRadS < 0) throw new RangeError('Dynamic notch motor speed must be finite and non-negative')
       const centerHz = centerFor(motorRadS)
-      if (Math.abs(centerHz - filter.coefficients.centerHz) > 1e-9) filter.retune(designNotch({ sampleHz, centerHz, q }))
+      if (Math.abs(centerHz - currentCenterHz) > 1e-9) {
+        filter.retune(designNotch({ sampleHz, centerHz, q }))
+        currentCenterHz = centerHz
+      }
       return filter.step(x)
     },
     centerFor,
-    get centerHz() { return filter.coefficients.centerHz },
+    reset: filter.reset,
+    get centerHz() { return currentCenterHz },
   }
 }

@@ -128,10 +128,25 @@ export function closedLoopMatrix(axis: ControlAxis, options: MarginOptions) {
 
 /** Spectral radius by Gelfand's formula with normalized repeated squaring. */
 export function spectralRadius(matrix: number[], size: number, squarings = 16): number {
-  let a = [...matrix], log = 0
+  if (!Number.isSafeInteger(size) || size < 1 || !Array.isArray(matrix) || matrix.length !== size * size || !matrix.every(Number.isFinite)
+    || !Number.isSafeInteger(squarings) || squarings < 1 || squarings > 30) {
+    throw new RangeError('Invalid spectral radius matrix or parameters')
+  }
+  const maxAbs = (values: readonly number[]) => {
+    let best = 0
+    for (let i = 0; i < values.length; i++) {
+      const mag = Math.abs(values[i]!)
+      if (mag > best) best = mag
+    }
+    return best
+  }
+  const initialNorm = maxAbs(matrix)
+  if (initialNorm === 0) return 0
+  let a = matrix.map(v => v / initialNorm)
+  let log = Math.log(initialNorm)
   for (let i = 0; i < squarings; i++) {
     a = multiply(a, a, size)
-    const norm = Math.max(...a.map(Math.abs))
+    const norm = maxAbs(a)
     if (norm === 0) return 0
     a = a.map(v => v / norm)
     log = 2 * log + Math.log(norm)

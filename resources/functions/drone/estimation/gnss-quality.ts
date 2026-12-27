@@ -53,8 +53,10 @@ export const gnssQualityPolicy = Object.freeze({
   fixedHoldMs: 2000,
   /** Maximum elapsed gap between consecutive reports before resetting RTK-fixed hold continuity. */
   maximumEpochGapMs: 2000,
+  /** Minimum consecutive RTK-fixed samples required alongside fixedHoldMs before admitting fixed sigma. */
+  minimumFixedHoldSamples: 1,
 })
-export type GnssQualityPolicy = Omit<typeof gnssQualityPolicy, 'maximumEpochGapMs'> & { readonly maximumEpochGapMs?: number }
+export type GnssQualityPolicy = Omit<typeof gnssQualityPolicy, 'maximumEpochGapMs' | 'minimumFixedHoldSamples'> & { readonly maximumEpochGapMs?: number, readonly minimumFixedHoldSamples?: number }
 
 export interface GnssQuality {
   admitted: boolean
@@ -70,6 +72,7 @@ const nonNegative = (n: unknown): n is number => typeof n === 'number' && Number
 
 export function createGnssQualityQualifier(policy: GnssQualityPolicy = gnssQualityPolicy) {
   const maxEpochGapMs = policy?.maximumEpochGapMs ?? policy?.fixedHoldMs
+  const minFixedHoldSamples = policy?.minimumFixedHoldSamples ?? 1
   if (!policy || typeof policy !== 'object'
     || !Number.isSafeInteger(policy.minimumSatellites) || policy.minimumSatellites < 4
     || !Number.isSafeInteger(policy.minimumRtkSatellites) || policy.minimumRtkSatellites < policy.minimumSatellites
@@ -83,7 +86,8 @@ export function createGnssQualityQualifier(policy: GnssQualityPolicy = gnssQuali
     || !Number.isFinite(policy.minimumSpeedSigmaMps) || policy.minimumSpeedSigmaMps <= 0
     || !['fixed', 'float', 'withhold'].includes(policy.reacquisition)
     || !Number.isFinite(policy.fixedHoldMs) || policy.fixedHoldMs < 0
-    || !Number.isFinite(maxEpochGapMs) || maxEpochGapMs < 0) {
+    || !Number.isFinite(maxEpochGapMs) || maxEpochGapMs < 0
+    || !Number.isSafeInteger(minFixedHoldSamples) || minFixedHoldSamples < 1) {
     throw new RangeError('Invalid GNSS quality policy')
   }
   const cfg: GnssQualityPolicy = {
@@ -95,36 +99,39 @@ export function createGnssQualityQualifier(policy: GnssQualityPolicy = gnssQuali
       'rtk-fixed': policy.floorsM['rtk-fixed'],
     },
     maximumEpochGapMs: maxEpochGapMs,
+    minimumFixedHoldSamples: minFixedHoldSamples,
   }
-  let fixedSinceMs: number | null = null, lastAtMs = -Infinity
+  let fixedSinceMs: number | null = null, fixedSamples = 0, lastAtMs = -Infinity
+  const resetFixed = () => { fixedSinceMs = null; fixedSamples = 0 }
   return {
     qualify(report: GnssQualityReport): GnssQuality {
       const refuse = (reason: string): GnssQuality => ({ admitted: false, effectiveKind: 'none', reasons: [reason], positionSigmaM: null, velocitySigmaMps: null })
       if (!report || !Number.isSafeInteger(report.atMs) || report.atMs < 0 || report.atMs <= lastAtMs || !kinds.includes(report.fixKind) || !Number.isSafeInteger(report.satellites) || report.satellites < 0
         || ![report.pdop, report.horizontalAccuracyM, report.verticalAccuracyM, report.speedAccuracyMps].every(nonNegative)
         || (report.correctionAgeS !== null && !nonNegative(report.correctionAgeS)) || (report.baselineM !== null && !nonNegative(report.baselineM))) {
-        fixedSinceMs = null
+        resetFixed()
         return refuse('gnss-quality-invalid')
       }
-      if (lastAtMs !== -Infinity && report.atMs - lastAtMs > maxEpochGapMs) fixedSinceMs = null
+      if (lastAtMs !== -Infinity && report.atMs - lastAtMs > maxEpochGapMs) resetFixed()
       lastAtMs = report.atMs
       const reasons: string[] = []
       let kind = report.fixKind
-      if (kind === 'none') { fixedSinceMs = null; return refuse('gnss-no-fix') }
-      if (report.satellites < cfg.minimumSatellites) { fixedSinceMs = null; return refuse('gnss-too-few-satellites') }
-      if (report.pdop > cfg.maximumPdop) { fixedSinceMs = null; return refuse('gnss-pdop') }
+      if (kind === 'none') { resetFixed(); return refuse('gnss-no-fix') }
+      if (report.satellites < cfg.minimumSatellites) { resetFixed(); return refuse('gnss-too-few-satellites') }
+      if (report.pdop > cfg.maximumPdop) { resetFixed(); return refuse('gnss-pdop') }
       if ((kind === 'rtk-float' || kind === 'rtk-fixed') && report.satellites < cfg.minimumRtkSatellites) { kind = 'dgnss'; reasons.push('rtk-too-few-satellites') }
       if ((kind === 'rtk-float' || kind === 'rtk-fixed') && (report.correctionAgeS === null || report.correctionAgeS > cfg.maximumRtkCorrectionAgeS)) { kind = 'single'; reasons.push('rtk-corrections-stale') }
       if (kind === 'dgnss' && (report.correctionAgeS === null || report.correctionAgeS > cfg.maximumDgnssCorrectionAgeS)) { kind = 'single'; reasons.push('dgnss-corrections-stale') }
       if (kind === 'rtk-fixed' && (report.baselineM === null || report.baselineM > cfg.maximumRtkBaselineM)) { kind = 'rtk-float'; reasons.push('rtk-baseline') }
       if (kind === 'rtk-fixed') {
         fixedSinceMs ??= report.atMs
-        if (report.atMs - fixedSinceMs < cfg.fixedHoldMs && cfg.reacquisition !== 'fixed') {
+        fixedSamples++
+        if ((report.atMs - fixedSinceMs < cfg.fixedHoldMs || fixedSamples < minFixedHoldSamples) && cfg.reacquisition !== 'fixed') {
           if (cfg.reacquisition === 'withhold') return { admitted: false, effectiveKind: 'rtk-fixed', reasons: [...reasons, 'rtk-fixed-not-held'], positionSigmaM: null, velocitySigmaMps: null }
           kind = 'rtk-float'; reasons.push('rtk-fixed-not-held')
         }
       }
-      else fixedSinceMs = null
+      else resetFixed()
       const floor = kind === 'rtk-fixed' ? cfg.floorsM['rtk-fixed'] + cfg.rtkFixedPartsPerMillion * 1e-6 * report.baselineM! : cfg.floorsM[kind as Exclude<GnssFixKind, 'none'>]
       const horizontal = Math.max(report.horizontalAccuracyM, floor), vertical = Math.max(report.verticalAccuracyM, floor * cfg.verticalFactor)
       const speed = Math.max(report.speedAccuracyMps, cfg.minimumSpeedSigmaMps)
