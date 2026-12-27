@@ -20,6 +20,8 @@ export interface Px4Pm02BatteryReview {
   readonly powerPathVerified: false
 }
 
+import { utf8ByteLengthWithin } from '../shared/utf8'
+
 export interface ParsedPx4ParamsReview {
   readonly version: string
   readonly airframe: number
@@ -53,7 +55,7 @@ function reviewPm02(rows: Rows, concerns: string[]): Px4Pm02BatteryReview {
     const value = type === 6 ? raw : Math.fround(raw)
     // A nonzero decimal can underflow to zero before the REAL32 conversion.
     const invalid = type === 6
-      ? !/^-?\d{1,10}$/.test(row.value) || raw < -2147483648 || raw > 2147483647
+      ? !/^[+-]?\d{1,10}$/.test(row.value) || raw < -2147483648 || raw > 2147483647
       : !Number.isFinite(value) || (value === 0 && /[1-9]/.test(row.value.split(/[eE]/)[0]!))
     if (row.type !== type || invalid) throw new Error('Invalid PX4 battery parameter ' + name)
     if (value !== (type === 6 ? reference : Math.fround(reference))) concerns.push('review-' + name)
@@ -78,7 +80,7 @@ function reviewPm02(rows: Rows, concerns: string[]): Px4Pm02BatteryReview {
 /** Browser-safe QGroundControl 5-column PX4 .params parser and X500 v2 commissioning review. */
 export function parsePx4ParamsText(text: string, options: { pm02?: boolean, maxBytes?: number } = {}): ParsedPx4ParamsReview {
   const maxBytes = options.maxBytes ?? 1024 * 1024
-  if (typeof text !== 'string' || text.length > maxBytes) throw new RangeError('PX4 parameter export exceeds 1 MiB')
+  if (typeof text !== 'string' || !utf8ByteLengthWithin(text, maxBytes)) throw new RangeError('PX4 parameter export exceeds 1 MiB')
   const rows: Rows = new Map()
   const headers = new Map<string, string>()
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
@@ -102,7 +104,7 @@ export function parsePx4ParamsText(text: string, options: { pm02?: boolean, maxB
     rows.set(name, { value, type: Number(type) })
   }
   const version = headers.get('Version: ')?.trim()
-  const versionTokens = version ? version.split(' ') : []
+  const versionTokens = version ? version.split(/\s+/) : []
   const validVersion = versionTokens.length > 0
     && /^v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(versionTokens[0]!)
     && versionTokens.slice(1).every(token => /^[A-Za-z0-9.()_-]+$/.test(token))
@@ -112,7 +114,7 @@ export function parsePx4ParamsText(text: string, options: { pm02?: boolean, maxB
 
   function integer(name: string) {
     const row = rows.get(name)
-    if (row?.type !== 6 || !/^\d{1,10}$/.test(row.value) || Number(row.value) > 2147483647)
+    if (row?.type !== 6 || !/^\+?\d{1,10}$/.test(row.value) || Number(row.value) > 2147483647)
       throw new Error('Missing or invalid nonnegative INT32 ' + name)
     return Number(row.value)
   }

@@ -69,10 +69,13 @@ export function parseClock(frame: MavlinkFrame) {
  */
 export async function downloadVehicleLog(protocol: Pick<AutopilotProtocol, 'readLog'>, log: DriverLog, write: (bytes: Uint8Array, offset: number) => void | Promise<void>, options: DriverOperationOptions & { fromByte?: number } = {}) {
   const from = options.fromByte ?? 0
+  if (!Number.isInteger(log.sizeBytes) || log.sizeBytes < 0 || log.sizeBytes > 0xFFFFFFFF) throw new RangeError('Log size is invalid')
   if (!Number.isInteger(from) || from < 0 || from > log.sizeBytes) throw new RangeError('Log copy must continue inside the log')
   const hash = createHash('sha256')
   for (let offset = from; offset < log.sizeBytes;) {
-    const bytes = await protocol.readLog(log.id, offset, Math.min(vehicleServiceLimits.logReadBytes, log.sizeBytes - offset), options)
+    const requested = Math.min(vehicleServiceLimits.logReadBytes, log.sizeBytes - offset)
+    const bytes = await protocol.readLog(log.id, offset, requested, options)
+    if (bytes.length !== requested) throw new Error('Log read returned unexpected byte count')
     hash.update(bytes)
     await write(bytes, offset)
     offset += bytes.length

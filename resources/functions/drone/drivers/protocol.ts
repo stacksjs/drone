@@ -224,7 +224,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           else emit(73, item(seq))
         }
         if (frame.id === 47 && planAddressed(frame, 0, 3, kind)) {
-          if (frame.payload[2] !== 0) return o.fail('rejected', `MISSION_ACK result ${frame.payload[2]}`)
+          if (frame.payload[2] !== 0) return o.fail('rejected', `MISSION_ACK result ${frame.payload[2]}`, false)
           if (next !== count) return // A premature ACK cannot commit an incomplete upload.
           const id = planId(frame, 4)
           if (kind === 'mission') plan = { count, id, changed: id === null ? null : false }
@@ -237,6 +237,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   function download<Item, Plan>(kind: PlanKind, parse: (frame: MavlinkFrame) => Item, build: (items: Item[]) => Plan, operationOptions: DriverOperationOptions, preservePlan = false) {
     const type = planTypes[kind]
     return run<Plan>(kind, operationOptions, o => {
+      pending!.keys.clear()
       if (kind === 'mission' && !preservePlan) { plan = null; planItems = null }
       completedDownload = null
       let count: number | null = null, id: number | null = null
@@ -255,7 +256,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       }
       o.receive(frame => {
         const v = messageView(frame)
-        if (frame.id === 47 && planAddressed(frame, 0, 3, kind) && frame.payload[2] !== 0) return o.fail('rejected', `MISSION_ACK result ${frame.payload[2]}`)
+        if (frame.id === 47 && planAddressed(frame, 0, 3, kind) && frame.payload[2] !== 0) return o.fail('rejected', `MISSION_ACK result ${frame.payload[2]}`, false)
         if (frame.id === 44 && planAddressed(frame, 2, 4, kind)) {
           const n = v.getUint16(0, true)
           if (n > limits.missionItems || (count !== null && (n !== count || planId(frame, 5) !== id))) return o.fail('invalid-response', 'Mission count invalid or changed')
@@ -304,6 +305,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   /** Asks for one message. The answer and its acknowledgement can arrive in either order. `parse` returns null for another device. */
   function requestMessage<T>(id: number, parse: (frame: MavlinkFrame) => T | null, operationOptions: DriverOperationOptions, { streamed = false, denied, lockToken }: { streamed?: boolean, denied?: T, lockToken?: symbol } = {}) {
     return run<T>('command:512', operationOptions, o => {
+      pending!.keys.clear()
       let acked = false, denials = 0, answer: T | null = null
       const finish = () => { if (acked && answer !== null) o.success(answer) }
       commandStage(o, 512, long(512, [id]), () => { acked = true; finish() })
@@ -364,6 +366,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     requireSitl()
     parameterId(id)
     return run<DriverParameter>(`parameter:${id}`, operationOptions, o => {
+      pending!.keys.clear()
       o.receive(frame => { if (frame.id !== 22 || parameterResponsePrefix(frame) !== id) return; const value = parseParameter(frame, capabilities!.parameterEncoding, driver); if (value.id === id && !mistyped(value)) o.success(value) })
       o.phase(() => emit(20, readParameterPayload(id, systemId, componentId)))
     }, false, lockToken)
@@ -562,6 +565,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     async readMessageInterval(messageId: number, operationOptions: DriverOperationOptions = {}) {
       if (!Number.isInteger(messageId) || messageId < 0 || messageId > 0xFFFF) throw new RangeError('Message interval requires an ID that fits its 16-bit reply')
       return run<DriverMessageInterval>('command:510', operationOptions, o => {
+        pending!.keys.clear()
         let acked = false, interval: DriverMessageInterval | null = null
         const finish = () => { if (acked && interval) o.success(interval) }
         commandStage(o, 510, long(510, [messageId]), () => { acked = true; finish() })
@@ -580,6 +584,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     /** Asks where the vehicle keeps the files that describe it. Use `readParameterCatalog` to read them. */
     async readComponentMetadata(operationOptions: DriverOperationOptions = {}) {
       return run<ComponentMetadataSource>('command:512', operationOptions, o => {
+        pending!.keys.clear()
         let acked = false, source: ComponentMetadataSource | null = null
         const finish = () => { if (acked && source) o.success(source) }
         commandStage(o, 512, long(512, [397]), () => { acked = true; finish() })
@@ -600,7 +605,10 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     },
     async readGimbal(gimbal = 1, operationOptions: DriverOperationOptions = {}) {
       gimbalNumber(gimbal)
-      return requestMessage<GimbalAttitude>(285, frame => { const value = parseGimbalAttitude(frame); return value.gimbal === gimbal ? value : null }, operationOptions, { streamed: true })
+      return requestMessage<GimbalAttitude>(285, frame => {
+        const value = parseGimbalAttitude(frame)
+        return value.gimbal === gimbal || (gimbal === 1 && value.gimbal === 0) ? value : null
+      }, operationOptions, { streamed: true })
     },
     /** The vehicle's own date. It names logs and guards signed packets. PX4 refuses to send one from before 2001. */
     async readDate(operationOptions: DriverOperationOptions = {}) {
@@ -831,7 +839,20 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           if (reply.session !== session || reply.offset !== offset + received || reply.data.length < 1 || reply.data.length > length - received) return o.fail('invalid-response', 'File bytes do not match the request')
           if ((!isGenerated || sizeBytes > 0) && offset + received + reply.data.length > sizeBytes) return o.fail('invalid-response', 'File exceeded its reported size')
           bytes.set(reply.data, received); received += reply.data.length
-          if (received === length || ((!isGenerated || sizeBytes > 0) && offset + received === sizeBytes)) finish(false); else read()
+          if (received === length) {
+            // For generated files with reported sizeBytes === 0, probe 1 extra byte to distinguish exact-length EOF from oversized files.
+            if (isGenerated && sizeBytes === 0) {
+              step({ session, operation: fileOperations.read, offset: offset + received, size: 1 }, probe => {
+                if (probe.refusal === endOfFile) return finish(true)
+                if (!probe.accepted) return refusedFile(o, probe)
+                return finish(false)
+              })
+              return
+            }
+            finish(false)
+          }
+          else if ((!isGenerated || sizeBytes > 0) && offset + received === sizeBytes) finish(false)
+          else read()
         })
         step({ session: 0, operation: fileOperations.reset }, cleared => {
           if (!cleared.accepted) return refusedFile(o, cleared)

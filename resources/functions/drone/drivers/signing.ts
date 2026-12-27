@@ -82,7 +82,9 @@ export function createMavlinkSigning(options: MavlinkSigningOptions): MavlinkSig
   const digest = (bytes: Uint8Array) => createHash('sha256').update(key).update(bytes).digest().subarray(0, 6)
   return {
     sign(packet) {
-      if (!(packet instanceof Uint8Array) || packet.length < 12) throw new RangeError('Signing requires a MAVLink 2 frame of at least 12 bytes')
+      if (!(packet instanceof Uint8Array) || packet.length < 12 || packet[0] !== 0xFD || packet[2] !== 1 || packet.length !== 12 + packet[1]!) {
+        throw new RangeError('Signing requires an unsigned MAVLink 2 frame with signed incompatibility flag')
+      }
       // A receiver refuses a new sender more than a minute behind its own time, so follow the peer.
       const nextOutgoing = latest(clock(), outgoing + 1n, latestIncoming() + 1n)
       if (nextOutgoing > 0xFFFFFFFFFFFFn) {

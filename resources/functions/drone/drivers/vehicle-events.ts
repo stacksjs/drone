@@ -64,13 +64,25 @@ export function createVehicleEventLog(request?: (payload: Uint8Array) => void, t
     receive(frame: MavlinkFrame, atMs: number) {
       const view = messageView(frame), bytes = frame.payload
       if (frame.id === 413) {
-        if (bytes[4] === 245 && bytes[5] === 191) giveUp(view.getUint16(0, true))
+        if (bytes[4] === 245 && bytes[5] === 191) {
+          const seq = view.getUint16(0, true)
+          giveUp(seq)
+          const reason = bytes[6]
+          if (reason === 0 || reason === 1) {
+            const oldest = view.getUint16(2, true)
+            for (const pendingSeq of [...missing.keys()]) {
+              if (pendingSeq !== oldest && step(pendingSeq, oldest) < 0x8000) giveUp(pendingSeq)
+            }
+          }
+        }
         return
       }
       if (frame.id === 411) {
         const latest = view.getUint16(0, true), after = (latest + 1) & 0xFFFF
         if (bytes[2]! & 1) {
           if (lastResetSequence === latest && (next === latest || next === after)) return
+          // Ignore delayed/reordered RESET packets whose sequence we already moved past shortly after.
+          if (next !== null && step(latest, next) > 0 && step(latest, next) <= 16) return
           // The vehicle started counting again. PX4 announces its first event just before sending it.
           for (const sequence of [...missing.keys()]) giveUp(sequence)
           next = latest

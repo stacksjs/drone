@@ -101,7 +101,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
       // A delayed frame can itself expire the session before the poll timer fires.
       protocol.receive(frame, readAt)
       if (protocol.faulted) return false
-      if (frame.id === 0 || Number.isFinite(heartbeatAt)) cadence.receive(frame.id, receivedAt)
+      if ((frame.id === 0 || Number.isFinite(heartbeatAt)) && (frame.id !== 32 || positionAdvance)) cadence.receive(frame.id, receivedAt)
       if (frame.id === 0) {
         heartbeatAt = receivedAt
         telemetry.armed = (view.getUint8(6) & 128) !== 0

@@ -51,7 +51,9 @@ export function parseParameterCatalog(bytes: Uint8Array): Map<string, ParameterD
     if (!isObject(item) || typeof item.name !== 'string' || !/^[\x21-\x7E]{1,16}$/.test(item.name)) return bad('name')
     if (result.has(item.name)) bad('listed twice')
     const type = typeof item.type === 'string' && Object.hasOwn(types, item.type) ? types[item.type]! : bad('type')
-    const number = (key: string) => item[key] === undefined ? null : typeof item[key] === 'number' && Number.isFinite(item[key]) && (type === 9 || Number.isInteger(item[key])) ? item[key] as number : bad(key)
+    const bounds = typeRanges[type]
+    const inTypeRange = (n: number) => type === 9 ? Number.isFinite(Math.fround(n)) : (bounds !== null && n >= bounds[0] && n <= bounds[1])
+    const number = (key: string) => item[key] === undefined ? null : typeof item[key] === 'number' && Number.isFinite(item[key]) && (type === 9 || Number.isInteger(item[key])) && inTypeRange(item[key] as number) ? item[key] as number : bad(key)
     const text = (key: string) => item[key] === undefined ? null : typeof item[key] === 'string' ? sanitizeMetadataText(item[key] as string) : bad(key)
     const flag = (key: string) => item[key] === undefined ? false : typeof item[key] === 'boolean' ? item[key] as boolean : bad(key)
     const choices = (key: 'values' | 'bitmask', field: 'value' | 'index') => {
@@ -59,7 +61,7 @@ export function parseParameterCatalog(bytes: Uint8Array): Map<string, ParameterD
       if (!Array.isArray(entries) || entries.length > parameterCatalogLimits.choices) return bad(key)
       return entries.map((entry: unknown) => {
         if (!isObject(entry) || typeof entry[field] !== 'number' || !Number.isFinite(entry[field]) || typeof entry.description !== 'string') return bad(key)
-        if (key === 'values' && type !== 9 && !Number.isInteger(entry[field])) return bad(key)
+        if (key === 'values' && ((type !== 9 && !Number.isInteger(entry[field])) || !inTypeRange(entry[field] as number))) return bad(key)
         return { number: entry[field] as number, description: sanitizeMetadataText(entry.description) }
       })
     }

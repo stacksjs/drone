@@ -111,7 +111,7 @@ export function checkRouteAgainstFence(items: readonly MissionItem[], regions: r
     const from = fromIndex === null ? start : placeOf(fromIndex)!, to = placeOf(toIndex)!
     if (plan[toIndex]!.command === 18 || (fromIndex !== null && plan[fromIndex]!.command === 18)) return report.unchecked.push({ fromIndex, toIndex, reason: 'turns' })
     const [north, east] = flatMap(from)(to)
-    if (Math.hypot(north, east) > longestLegM || Math.abs(to.latitudeDeg) > highestLatitudeDeg) return report.unchecked.push({ fromIndex, toIndex, reason: 'length' })
+    if (Math.hypot(north, east) > longestLegM || Math.abs(from.latitudeDeg) > highestLatitudeDeg || Math.abs(to.latitudeDeg) > highestLatitudeDeg) return report.unchecked.push({ fromIndex, toIndex, reason: 'length' })
     // A map around the middle of the leg keeps its error small, however far the rest of the fence is.
     const map = flatMap({ latitudeDeg: (from.latitudeDeg + to.latitudeDeg) / 2, longitudeDeg: from.longitudeDeg + (((to.longitudeDeg - from.longitudeDeg) % 360 + 540) % 360 - 180) / 2 })
     report.checkedLegs++

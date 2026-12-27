@@ -122,7 +122,8 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
   const wallMs = clock.wallMs ?? Date.now, monotonicMs = clock.monotonicMs ?? (() => performance.now())
   directory(path)
   const file = join(path, 'signing.sqlite'), before = lstatSync(file)
-  if ((lstatSync(path).mode & 0o077) !== 0 || !before.isFile() || before.nlink !== 1 || before.uid !== process.getuid?.() || (before.mode & 0o777) !== 0o600)
+  const dirStat = lstatSync(path)
+  if ((dirStat.mode & 0o077) !== 0 || dirStat.uid !== process.getuid?.() || !before.isFile() || before.nlink !== 1 || before.uid !== process.getuid?.() || (before.mode & 0o777) !== 0o600)
     throw new Error('The signing store must be private to its owner')
   const db = new Database(file, { create: false, strict: true })
   try {
@@ -225,7 +226,8 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
       if (!key) throw new Error('No active signing key')
       let clockFloor = key.clock_floor, ended = false
       const initialWall = wallTicks(wallMs), initialMonotonic = monotonicMs()
-      let wall = initialWall, lastRawWall = initialWall, monotonic = initialMonotonic
+      if (!Number.isFinite(initialMonotonic)) throw new Error('The monotonic clock is invalid when opening a signed session')
+      let wall = initialWall, lastRawWall = initialWall, monotonic = initialMonotonic, lastMonotonicTicks = 0
       if (wall < clockFloor) throw new Error(`The wall clock is behind ${iso(clockFloor)}, the latest time this key was used. Set the clock before signing.`)
       const stored = db.query<{ floor: number }, [number]>('SELECT floor FROM outgoing WHERE link = ?').get(linkId)?.floor ?? -1
       let outgoingFloor = stored, lastOutgoing = stored
@@ -267,18 +269,20 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
         timestamp() {
           if (ended || closed) throw new Error('The signing session is closed')
           const nextWall = wallTicks(wallMs), nextMonotonic = monotonicMs()
-          if (!Number.isFinite(nextMonotonic)) throw new Error('The monotonic clock is invalid during a signed session')
-          const elapsed = (nextMonotonic - monotonic) * 100
-          const expectedStepWall = lastRawWall + Math.floor(elapsed)
-          const expectedMonotonicWall = wall + Math.floor(elapsed)
+          if (!Number.isFinite(nextMonotonic) || nextMonotonic < monotonic) throw new Error('The monotonic clock is invalid during a signed session')
+          const totalMonotonicTicks = Math.floor((nextMonotonic - initialMonotonic) * 100)
+          const stepTicks = totalMonotonicTicks - lastMonotonicTicks
+          const expectedStepWall = lastRawWall + stepTicks
+          const expectedMonotonicWall = wall + stepTicks
           // A large forward or backward step (>60 s between monotonic samples) ends the session,
           // while routine sub-minute NTP slews remain monotonic over multi-week sessions without faulting.
-          if (!(elapsed >= 0) || !Number.isSafeInteger(expectedStepWall) || Math.abs(nextWall - expectedStepWall) > maximumStepTicks) throw new Error('The wall clock stepped during a signed session')
+          if (!(stepTicks >= 0) || !Number.isSafeInteger(expectedStepWall) || Math.abs(nextWall - expectedStepWall) > maximumStepTicks) throw new Error('The wall clock stepped during a signed session')
           const next = Math.max(wall, expectedMonotonicWall, nextWall)
           if (!Number.isSafeInteger(next) || next > maximumTicks) throw new Error('The signing timestamp range is exhausted')
           wall = next
           lastRawWall = nextWall
           monotonic = nextMonotonic
+          lastMonotonicTicks = totalMonotonicTicks
           return BigInt(wall)
         },
         state: {

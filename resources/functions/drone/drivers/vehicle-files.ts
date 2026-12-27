@@ -18,7 +18,7 @@ export const fileRefusal = (code: number) => refusals[code] ?? `error ${code}`
 
 /** Both firmwares end a path at its length, so it must fit one packet without a terminator. */
 export function filePath(path: string) {
-  if (typeof path !== 'string' || !/^[/@][\x20-\x7E]*$/.test(path) || path.length >= vehicleFileLimits.dataBytes || path.split('/').includes('..')) throw new RangeError('Vehicle path must start with / or @, use printable ASCII and stay inside its root')
+  if (typeof path !== 'string' || !/^[/@][\x20-\x7E]*$/.test(path) || path.includes('\\') || path.length >= vehicleFileLimits.dataBytes || path.split('/').some(segment => segment === '.' || segment === '..')) throw new RangeError('Vehicle path must start with / or @, use printable ASCII and stay inside its root')
   return new TextEncoder().encode(path)
 }
 export interface FileRequest { sequence: number, session: number, operation: number, offset?: number, size?: number, data?: Uint8Array }
@@ -51,7 +51,7 @@ export function parseFileEntries(data: Uint8Array): { count: number, files: Driv
   for (const entry of entries) {
     const kind = entry[0], [name = '', size, ...rest] = entry.slice(1).split('\t')
     if (kind === 'S' || entry === 'D.' || entry === 'D..') continue
-    if ((kind !== 'F' && kind !== 'D') || !name || name === '.' || name === '..' || name.includes('/') || rest.length || (kind === 'F') !== (size !== undefined) || size !== undefined && (!/^\d{1,10}$/.test(size) || Number(size) > 0xFFFFFFFF)) throw new Error('Invalid directory entry')
+    if ((kind !== 'F' && kind !== 'D') || !name || name === '.' || name === '..' || name.includes('/') || name.includes('\\') || /[\x00-\x1F\x7F-\x9F]/.test(name) || rest.length || (kind === 'F') !== (size !== undefined) || size !== undefined && (!/^\d{1,10}$/.test(size) || Number(size) > 0xFFFFFFFF)) throw new Error('Invalid directory entry')
     files.push({ name, kind: kind === 'F' ? 'file' : 'directory', sizeBytes: size === undefined ? null : Number(size) })
   }
   return { count: entries.length, files }
@@ -81,6 +81,7 @@ export async function downloadVehicleFile(protocol: Pick<AutopilotProtocol, 'rea
     const complete = part.ended || offset + part.bytes.length === part.sizeBytes
     if (once && !complete) throw new RangeError('Generated file does not fit in one read')
     if (!once && part.ended && offset + part.bytes.length !== part.sizeBytes) throw new Error('File ended before its declared size')
+    if (!once && !part.ended && part.bytes.length === 0 && offset < part.sizeBytes) throw new Error('File read made no progress')
     sizeBytes = once ? part.bytes.length : part.sizeBytes
     checksum = fileChecksum(part.bytes, checksum)
     const next = { offset: offset + part.bytes.length, sizeBytes, checksum }
