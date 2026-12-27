@@ -1,5 +1,6 @@
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { wrapAngleRad } from '../../internal/math'
+import { createVehicleControllerClock } from '../clock'
 import { createVehicleMeasurementQualifier, vehicleReference } from '../measurements'
 import { numericPacket } from './packets'
 import { createVtolHoverController } from './hover-controller'
@@ -7,6 +8,7 @@ import { createVtolHoverController } from './hover-controller'
 /** Hover-only adapter on the shared mission/authority runtime. No wing transition policy. */
 export function createVtolVehicleHoverController(): VehicleController {
   const hover = createVtolHoverController({ headingAlignment: 'initial-simulation-north' }), qualifier = createVehicleMeasurementQualifier('vtol')
+  const clock = createVehicleControllerClock(60)
   let fault = '', hasFlown = false
   let modeEvent = '', modeSignature = '', hoverStableSince: number | null = null, observedStableSince: number | null = null, confirmedEvent = '', headingRad = 0
   function output(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput {
@@ -14,8 +16,11 @@ export function createVtolVehicleHoverController(): VehicleController {
   }
   return {
     step(c) {
+      if (!clock.step(c.nowMs, c.enabled).ok) fault ||= 'vtol-hover-clock-gap'
       if (!c.enabled) {
         hover.reset()
+        hoverStableSince = null
+        observedStableSince = null
         return output(c, [0, 0, 0, 0, 0, 0, 0, 0], fault || 'authority-disabled', true)
       }
       if (fault) return output(c, [0, 0, 0, 0, 0, 0, 0, 0], fault, true)

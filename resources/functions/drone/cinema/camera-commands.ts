@@ -145,10 +145,13 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
       const validTimecode = ack?.captureTimecode === undefined || (
         typeof ack.captureTimecode === 'string'
         && (() => {
-          const match = /^(\d{2}):(\d{2}):(\d{2})[:;](\d{2})$/.exec(ack.captureTimecode)
+          const match = /^(\d{2}):(\d{2}):(\d{2})([:;])(\d{2})$/.exec(ack.captureTimecode)
           if (!match) return false
-          const [h, m, s, f] = [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])]
-          return h < 24 && m < 60 && s < 60 && f < 60
+          const [h, m, s, f] = [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[5])]
+          const dropFrame = match[4] === ';'
+          if (h >= 24 || m >= 60 || s >= 60) return false
+          if (dropFrame) return f < 30 && !(s === 0 && m % 10 !== 0 && f < 2)
+          return f < 60
         })()
       )
       if (!record || !Number.isFinite(ack.cameraClockUs) || ack.cameraClockUs < 0 || !validTimecode) { rejected.unknown++; return 'unknown' }
@@ -170,7 +173,7 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     vehicleTimeOf(cameraClockUs: number): { vehicleMs: number, uncertaintyMs: number } | null {
       if (!Number.isFinite(cameraClockUs) || cameraClockUs < 0) return null
       const map = clockMap()
-      return map ? { vehicleMs: (cameraClockUs / 1000 - map.offsetMs) / map.rate, uncertaintyMs: map.uncertaintyMs } : null
+      return map ? { vehicleMs: (cameraClockUs / 1000 - map.offsetMs) / map.rate, uncertaintyMs: map.uncertaintyMs / map.rate } : null
     },
     clockMap,
     records: () => [...records.values()].map(r => ({ ...r, attempts: [...r.attempts] })),
@@ -180,8 +183,14 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
 
 export type TimecodeRate = 24 | 25 | 30 | 50 | 60 | '29.97df'
 
+const validTimecodeRates: readonly TimecodeRate[] = [24, 25, 30, 50, 60, '29.97df']
+function assertTimecodeRate(rate: TimecodeRate) {
+  if (!validTimecodeRates.includes(rate)) throw new RangeError('Invalid timecode frame rate')
+}
+
 /** SMPTE timecode for a frame count; 29.97 drop-frame skips frames 0 and 1 of each minute but every tenth. */
 export function frameToTimecode(frame: number, rate: TimecodeRate): string {
+  assertTimecodeRate(rate)
   if (!Number.isSafeInteger(frame) || frame < 0) throw new RangeError('Invalid frame count')
   const pad = (n: number) => String(n).padStart(2, '0')
   if (rate === '29.97df') {
@@ -193,6 +202,7 @@ export function frameToTimecode(frame: number, rate: TimecodeRate): string {
 }
 
 export function timecodeToFrame(timecode: string, rate: TimecodeRate): number {
+  assertTimecodeRate(rate)
   const match = /^(\d{2}):(\d{2}):(\d{2})([:;])(\d{2})$/.exec(timecode)
   if (!match || (match[4] === ';') !== (rate === '29.97df')) throw new RangeError('Invalid timecode')
   const [h, m, s, f] = [match[1], match[2], match[3], match[5]].map(Number) as [number, number, number, number]
@@ -203,4 +213,7 @@ export function timecodeToFrame(timecode: string, rate: TimecodeRate): number {
 }
 
 /** Frames per second as a real number. */
-export const timecodeFps = (rate: TimecodeRate) => (rate === '29.97df' ? 30000 / 1001 : rate)
+export const timecodeFps = (rate: TimecodeRate) => {
+  assertTimecodeRate(rate)
+  return rate === '29.97df' ? 30000 / 1001 : rate
+}

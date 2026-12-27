@@ -191,7 +191,7 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
       const landing = phase === 'hover' && c.mission.state === 'running' && c.mission.taskKind === 'land'
       if (landing && landingTask !== c.mission.taskId) { landingTask = c.mission.taskId; approachDownM = position![2] }
       const pausedContact = phase === 'hover' && c.mission.state === 'paused' && values.onSurface === true && values.stopped === true
-      const exceeded = vtolEnvelopeLimit({ unexpectedContact: values.onSurface === true && !landing && !pausedContact, airspeedMps: speed, rollRad: roll, pitchRad: pitch, alphaRad: alpha, betaRad: beta, altitudeErrorM: phase === 'hover' ? 0 : position![2] - request!.positionM[2] })
+      const exceeded = vtolEnvelopeLimit({ unexpectedContact: values.onSurface === true && !landing && !pausedContact, airspeedMps: speed, rollRad: roll, pitchRad: pitch, alphaRad: alpha, betaRad: beta, altitudeErrorM: phase === 'hover' ? 0 : position![2] - (phase === 'cruise' ? target![2] : request!.positionM[2]) })
       if (exceeded) return neutral(c, exceeded)
       if (landing && measurement!.values.onSurface || pausedContact) return output(c, [0, 0, 0, 0, 0, 0, 0, 0], pausedContact ? 'ground-paused' : 'vertical-contact')
       const capturedRelative: SensorVector = [speed * Math.cos(alpha) * Math.cos(beta), speed * Math.sin(beta), speed * Math.sin(alpha) * Math.cos(beta)]
@@ -203,6 +203,7 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
         const source = Math.min(measurement!.capturedAtMs, c.measurementPose!.positionCapturedAtMs, c.measurementPose!.attitudeCapturedAtMs, c.measurementPose!.gyroCapturedAtMs)
         if (source >= request!.issuedAtMs && c.nowMs - source <= 120 || c.nowMs - request!.issuedAtMs > 220) {
           backForecast = forecastVtolBackCapture(c, request!, { positionM: position!, velocityMps: velocity!, quaternionWxyz: q!, angularRateRadS: rates! }, airNed, () => control.forkForForecast(c.nowMs))
+          if (backForecast.status === 'predicted') lastPlanningFreshAt = c.nowMs
           approachUntilMs = backForecast.brakeAtMs ?? request!.expiresAtMs
           forecastUpdated = true
         }
@@ -217,7 +218,7 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
           if (Math.hypot(...motion.windMps!) + motion.sampleRadiusMps! > vtolBackCaptureModel.maximumWindMps || Math.hypot(...motion.windMps!.map((n, i) => n - backForecast!.windMps![i]!)) + motion.sampleRadiusMps! > backForecast.windSampleRadiusMps!) invalid ||= 'forecast-wind-changed'
           lastPlanningSource = motion.sourceCapturedAtMs; lastPlanningFreshAt = c.nowMs
         }
-        else if (lastPlanningFreshAt !== null && c.nowMs - lastPlanningFreshAt > 120) invalid ||= 'capture-motion-stale'
+        else if (c.nowMs - (lastPlanningFreshAt ?? backForecast.atMs) > 120) invalid ||= 'capture-motion-stale'
         invalid ||= resources.reason
         if (invalid) {
           backForecast = { ...backForecast, status: 'uncertain', reason: invalid, monitor: { observedAtMs: c.nowMs, sourceCapturedAtMs: motion.sourceCapturedAtMs, windMps: motion.windMps, windSampleRadiusMps: motion.sampleRadiusMps, battery: resources.battery, requiredWh: resources.requiredWh } }

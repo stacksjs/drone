@@ -59,6 +59,11 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
         speedRate = 0
         lift = 0
         lastThrottle = 0
+        loiterCenter = null
+        landingHeading = null
+        approach = null
+        landingContact = false
+        lastTask = ''
         return output(c, [0, 0, 0, 0, 1], fault || 'authority-disabled', true)
       }
       if (fault) return output(c, [0, 0, 0, 0, 1], fault, true)

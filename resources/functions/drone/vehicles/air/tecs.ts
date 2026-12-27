@@ -112,10 +112,11 @@ export function createTecs(config = tecsConfig) {
       const balanceRateDemand = g * climbDemand * (2 - speedWeight) - speed * accelerationDemand * speedWeight
       const balanceRate = g * input.climbRateMps * (2 - speedWeight) - speed * speedRate * speedWeight
       const balanceRateError = balanceRateDemand - balanceRate
-      const unclampedPitch = input.trimPitchRad + balanceRateDemand / (g * speed) + cfg.pitchDamping * balanceRateError + pitchIntegral
+      const pitchFeedforward = (2 - speedWeight) * climbDemand / speed - accelerationDemand / g
+      const unclampedPitch = input.trimPitchRad + pitchFeedforward + cfg.pitchDamping * balanceRateError + pitchIntegral
       if ((unclampedPitch < cfg.maximumPitchRad || balanceRateError < 0) && (unclampedPitch > cfg.minimumPitchRad || balanceRateError > 0))
         pitchIntegral = clamp(pitchIntegral + cfg.pitchIntegralGain * balanceRateError * dt, -cfg.pitchIntegralLimit, cfg.pitchIntegralLimit)
-      const pitchRad = clamp(input.trimPitchRad + balanceRateDemand / (g * speed) + cfg.pitchDamping * balanceRateError + pitchIntegral, cfg.minimumPitchRad, cfg.maximumPitchRad)
+      const pitchRad = clamp(input.trimPitchRad + pitchFeedforward + cfg.pitchDamping * balanceRateError + pitchIntegral, cfg.minimumPitchRad, cfg.maximumPitchRad)
       return { throttle, pitchRad, speedWeight, underspeed, totalEnergyRateErrorWKg: totalRateError, balanceRateErrorWKg: balanceRateError }
     },
   }

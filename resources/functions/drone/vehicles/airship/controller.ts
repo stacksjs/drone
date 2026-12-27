@@ -85,7 +85,8 @@ export function createAirshipController(): VehicleController {
       const vdCommand = Math.max(landing ? k.touchdownMps : -k.climbMps, Math.min(k.descentMps, k.verticalGain * (downM - pd)))
       const vdError = vdCommand - vd
       const grounded = m.values.onSurface === true && target[2] >= 0
-      if (!grounded) heavinessN = clamp(heavinessN - k.heavinessGain * vdError * dt, k.heavinessLimitN)
+      if (grounded) return result(c, neutral, c.mission.state === 'paused' ? 'airship-paused-hold' : 'airship-landed-neutral', false)
+      heavinessN = clamp(heavinessN - k.heavinessGain * vdError * dt, k.heavinessLimitN)
       const upN = heavinessN - heaveMass * k.heaveGain * vdError
       // Wind is ground velocity minus the anemometer's air velocity rotated to NED, filtered against gusts and turns.
       const yaw = a.eulerRad[2], c0 = Math.cos(yaw), s0 = Math.sin(yaw), airSurge = Number(m.values.surgeAirspeedMps), airSway = Number(m.values.swayAirspeedMps)

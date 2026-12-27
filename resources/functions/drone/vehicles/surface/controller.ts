@@ -41,7 +41,7 @@ export function createSurfaceController(): VehicleController {
       if (Math.abs(roll) > surfaceControlEnvelope.maxRollRad || Math.abs(pitch) > surfaceControlEnvelope.maxPitchRad) throw new Error('surface-attitude-envelope')
       // Slant range projected by capture-time attitude when matched, else current tilt, less keel draft.
       const pose = c.measurementPose
-      const beamVertical = pose && pose.reference === m.reference && pose.capturedAtMs === m.capturedAtMs && Array.isArray(pose.quaternionWxyz) && pose.quaternionWxyz.length === 4 && pose.quaternionWxyz.every(Number.isFinite)
+      const beamVertical = pose && pose.reference === m.reference && pose.capturedAtMs === m.capturedAtMs && Array.isArray(pose.quaternionWxyz) && pose.quaternionWxyz.length === 4 && pose.quaternionWxyz.every(Number.isFinite) && Math.abs(Math.hypot(...pose.quaternionWxyz) - 1) <= 1e-6
         ? 1 - 2 * (pose.quaternionWxyz[1]! * pose.quaternionWxyz[1]! + pose.quaternionWxyz[2]! * pose.quaternionWxyz[2]!)
         : Math.cos(roll) * Math.cos(pitch)
       const underKeel = Number(m.values.travelTimeS) * Number(m.values.soundSpeedMps) / 2 * Math.max(0, beamVertical) - (surfaceHullMotion.keelDraftM - Number(m.values.draftM))

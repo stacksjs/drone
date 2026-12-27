@@ -123,7 +123,17 @@ export function createSwashplateServos(profile: SwashplateProfile = ccpm120Swash
       const servosRad = target.servosRad.map((n, i) => previous[i]! + Math.min(step, Math.max(-step, n - previous[i]!))) as [number, number, number]
       const rateLimited = servosRad.some((n, i) => n !== target.servosRad[i])
       last = servosRad; lastMs = nowMs
-      return { ...target, servosRad, achieved: unmixSwashplate(cfg, servosRad), rateLimited }
+      const achieved = unmixSwashplate(cfg, servosRad)
+      if (!rateLimited) return { ...target, servosRad, achieved, rateLimited }
+      const cmdCyclic = Math.hypot(command[1], command[2])
+      const achCyclic = Math.hypot(achieved[1], achieved[2])
+      return {
+        servosRad,
+        achieved,
+        cyclicScale: cmdCyclic > 1e-9 ? Math.min(1, Math.max(0, achCyclic / cmdCyclic)) : 1,
+        collectiveClamped: Math.abs(achieved[0] - command[0]) > 1e-9,
+        rateLimited,
+      }
     },
     reset() { last = null; lastMs = null },
   }

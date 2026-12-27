@@ -46,14 +46,18 @@ export function createMultirotorSession(motion?: { nominalMassKg: number, horizo
         const rate = context.controlRate
         if (context.enabled && (!rate || rate.evidence !== 'modeled-qualified-imu' || rate.reference !== vehicleReference(context.estimate)
           || !Array.isArray(rate.angularRateRadS) || rate.angularRateRadS.length !== 3 || ![0, 1, 2].every(i => Object.hasOwn(rate.angularRateRadS, i) && Number.isFinite(rate.angularRateRadS[i])))) fault ??= 'quad-rate-unqualified'
-        const output = controller.step({ kind: 'simulation', nowMs: context.nowMs, enabled: context.enabled && fault === null, estimate: context.estimate,
+        const measurement = context.measurement
+        // A mission paused before takeoff or landed waits with motors off and controller integrators reset.
+        const contact = context.enabled && fault === null && context.estimate.health.tilt && context.estimate.health.localPosition
+          && (context.mission.taskKind === 'land' || context.mission.state === 'paused' || context.mission.payload?.operation === 'material-receive')
+          && measurement?.vehicle === 'quadcopter' && measurement.evidence === 'modeled-vehicle-sensors'
+          && measurement.reference === rate?.reference && measurement.capturedAtMs <= context.nowMs && context.nowMs - measurement.capturedAtMs <= 120
+          && measurement.receivedAtMs <= context.nowMs && measurement.values.onSurface === true
+        const output = controller.step({ kind: 'simulation', nowMs: context.nowMs, enabled: context.enabled && fault === null && !contact, estimate: context.estimate,
           angularRateRadS: rate?.angularRateRadS ?? [0, 0, 0], rateCapturedAtMs: rate?.capturedAtMs ?? -Infinity,
           target: { positionM: context.mission.targetM ?? [0, 0, 0], yawRad: context.targetYawRad ?? 0, issuedAtMs: context.nowMs } })
-        const measurement = context.measurement
-        // A mission paused before takeoff waits with its motors off instead of hovering against the ground.
-        const contact = !output.inhibited && (context.mission.taskKind === 'land' || context.mission.state === 'paused' || context.mission.payload?.operation === 'material-receive') && measurement?.vehicle === 'quadcopter' && measurement.evidence === 'modeled-vehicle-sensors'
-          && measurement.reference === rate?.reference && measurement.capturedAtMs <= context.nowMs && context.nowMs - measurement.capturedAtMs <= 120 && measurement.receivedAtMs <= context.nowMs && measurement.values.onSurface === true
-        return { kind: 'simulated-vehicle-control', vehicle: 'quadcopter', atMs: context.nowMs, actuators: contact ? [0, 0, 0, 0] : [...output.motorsN], inhibited: fault !== null || output.inhibited, reason: fault ?? (contact ? 'quad-qualified-contact' : output.reason), physicalFlightEnabled: false, boardOutputsInhibited: true }
+        const grounded = contact && fault === null
+        return { kind: 'simulated-vehicle-control', vehicle: 'quadcopter', atMs: context.nowMs, actuators: grounded ? [0, 0, 0, 0] : [...output.motorsN], inhibited: fault !== null || (!grounded && output.inhibited), reason: fault ?? (grounded ? 'quad-qualified-contact' : output.reason), physicalFlightEnabled: false, boardOutputsInhibited: true }
       } }
     },
     renderMeasurement(state, atMs, reference) {

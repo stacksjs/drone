@@ -85,9 +85,11 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
         if (dt <= 0 || dt > 0.14 || Math.abs(left) > 0.7 || Math.abs(right) > 0.7) return invalid('ground-encoder-jump')
         wheelSpeed = (left + right) / (2 * dt); wheelYawRate = (left - right) / (dt * cfg.trackM)
         if (!Number.isFinite(wheelSpeed) || Math.abs(wheelSpeed) > 5 || !Number.isFinite(wheelYawRate)) return invalid('ground-speed-envelope')
-        position = [position[0] + (left + right) / 2 * Math.cos(yaw), position[1] + (left + right) / 2 * Math.sin(yaw), 0]
-        // GNSS bounds drift; encoder increments are not treated as slip-free truth.
-        position = position.map((n, i) => 0.8 * n + 0.2 * p.positionM[i]!) as [number, number, number]
+        position = [
+          0.8 * (position[0] + (left + right) / 2 * Math.cos(yaw)) + 0.2 * p.positionM[0]!,
+          0.8 * (position[1] + (left + right) / 2 * Math.sin(yaw)) + 0.2 * p.positionM[1]!,
+          0,
+        ]
       }
       if (!previous || packet.sequence !== previous.sequence) {
         previous = structuredClone(packet); signature = null
