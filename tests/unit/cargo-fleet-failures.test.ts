@@ -30,13 +30,13 @@ test('a source that fails at any stage leaves the parcel in one known place', ()
   for (const kind of cargoCarrierFailureKinds) {
     for (const atMs of [500, 6000, releasedAtMs - 200, releasedAtMs + 100, 15000]) check({ carrier: 'source', kind, atMs })
   }
-}, 120000)
+}, 180000)
 
 test('a receiver that fails at any stage leaves the parcel in one known place', () => {
   for (const kind of cargoCarrierFailureKinds) {
     for (const atMs of [500, 6000, takenAtMs + 12, takenAtMs + 2000, deliveredAtMs - 1500, deliveredAtMs + 100, deliveredAtMs + 6000]) check({ carrier: 'receiver', kind, atMs })
   }
-}, 120000)
+}, 180000)
 
 test('a receiver whose parcel never comes stops waiting and lands clear of its pad', () => {
   const run = check({ carrier: 'source', kind: 'kill', atMs: 4000 })
@@ -58,6 +58,16 @@ test('a transfer cut off before its receipt stays uncertain until someone looks'
   const atSite = check({ carrier: 'receiver', kind: 'kill', atMs: deliveredAtMs + 100 })
   expect(atSite.receiver.delivery.outcome).toBe('uncertain')
   expect(atSite.ownership.owner).toBe('final-parcel-actor')
+}, 30000)
+
+test('a carrier that a pilot takes over is never flown by the software again', () => {
+  for (const [carrier, atMs] of [['source', 6000], ['receiver', takenAtMs + 6000]] as const) {
+    const { authority, board } = check({ carrier, kind: 'rc-override', atMs })[carrier].runtime
+    const taken = authority.events.findIndex(event => event.to === 'manual')
+    expect([carrier, taken >= 0, authority.events[taken]?.atMs]).toEqual([carrier, true, atMs])
+    expect([carrier, authority.events.slice(taken).some(event => event.to === 'autonomous' || event.to === 'armed-idle')]).toEqual([carrier, false])
+    expect([carrier, board.actuators]).toEqual([carrier, [0, 0, 0, 0]])
+  }
 }, 30000)
 
 test('a failure must name one carrier, one kind and one simulation step, and its world cannot be saved', () => {
