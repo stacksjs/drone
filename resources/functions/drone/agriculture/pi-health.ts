@@ -1,5 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { release } from 'node:os'
 import type { PiMemory } from './pi-memory'
@@ -34,14 +33,6 @@ export function piMeasurements(mask: number, socCelsius: number, externalVolts: 
     historical: flags.filter((_, bit) => mask & (1 << (bit + 16))),
     unknownBits: (mask & ~0x000f000f) >>> 0,
   }
-}
-
-function readFirmware(...args: string[]) {
-  const result = spawnSync('/usr/bin/vcgencmd', args, {
-    encoding: 'utf8', timeout: 3000, killSignal: 'SIGKILL', maxBuffer: 4096, env: { LC_ALL: 'C' },
-  })
-  if (result.error || result.status !== 0 || result.stderr) invalid()
-  return result.stdout
 }
 
 function readFirmwareAsync(...args: string[]): Promise<string> {
@@ -96,15 +87,11 @@ export async function observeAsync() {
   return { ...piReading(status, temperature, supply), memory: piMemory(meminfo) }
 }
 
-function observe() {
-  const temperature = readFirmware('measure_temp')
-  const supply = readFirmware('pmic_read_adc', 'EXT5V_V')
-  return { ...piReading(readFirmware('get_throttled'), temperature, supply), memory: piMemory(readFileSync('/proc/meminfo', 'utf8')) }
-}
+type BenchReading = ReturnType<typeof piMeasurements> & { memory: PiMemory }
 
-export function piSnapshots(read: typeof observe, now: () => number) {
+export function piSnapshots(read: () => BenchReading, now: () => number) {
   const start = now()
-  const samples: Array<ReturnType<typeof observe> & { phase: Phase, elapsedMs: number }> = []
+  const samples: Array<BenchReading & { phase: Phase, elapsedMs: number }> = []
   return {
     sample(phase: Phase) {
       if (phase !== phases[samples.length]) invalid()
@@ -128,11 +115,6 @@ export function piSnapshots(read: typeof observe, now: () => number) {
       }
     },
   }
-}
-
-function boardModel() {
-  if (process.platform !== 'linux' || process.arch !== 'arm64' || process.getuid?.() === 0) invalid()
-  return piBoard(readFileSync('/proc/device-tree/model', 'utf8'))
 }
 
 type PowerCell = 'max_current' | 'usb_max_current_enable' | 'usb_over_current_detected' | 'power_reset'
@@ -185,7 +167,7 @@ export function piBootPower(read: (key: PowerProperty) => Uint8Array | null) {
   }
 }
 
-export function piBenchMonitor(model: string, bootPower: ReturnType<typeof piBootPower>, read: typeof observe, now: () => number) {
+export function piBenchMonitor(model: string, bootPower: ReturnType<typeof piBootPower>, read: () => BenchReading, now: () => number) {
   const snapshots = piSnapshots(read, now)
   snapshots.sample('before')
   return {
@@ -201,18 +183,6 @@ export function piBenchMonitor(model: string, bootPower: ReturnType<typeof piBoo
       return { kind: 'pi5-bench-snapshots-v4', model, kernel: release(), bootPower, ...summary, reviewRequired }
     },
   }
-}
-
-export function startPiHealth() {
-  const model = boardModel()
-  const bootPower = piBootPower((key) => {
-    try { return readFileSync('/proc/device-tree/chosen/power/' + key) }
-    catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
-      throw error
-    }
-  })
-  return piBenchMonitor(model, bootPower, observe, () => performance.now())
 }
 
 // Only replay of v1 manifests can omit memory.
@@ -260,13 +230,9 @@ export function piSeriesMonitor(model: string, read: () => SeriesReading, now: (
   }
 }
 
-export function startPiSeriesHealth() {
-  return piSeriesMonitor(boardModel(), observe, () => performance.now())
-}
-
-export async function piBenchMonitorAsync(model: string, bootPower: ReturnType<typeof piBootPower>, read: () => Promise<ReturnType<typeof observe>>, now: () => number) {
+export async function piBenchMonitorAsync(model: string, bootPower: ReturnType<typeof piBootPower>, read: () => Promise<BenchReading>, now: () => number) {
   const start = now()
-  const samples: Array<ReturnType<typeof observe> & { phase: Phase, elapsedMs: number }> = []
+  const samples: Array<BenchReading & { phase: Phase, elapsedMs: number }> = []
   async function sample(phase: Phase) {
     if (phase !== phases[samples.length]) invalid()
     const reading = await read()
@@ -355,3 +321,6 @@ export async function startPiSeriesHealthAsync() {
   const model = piBoard(await readFile('/proc/device-tree/model', 'utf8'))
   return piSeriesMonitorAsync(model, observeAsync, () => performance.now())
 }
+
+export const startPiHealth = startPiHealthAsync
+export const startPiSeriesHealth = startPiSeriesHealthAsync

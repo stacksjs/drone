@@ -7,17 +7,25 @@ import { groupLimit, reportBytes, sessionOutcomes, trialGroup } from './trial-su
 
 function invalid(): never { throw new Error('Invalid private trial folder') }
 
-async function directory(path: string) {
-  if (!(await lstat(path)).isDirectory()) invalid()
-  return opendir(path)
+async function readDirectoryEntries(path: string) {
+  const before = await lstat(path)
+  if (before.isSymbolicLink() || !before.isDirectory()) invalid()
+  const entries = []
+  for await (const entry of await opendir(path)) {
+    if (entry.isSymbolicLink()) invalid()
+    entries.push(entry)
+  }
+  const after = await lstat(path)
+  if (after.isSymbolicLink() || !after.isDirectory() || after.dev !== before.dev || after.ino !== before.ino) invalid()
+  return entries
 }
 
 // Each declared session needs its own directory, even when no files were saved.
 // Reject stray downloads, including duplicates renamed by the browser.
 async function checkDownloads(path: string) {
-  for await (const entry of await directory(path)) {
+  for (const entry of await readDirectoryEntries(path)) {
     if (entry.isDirectory() && entry.name === 'soil') {
-      for await (const item of await directory(join(path, 'soil'))) {
+      for (const item of await readDirectoryEntries(join(path, 'soil'))) {
         if (!item.isFile() || !['200.json', '450.json'].includes(item.name)) invalid()
       }
     }
@@ -28,7 +36,7 @@ async function checkDownloads(path: string) {
 export async function reviewTrialFolder(path: string, kit?: string, returns?: string) {
   const root = resolve(path)
   const fileNames: string[] = []
-  for await (const file of await directory(root)) {
+  for (const file of await readDirectoryEntries(root)) {
     if (!file.isFile() || !file.name.endsWith('.json') || fileNames.length >= groupLimit) invalid()
     fileNames.push(file.name)
   }
@@ -43,7 +51,7 @@ export async function reviewTrialFolder(path: string, kit?: string, returns?: st
   if (!kit || !returns || summary.profile !== groundProfile) invalid()
   const downloads = resolve(returns)
   const expected = new Set(names)
-  for await (const entry of await directory(downloads)) {
+  for (const entry of await readDirectoryEntries(downloads)) {
     if (!entry.isDirectory() || !expected.delete(entry.name)) invalid()
   }
   if (expected.size) invalid()

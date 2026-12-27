@@ -520,7 +520,9 @@ export async function registerRgbCampaign(routePath: string, campaignPath: strin
 async function verifiedCampaign(directory: string, digest: string, inspection?: Inspection) {
   if (!directory || typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) invalid()
   const root = resolve(directory), images = join(root, 'images')
-  if (!(await lstat(root)).isDirectory() || !(await lstat(images)).isDirectory()) invalid()
+  const rootBefore = await lstat(root)
+  const imagesBefore = await lstat(images)
+  if (rootBefore.isSymbolicLink() || !rootBefore.isDirectory() || imagesBefore.isSymbolicLink() || !imagesBefore.isDirectory()) invalid()
   const saved = await readBytes(join(root, 'manifest.json'), completedArtifactLimits.manifestBytes, 1)
   if (pestHash(saved) !== digest) invalid()
   const parsedManifest = parseJsonSafe(saved.toString('utf8'), invalid)
@@ -534,10 +536,14 @@ async function verifiedCampaign(directory: string, digest: string, inspection?: 
   for (const prefix of ['', 'images/']) {
     for await (const entry of await opendir(join(root, prefix))) {
       const path = prefix + entry.name
-      if (!expected.delete(path) || !(path === 'images' ? entry.isDirectory() : entry.isFile())) invalid()
+      if (entry.isSymbolicLink() || !expected.delete(path) || !(path === 'images' ? entry.isDirectory() : entry.isFile())) invalid()
     }
   }
   if (expected.size) invalid()
+  const rootAfter = await lstat(root)
+  const imagesAfter = await lstat(images)
+  if (rootAfter.isSymbolicLink() || !rootAfter.isDirectory() || rootAfter.dev !== rootBefore.dev || rootAfter.ino !== rootBefore.ino
+    || imagesAfter.isSymbolicLink() || !imagesAfter.isDirectory() || imagesAfter.dev !== imagesBefore.dev || imagesAfter.ino !== imagesBefore.ino) invalid()
   // Recheck the saved files in bounded chunks and read one byte beyond each expected end.
   const scratch = Buffer.alloc(128 * 1024)
   for (const file of files) {

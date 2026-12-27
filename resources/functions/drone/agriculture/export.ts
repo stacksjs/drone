@@ -13,35 +13,39 @@ export interface PrecomputedAgricultureExport {
   layerJson?: string
 }
 const brandedAgricultureExports = new WeakMap<PrecomputedAgricultureExport, {
-  run: AgricultureRun
+  callerRun: AgricultureRun
+  privateRun: AgricultureRun
   recording: string
   layer: AgricultureLayer
   layerJson: string
 }>()
 /** Validate, encode, and process a run once so internal callers can reuse the verified buffers without bypassing validation. */
 export function preparePrecomputedAgricultureExport(input: AgricultureRun, options: { recordingMaxBytes?: number, layerMaxBytes?: number } = {}): { run: AgricultureRun, precomputed: PrecomputedAgricultureExport & { layerJson: string } } {
-  const run = validateAgricultureRun(input)
-  const recording = encodeValidatedAgricultureRun(run)
+  const privateRun = validateAgricultureRun(input)
+  const recording = encodeValidatedAgricultureRun(privateRun)
   const recordingLimit = options.recordingMaxBytes ?? agricultureEvidenceLimits.recordingBytes
   if (Buffer.byteLength(recording, 'utf8') > recordingLimit) throw new RangeError('Agriculture recording resource bound')
-  const layer = processValidatedAgriculture(run)
+  const layer = processValidatedAgriculture(privateRun)
   const layerJson = json(layer)
   const layerLimit = options.layerMaxBytes ?? 16 * 1024 * 1024
   if (Buffer.byteLength(layerJson, 'utf8') > layerLimit) throw new RangeError('Agriculture layer resource bound')
+  const callerRun = structuredClone(privateRun)
   const precomputed = { recording, layer, layerJson }
-  brandedAgricultureExports.set(precomputed, { run, recording, layer, layerJson })
-  return { run, precomputed }
+  brandedAgricultureExports.set(precomputed, { callerRun, privateRun, recording, layer, layerJson })
+  return { run: callerRun, precomputed }
 }
 /** Compute the exact version 1 dataset files and manifest for publication or readback. */
 export async function buildAgricultureDataset(input: AgricultureRun, declarations: readonly LivestockObservation[] = [], precomputed?: PrecomputedAgricultureExport) {
   const trusted = precomputed ? brandedAgricultureExports.get(precomputed) : undefined
-  const reuse = trusted && trusted.run === input && declarations.length === 0 ? trusted : undefined
+  const reuse = trusted && trusted.callerRun === input && declarations.length === 0 ? trusted : undefined
   const prepared = reuse
-    ? { run: reuse.run, observations: [] as LivestockObservation[], recording: reuse.recording }
+    ? { run: reuse.privateRun, observations: [] as LivestockObservation[], recording: reuse.recording }
     : await prepareAgricultureExport(input, declarations)
   const { run, observations, recording } = prepared
+  if (Buffer.byteLength(recording, 'utf8') > agricultureEvidenceLimits.recordingBytes) throw new RangeError('Agriculture recording resource bound')
   const layer = reuse ? reuse.layer : processValidatedAgriculture(run)
   const layerJson = reuse ? reuse.layerJson : json(layer)
+  if (Buffer.byteLength(layerJson, 'utf8') > 16 * 1024 * 1024) throw new RangeError('Agriculture layer resource bound')
   const entries: { path: string, contents: string | Uint8Array }[] = [
     { path: 'recording.json', contents: recording },
     { path: 'livestock-observations.json', contents: json(observations) },

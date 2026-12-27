@@ -30,22 +30,29 @@ export async function writeSurveyDataset(directory: string, input: SurveyRun) {
 
 export async function encodeSurveyDataset(input: SurveyRun) {
   validateSurveyDataset(input)
-  // Detach metadata upfront without duplicating all RGBA frame buffers simultaneously in RAM.
+  // Snapshot all validated scalars, metadata and RGBA buffers synchronously before the first await.
+  const version = input.version
+  const evidence = input.evidence
+  const status = input.status
+  const reason = input.reason
+  const boardNeutral = input.boardNeutral
+  const readoutUs = version === 2 ? input.readoutUs : undefined
   const plan = structuredClone(input.plan)
   const mission = structuredClone(input.mission)
   const trace = structuredClone(input.trace)
   const path = structuredClone(input.path)
   const captureMeta = input.captures.map(capture => structuredClone(Object.fromEntries(Object.entries(capture).filter(([key]) => key !== 'rgba')) as Omit<SurveyRun['captures'][number], 'rgba'>))
+  const rgbaSnapshots = input.captures.map(capture => new Uint8Array(capture.rgba))
   const quality = surveyQualityValidated({ ...input, plan, mission, trace, path })
   const encoded: { filename: string, bytes: Uint8Array }[] = []
   const images: Record<string, unknown>[] = []
   let encodedBytes = 0
   // Validate and encode one frame at a time before touching the destination.
-  for (let i = 0; i < input.captures.length; i++) {
-    const capture = input.captures[i]!
+  for (let i = 0; i < captureMeta.length; i++) {
+    const rgba = rgbaSnapshots[i]!
     const metadata = captureMeta[i]!
     const image = createImageData(metadata.width, metadata.height, { hasAlpha: true, bitDepth: 8 })
-    image.data.set(capture.rgba)
+    image.data.set(rgba)
     const bytes = await encode(image, 'png')
     encodedBytes += bytes.length
     if (encodedBytes > surveyDatasetLimits.rawBytes) throw new SurveyCollectionLimit('png', encodedBytes, surveyDatasetLimits.rawBytes, 'Encoded survey dataset exceeds resource bound')
@@ -54,15 +61,15 @@ export async function encodeSurveyDataset(input: SurveyRun) {
   }
   const planJson = JSON.stringify(plan), traceJson = JSON.stringify(trace)
   const manifest = {
-    version: input.version, evidence: input.evidence, physicalFlightEnabled: false, collectionOnly: true, reconstructionPerformed: false,
+    version, evidence, physicalFlightEnabled: false, collectionOnly: true, reconstructionPerformed: false,
     physicalAccuracyVerified: false, contentAuthentication: 'unsigned-content-hashes',
     persistence: { protocol: 'exclusive-files-and-directory-fsync-before-manifest-link', hardwarePowerLossTested: false },
-    renderer: input.version === 2 ? exposureModel(plan, input.readoutUs) : { id: 'ned-checker-landmarks', version: 1, seed: null, exposureModel: 'instantaneous-midpoint', rollingShutterModeled: false },
+    renderer: version === 2 ? exposureModel(plan, readoutUs!) : { id: 'ned-checker-landmarks', version: 1, seed: null, exposureModel: 'instantaneous-midpoint', rollingShutterModeled: false },
     absoluteHeadingObserved: false, uncertaintyEvidence: 'declared-fixture-bounds',
     horizontalCrs: 'EPSG:4326', axisOrder: 'longitude-latitude', angleUnit: 'degree', heightUnit: 'metre', heightDatum: 'WGS84_ELLIPSOID',
     localFrame: 'LOCAL_NED', quaternionConvention: 'WXYZ_BODY_FRD_TO_LOCAL_NED', opticalAxes: 'RIGHT_DOWN_FORWARD',
     clockDomain: 'fixture-monotonic-ms', utcAvailable: false, headingAlignment: 'initial-simulation-north',
-    status: input.status, reason: input.reason, boardNeutral: input.boardNeutral, imageCount: images.length,
+    status, reason, boardNeutral, imageCount: images.length,
     origin: plan.config.origin, cameraCalibration: plan.config.calibration, calibrationValidationSamples: plan.config.heldOut,
     physicalCalibrationVerified: false, nativePhotogrammetryCameraOverride: false,
     planSha256: sha256(planJson), traceSha256: sha256(traceJson), plan, mission, trace, path,
@@ -74,8 +81,8 @@ export async function encodeSurveyDataset(input: SurveyRun) {
   if (manifestBytes > surveyDatasetLimits.metadataBytes)
     throw new SurveyCollectionLimit('metadata', manifestBytes, surveyDatasetLimits.metadataBytes, 'Survey manifest exceeds resource bound')
   const readme = [
-    'Drone survey collection dataset, version ' + input.version,
-    ...(input.version === 2 ? ['Frame poses and footprints refer to the midpoint. See manifest.renderer for row timing and the synthetic motion model.'] : []),
+    'Drone survey collection dataset, version ' + version,
+    ...(version === 2 ? ['Frame poses and footprints refer to the midpoint. See manifest.renderer for row timing and the synthetic motion model.'] : []),
     '',
     'This is synthetic collection evidence from the owned runtime. No photogrammetric reconstruction has been performed.',
     'manifest.json is the completion marker. Its SHA-256 digests identify bytes but are unsigned and do not authenticate their producer.',

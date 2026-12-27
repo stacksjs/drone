@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, mkdir, open, unlink } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { processApplication } from '../application/coverage'
 import { simulateAerialApplication } from '../application/runtime'
 import { registerRgbCampaign } from '../mapping/registered-rgb'
@@ -40,6 +40,9 @@ export async function runFarmBench(examples: string, directory: string, piHealth
   const herd = analyzeHerd(await input('herd/block.json'), await input('herd/occluded.json'), 1796631300000)
   requireCheck(herd.report.source === 'synthetic' && herd.summary.candidateCount === 2 && herd.summary.differenceFromExpected === null)
   await mkdir(directory, { mode: 0o700 })
+  const parentHandle = await open(dirname(directory), constants.O_RDONLY | (constants.O_DIRECTORY ?? 0))
+  try { await parentHandle.sync() }
+  finally { await parentHandle.close() }
   const field = await writeHarvestField(join(directory, 'harvest'), harvest)
   const tracked = await writeHerdReview(join(directory, 'herd'), await input('herd/block.json'), await input('herd/complete.json'),
     1796631300000, await input('herd/history.json'))
@@ -81,10 +84,10 @@ export async function runFarmBench(examples: string, directory: string, piHealth
   let pendingWritten = false
   try {
     const fh = await open(pendingPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
+    pendingWritten = true
     try {
       await fh.writeFile(receiptPayload, 'utf8')
       await fh.sync()
-      pendingWritten = true
     }
     finally { await fh.close() }
     const syncDir = async () => {

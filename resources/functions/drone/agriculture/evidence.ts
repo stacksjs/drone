@@ -209,7 +209,9 @@ export async function validateLivestockObservations(input: AgricultureRun, decla
 export async function prepareAgricultureExport(input: AgricultureRun, declarations: readonly LivestockObservation[]) {
   const run = validateAgricultureRun(input)
   const observations = await checkedObservations(run, declarations)
-  return { run, observations, recording: encodeValidatedAgricultureRun(run) }
+  const recording = encodeValidatedAgricultureRun(run)
+  if (Buffer.byteLength(recording, 'utf8') > agricultureEvidenceLimits.recordingBytes) throw new RangeError('Agriculture recording resource bound')
+  return { run, observations, recording }
 }
 
 async function checkedObservations(run: AgricultureRun, declarations: unknown): Promise<LivestockObservation[]> {

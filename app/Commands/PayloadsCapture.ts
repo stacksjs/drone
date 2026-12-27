@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
-import { startPiSeriesHealth } from '../../resources/functions/drone/agriculture/pi-health'
+import { startPiSeriesHealthAsync } from '../../resources/functions/drone/agriculture/pi-health'
 import { runPayloadBench, payloadJson } from '../../resources/functions/drone/payloads/bench'
 import { openPiAiCameraPayload } from '../../resources/functions/drone/payloads/pi-camera'
 import { createPayloadCaptureSession } from '../../resources/functions/drone/payloads/capture'
@@ -9,6 +9,7 @@ import { captureSingleStill, savePayloadCapture } from '../../resources/function
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 import { captureStillSeries } from '../../resources/functions/drone/payloads/series'
 import { prepareStillCorrection } from '../../resources/functions/drone/payloads/rectify'
+import { parseStrictJson } from '../../resources/functions/drone/shared/browser-files'
 import { optionalStringOption, requireStringOption } from '../../resources/functions/drone/shared/cli-options'
 
 export default defineCommand({
@@ -48,8 +49,8 @@ export default defineCommand({
       else {
         const correction = rectifyPath === undefined ? null
           : prepareStillCorrection(await readMissionFile(rectifyPath, { preserveBom: true, maxBytes: 512 * 1024 }), options.fullStill)
-        const series: unknown = seriesPath === undefined ? undefined : JSON.parse(await readMissionFile(seriesPath, { maxBytes: 4096 }))
-        const monitor = options.piHealth ? startPiSeriesHealth() : undefined
+        const series: unknown = seriesPath === undefined ? undefined : parseStrictJson(await readMissionFile(seriesPath, { maxBytes: 4096 }))
+        const monitor = options.piHealth ? await startPiSeriesHealthAsync() : undefined
         const adapter = await openPiAiCameraPayload({ project: projectPath, fullResolution: options.fullStill })
         // This standalone acquisition command has no live owned sensor connection. Never invent a vehicle pose.
         const session = createPayloadCaptureSession({ adapter, poses: createPayloadPoseTimeline() })

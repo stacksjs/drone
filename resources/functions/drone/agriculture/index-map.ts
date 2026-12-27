@@ -27,7 +27,8 @@ async function readIndex(metadata: string) {
   const width = int(data.width, 1, 16384), height = int(data.height, 1, 16384), size = width * height
   const westM = number(data.westM), northM = number(data.northM), pitchM = number(data.pitchM)
   const rowPitchM = rectangular ? number(data.rowPitchM) : pitchM
-  const noData = Math.fround(number(data.noData)), visit = id(data.visit)
+  const rawNoData = number(data.noData), noData = Math.fround(rawNoData), visit = id(data.visit)
+  if (noData !== rawNoData) invalid()
   if ((!rectangular && data.profile !== 'paired-index-f32le-v1') || data.grid !== 'declared-registered-north-up' || data.bands !== 'declared-common-linear-scale'
     || (source !== 'benchmark' && source !== 'field' && source !== 'synthetic')
     || !isWgs84UtmCrs(crs)

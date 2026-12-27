@@ -4,7 +4,7 @@ import type { FarmingProducerObservation } from './farming-producer'
 import { Buffer } from 'node:buffer'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, opendir } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { readMissionFile } from '../missions/files'
 import { assertMissionSimulationOrigin } from '../missions/simulation'
@@ -236,6 +236,9 @@ export async function collectFarmingObservation(requestJson: string, directory: 
     ordinary(record)
     if (Buffer.byteLength(JSON.stringify(record)) + 1 > 16776192) throw new RangeError('farming-collection-limit')
     await mkdir(root, { mode: 0o700 })
+    const parentHandle = await open(dirname(root), constants.O_RDONLY | (constants.O_DIRECTORY ?? 0))
+    try { await parentHandle.sync() }
+    finally { await parentHandle.close() }
     const dataset = await writeAgricultureDataset(join(root, 'dataset'), run, [], precomputed)
     // Read back sequentially. These compare exact retained bytes, not only intended in-memory hashes.
     if (await readMissionFile(join(root, 'dataset/recording.json'), { maxBytes: 16777216, preserveBom: true }) !== recording) return unavailable()
@@ -247,7 +250,7 @@ export async function collectFarmingObservation(requestJson: string, directory: 
     const { entries, manifestJson, attempt } = collectionAttempt(record, requestJson, producerJson, datasetManifest)
     const delivery: FarmingCollectionDelivery = { version: 1, kind: 'farming-synthetic-collection-delivery', record, attempt }
     json(delivery, 16777216)
-    await writeCompletedArtifact(join(root, 'attempt'), entries, manifestJson)
+    await writeCompletedArtifact(join(root, 'attempt'), entries, manifestJson, { owned: true })
     if (await readMissionFile(join(root, 'attempt/manifest.json'), { maxBytes: 16384, preserveBom: true }) !== manifestJson) return unavailable()
     return delivery
   }
@@ -332,11 +335,17 @@ async function directoryIdentity(path: string) {
   return [info.dev, info.ino, info.mtimeMs, info.ctimeMs].join(':')
 }
 
-async function expectDirectoryContents(path: string, names: string[]) {
+async function expectDirectoryContents(path: string, names: string[], expectedDirectories: readonly string[] = []) {
   const directory = await opendir(path)
   const expected = new Set(names)
-  for await (const entry of directory)
-    if (!expected.delete(entry.name)) return unavailable()
+  const dirs = new Set(expectedDirectories)
+  for await (const entry of directory) {
+    if (entry.isSymbolicLink() || !expected.delete(entry.name)) return unavailable()
+    if (dirs.has(entry.name)) {
+      if (!entry.isDirectory()) return unavailable()
+    }
+    else if (!entry.isFile()) return unavailable()
+  }
   if (expected.size) return unavailable()
 }
 
@@ -370,9 +379,9 @@ export async function verifyFarmingCollection(directory: string, expectedAttempt
     const rebuilt = collectionAttempt(record, requestJson, producerJson, dataset.manifestJson)
     if (rebuilt.manifestJson !== marker) return unavailable()
 
-    await expectDirectoryContents(root, ['attempt', 'dataset'])
+    await expectDirectoryContents(root, ['attempt', 'dataset'], ['attempt', 'dataset'])
     await expectDirectoryContents(attemptDir, ['manifest.json', ...rebuilt.entries.map(entry => entry.path)])
-    await expectDirectoryContents(datasetDir, ['manifest.json', 'bands', 'images', ...dataset.entries.filter(entry => !entry.path.includes('/')).map(entry => entry.path)])
+    await expectDirectoryContents(datasetDir, ['manifest.json', 'bands', 'images', ...dataset.entries.filter(entry => !entry.path.includes('/')).map(entry => entry.path)], ['bands', 'images'])
     for (const folder of ['bands', 'images']) {
       const prefix = `${folder}/`
       await expectDirectoryContents(join(datasetDir, folder), dataset.entries.filter(entry => entry.path.startsWith(prefix)).map(entry => entry.path.slice(prefix.length)))

@@ -20,7 +20,7 @@ function lines(text: string, bytes: number, preserveTrailingBlank = false) {
   requireValid(text.length <= bytes && !/[^\x20-\x7e\t\r\n]/.test(text))
   const normalized = preserveTrailingBlank ? text : text.replace(/\r?\n$/, '')
   const rows = normalized.split(/\r?\n/, 10001)
-  requireValid(rows.length < 10001)
+  requireValid(rows.length < 10001 && !rows.some(line => line.includes('\r')))
   const filtered = rows.filter(line => !line.startsWith('#'))
   if (preserveTrailingBlank && filtered.length % 2 === 1 && filtered.at(-1) === '') filtered.pop()
   return filtered
@@ -50,6 +50,7 @@ export function photoModel(cameraText: string, imageText: string) {
     const next = imageText.indexOf('\n', cursor)
     const end = next === -1 ? length : next
     const line = end > cursor && imageText.charCodeAt(end - 1) === 13 ? imageText.slice(cursor, end - 1) : imageText.slice(cursor, end)
+    requireValid(!line.includes('\r'))
     cursor = next === -1 ? length + 1 : next + 1
     totalRows++
     requireValid(totalRows < 10001)

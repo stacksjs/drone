@@ -8,7 +8,7 @@ import { parseJsonText } from '@stacksjs/router/json'
 import { expectPlainRecord, isPlainRecord } from '../drone/shared/plain-data'
 
 export async function writeSynced(path: string, data: Uint8Array | string) {
-  const file = await open(path, 'wx', 0o600)
+  const file = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
   try { await file.writeFile(data); await file.sync() }
   finally { await file.close() }
 }
@@ -204,10 +204,24 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
   await mkdir(target, { mode: 0o700 })
   for (const path of [...directories].sort((a, b) => a.split('/').length - b.split('/').length)) await mkdir(join(target, path), { mode: 0o700 })
   for (const file of snapshot) await writeSynced(join(target, file.path), file.bytes)
+  async function assertNoAncestorSymlinks(dirPath: string) {
+    const allowedSystemLinks = process.platform === 'darwin' ? new Set(['/var', '/tmp', '/etc']) : new Set<string>()
+    let cur = dirPath
+    for (let depth = 0; depth < 128; depth++) {
+      const parent = dirname(cur)
+      if (parent === cur) break
+      if (!allowedSystemLinks.has(cur)) {
+        const st = await lstat(cur)
+        if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('Archive photo parent traversed a symbolic link')
+      }
+      cur = parent
+    }
+  }
   if (originals.length) {
     const chunk = Buffer.alloc(128 * 1024)
     for (const photo of originals) {
       const parentDir = dirname(photo.source)
+      await assertNoAncestorSymlinks(parentDir)
       const parentStat = await lstat(parentDir)
       if (!parentStat.isDirectory() || parentStat.isSymbolicLink()) throw new Error('Archive photo parent must be a directory')
       const canonicalParent = await realpath(parentDir)
@@ -224,7 +238,7 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
         const afterParentStat = await lstat(parentDir)
         if (!afterParentStat.isDirectory() || afterParentStat.isSymbolicLink() || afterParentStat.dev !== parentStat.dev || afterParentStat.ino !== parentStat.ino)
           throw new Error('Archive photo parent changed')
-        const output = await open(join(target, photo.path), 'wx', 0o600)
+        const output = await open(join(target, photo.path), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
         try {
           const hash = createHash('sha256')
           let remaining = photo.bytes
@@ -253,10 +267,20 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
   await syncDirectory(target)
   await syncDirectory(dirname(target), 'follow')
   const pending = join(target, 'manifest.pending.json'), completed = join(target, 'manifest.json')
-  await writeSynced(pending, manifestBytes)
-  await link(pending, completed)
-  await syncDirectory(target)
-  await unlink(pending)
-  await syncDirectory(target)
+  let pendingCreated = false
+  try {
+    const fh = await open(pending, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
+    pendingCreated = true
+    try { await fh.writeFile(manifestBytes); await fh.sync() }
+    finally { await fh.close() }
+    await link(pending, completed)
+    await syncDirectory(target)
+    await unlink(pending)
+    pendingCreated = false
+    await syncDirectory(target)
+  }
+  finally {
+    if (pendingCreated) await unlink(pending).catch(() => {})
+  }
   return { directory: target, manifest: completed }
 }
