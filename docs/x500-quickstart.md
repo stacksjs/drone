@@ -14,10 +14,10 @@ Boot your Pi 5 on **Raspberry Pi OS Lite 64-bit** with the official 27 W USB-C s
 
 What this does automatically:
 
-1. Installs `imx500-all`, `python3-picamera2`, `python3-opencv`, `usbutils` and `git`.
+1. Installs `ca-certificates`, `git`, `curl`, `unzip`, `usbutils`, `imx500-all`, `python3-picamera2` and `python3-opencv`.
 2. Adds your user to `dialout` (Pixhawk USB serial) and `video` (`vcgencmd` power/thermal checks and camera).
-3. Installs `/etc/udev/rules.d/99-drone-pixhawk.rules` so Linux `ModemManager` never probes or locks your Pixhawk `/dev/ttyACM*` port.
-4. Installs Bun 1.4.4 (pinned in `package.json`, if missing) and runs `bun install --frozen-lockfile`.
+3. Installs Bun 1.4.4 (pinned in `package.json`, verified against embedded SHA-256 digests if missing or mismatched) and runs `bun install --frozen-lockfile`.
+4. Installs `/etc/udev/rules.d/99-drone-pixhawk.rules` from `./buddy x500:setup --print-udev` so Linux `ModemManager` never probes or locks your Pixhawk `/dev/ttyACM*` port.
 5. Creates `.env` with `0600` permissions, generates `APP_KEY` and a 64-character `DRONE_CAMERA_TOKEN`, and runs the hardware readiness doctor.
 
 Reboot once after the first install so IMX500 firmware and your new `dialout`/`video` groups take effect:
@@ -26,7 +26,7 @@ Reboot once after the first install so IMX500 firmware and your new `dialout`/`v
 sudo reboot
 ```
 
-Preview without changing your system using `./scripts/setup-pi5.sh --dry-run`. On a macOS or Linux development laptop, run `./buddy x500:setup` instead.
+Preview without changing your system using `./scripts/setup-pi5.sh --dry-run`. Optional flags: `--skip-apt`, `--no-udev`, `--disable-modemmanager` and `--install-service` (opt-in user systemd unit). On a macOS or Linux development laptop, run `./buddy x500:setup` instead.
 
 ## 2. Verify Pi 5 power, thermals, camera and USB
 

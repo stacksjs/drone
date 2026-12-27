@@ -81,7 +81,7 @@ need no hardware, network, account or checkout. Keep the
 [partner sheet](partner-walkthrough.md) and the
 [supplier questions](x500-supplier-request.md) on this device.
 
-Run each line separately in the installation directory. Six examples
+Run each line separately in the installation directory. Nine examples
 intentionally return status 2. Check the reported concern before continuing.
 
 ```sh

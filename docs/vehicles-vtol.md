@@ -140,8 +140,7 @@ profile.faults = (_scenario, atMs) => ({ windMps: atMs >= 1000 ? [2, 0, 0] : [0,
 const result = runVehicleSimulation(profile, { seconds: 160 })
 ```
 
-With startup, front, cruise or back onset, the fixed north-facing east/west crosswind plans reach the back-transition envelope guard
-without confirmed hover or landing. The retained v2 east-case diagnosis, before the v3 flow projection,
+With startup, front, cruise or back onset, the fixed north-facing 2 m/s east/west crosswind plans return rotor-borne with bounded tilt but fail to qualify the hover heading (`heading-limit` / `vtol-transition-outcome-uncertain`) without confirmed hover or landing, while 3 m/s diagonal crosswind cases (45° and 315° at startup onset) hit the envelope pitch guard. The retained v2 east-case diagnosis, before the v3 flow projection,
 records a reverse return at 38,000 ms where
 the modeled aerodynamic yaw moment is approximately -0.729 Nm while the fully allocated opposing
 rotor yaw moment is only +0.416 Nm, with the rudder at its +0.4 rad bound. The qualified airflow capture
@@ -718,7 +717,7 @@ These finite sampled cases do not prove arbitrary-wind feasibility. Measured hyb
 
 ## Mission workspace
 
-Open `/missions`, choose `vtol` and select one of the same 27 named cases as `vtol:simulate`.
+Open `/missions`, choose `vtol` and select one of the same 28 named cases as `vtol:simulate`.
 The six source/manual/host faults expose `front`, `cruise`, `back` and `landing` injection
 phases. The six original wind cases and six planned-capture wind cases expose startup or observed front/cruise/back/landing onset. The optional electrical checkbox selects the fictional 100 Wh model; all planned capture cases include it as part of their declarations. Changing the vehicle,
 scenario, fault phase or electrical selection clears the previous recording.

@@ -67,8 +67,8 @@ energy qualification remain open.
 
 The published VTOL scenarios include bounded 2 m/s headwind and tailwind routes,
 plus east/west crosswind plans with explicit wind-facing back-hover headings.
-With startup wind onset, the original fixed north-facing crosswind plans remain
-limit cases with blocked envelope outcomes. The CLI and mission workspace also
+With startup, front, cruise or back wind onset, the original fixed north-facing 2 m/s crosswind plans remain
+`heading-limit` (`vtol-transition-outcome-uncertain`) cases without confirmed hover or landing (while 3 m/s diagonal crosswind startup cases hit envelope-guard stops). The CLI and mission workspace also
 expose phase-bound wind onset; landing-only onset completes those fixed-heading
 plans. These fictional plans do not establish arbitrary-wind support.
 See the [scenario commands and expected outcomes](vehicles-vtol.md) before comparing reports.
