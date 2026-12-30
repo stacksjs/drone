@@ -257,8 +257,14 @@ test('a vehicle that restarts before its heartbeat expires ends the UDP session'
     send(0, Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3))
     await until(() => adapter.read()?.armed === false && Number.isFinite(adapter.protocol.snapshot().lastHeartbeatAtMs))
     // A reordered packet and the 49-day wrap of the counter are not restarts.
-    const continuing = [0xFFFF_FF00, 0xFFFF_FE00, 20, 90_000]
-    for (const [index, bootMs] of continuing.entries()) { position(bootMs); await until(() => frames() === index + 1) }
+    position(0xFFFF_FF00)
+    await until(() => frames() === 1)
+    // The reordered packet is stale, so it must not count as a fresh position either.
+    position(0xFFFF_FE00); position(20)
+    await until(() => frames() >= 2)
+    expect(frames()).toBe(2)
+    position(90_000)
+    await until(() => frames() === 3)
     expect(adapter.protocol.faulted).toBe(false)
     position(800)
     await until(() => adapter.protocol.faulted)

@@ -152,12 +152,15 @@ test('senders stay bounded across restarts and the seventeenth is refused', () =
   store.close()
 })
 
+/** The smallest frame the signer accepts: an empty MAVLink 2 payload with the signed flag set. */
+function unsigned() { const packet = new Uint8Array(12); packet[0] = 0xFD; packet[2] = 1; return packet }
+
 test('a clock behind the last use cannot sign, and a step during a session ends it', () => {
   const path = location(), clock = host()
   createSigningStore(path, key, clock)
   let store = openSigningStore(path, clock)
   clock.advance(60_000)
-  createMavlinkSigning(store.link(2)).sign(new Uint8Array(12))
+  createMavlinkSigning(store.link(2)).sign(unsigned())
   store.close()
   // A Pi without a battery-backed clock can start in the past.
   clock.step(-1)
@@ -166,7 +169,7 @@ test('a clock behind the last use cannot sign, and a step during a session ends 
   clock.step(1)
   const signing = createMavlinkSigning(store.link(2))
   clock.step(61_000)
-  const packet = new Uint8Array(12)
+  const packet = unsigned()
   expect(() => signing.sign(packet)).toThrow('stepped')
   store.close()
   // The refused step was never stored as the latest use.
@@ -315,10 +318,10 @@ test('the signing command manages a private store without printing the key', () 
 
 test('48-bit signing timestamp exhaustion latches fault and rejects subsequent verification', () => {
   const signer = createMavlinkSigning({ key, linkId: 2, timestamp: () => 0xFFFFFFFFFFFFn })
-  const first = signer.sign(new Uint8Array(12))
+  const first = signer.sign(unsigned())
   expect(first).toHaveLength(25)
   expect(signer.fault).toBeNull()
-  expect(() => signer.sign(new Uint8Array(12))).toThrow('Signing timestamp exhausted')
+  expect(() => signer.sign(unsigned())).toThrow('Signing timestamp exhausted')
   expect(signer.fault).toBe('Signing timestamp exhausted')
   expect(signer.verify(first)).toBe(false)
 })

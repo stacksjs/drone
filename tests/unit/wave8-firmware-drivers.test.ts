@@ -58,7 +58,7 @@ describe('Wave 8 Chunk 3: firmware, MAVLink, drivers and transports', () => {
     expect((await claim).held).toBe(true)
   })
 
-  test('W8-3.13 & W8-3.14: vehicle event log splits wraparound requests and ignores duplicate reset 411', () => {
+  test('W8-3.13 & W8-3.14: vehicle event log asks for a gap across the counter wrap at once and ignores duplicate reset 411', () => {
     const make411 = (seq: number, reset = false) => ({
       version: 2 as const,
       sequence: 0,
@@ -87,7 +87,7 @@ describe('Wave 8 Chunk 3: firmware, MAVLink, drivers and transports', () => {
     expect(log1.counts().waiting).toBe(0)
     expect(log1.counts().lost).toBe(0)
 
-    // Wraparound missing [65535, 0] must split into two monotonic requests
+    // PX4 walks the range with a wrapping uint16 counter, so one request covers [65535, 0].
     const requests: Array<{ first: number, last: number }> = []
     const log2 = createVehicleEventLog(payload => {
       const view = new DataView(payload.buffer, payload.byteOffset)
@@ -97,10 +97,7 @@ describe('Wave 8 Chunk 3: firmware, MAVLink, drivers and transports', () => {
     log2.receive(make410(1), 210) // gap: 65535 and 0 missing
     log2.tick(300, true)
     log2.tick(301, true)
-    expect(requests).toEqual([
-      { first: 65535, last: 65535 },
-      { first: 0, last: 0 },
-    ])
+    expect(requests).toEqual([{ first: 65535, last: 0 }])
   })
 
   test('W8-3.15: parseEventCatalog strips ANSI/control characters from event name and group', () => {

@@ -130,7 +130,6 @@ export function createVehicleEventLog(request?: (payload: Uint8Array) => void, t
         gap.attempts++
         gap.nextRetryAtMs = nowMs + vehicleEventLimits.retryMs
         after = (after + 1) & 0xFFFF
-        if (after === 0) break
       }
       const payload = new Uint8Array(6), view = new DataView(payload.buffer)
       view.setUint16(0, first, true); view.setUint16(2, (after - 1) & 0xFFFF, true)

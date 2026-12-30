@@ -72,7 +72,8 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
     connected = false
     stopPolling()
     decoder.reset()
-    if (transportFault) session.transportLost(transportFault.message ?? 'TCP connection closed')
+    // Also after a protocol fault, so no reader keeps the last telemetry. The first fault stays the reported one.
+    session.transportLost(transportFault?.message ?? 'TCP connection closed')
     signing?.close?.()
     socket?.destroy()
   }
