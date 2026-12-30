@@ -86,7 +86,7 @@ try {
   await waitFor(() => cdp.evaluate(`document.querySelector('#herd-photo')?.getBoundingClientRect().width >= ${width}`), 5000)
   async function tap(point: { x: number, y: number }) {
     const pos = await cdp.evaluate<{ x: number, y: number }>(`(() => {
-      const image = document.querySelector('#herd-photo')
+      const image = document.querySelector('#herd-photo img')
       const pane = image.parentElement.parentElement
       pane.scrollIntoView({block:'center'})
       pane.scrollLeft = image.width * ${point.x / width} - pane.clientWidth / 2

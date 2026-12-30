@@ -39,7 +39,7 @@ export async function runHerdSuite(ctx: FarmBrowserContext): Promise<void> {
     await waitForText('[data-herd-error]', 'matching worksheet')
     await openPhoto()
     await waitForText('[data-herd-total]', '0 marked')
-    await waitFor(() => cdp.evaluate('document.querySelector("#herd-photo")?.naturalWidth === 640'), 5000)
+    await waitFor(() => cdp.evaluate('document.querySelector("#herd-photo img")?.naturalWidth === 640'), 5000)
     const press = (text: string) => click(cdp, { selector: 'button', text })
     const photoWidth = () => cdp.evaluate<number>('document.querySelector("#herd-photo").getBoundingClientRect().width')
     const originalWidth = await photoWidth()
