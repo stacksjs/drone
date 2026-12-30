@@ -52,6 +52,18 @@ describe('GNSS fault isolation', () => {
     expect(isolator.isolated()).toEqual([])
   })
 
+  test('two agreeing receivers outvote a third that the filter gate still lets through', () => {
+    const wide = (): InertialUpdateResult => ({ accepted: true, nis: 1, dof: 6 }), isolator = createGnssFaultIsolator(['a', 'b', 'c'])
+    const epoch = (a: number, b: number, c: number) => isolator.decide([{ receiverId: 'a', sample: sample(a) }, { receiverId: 'b', sample: sample(b) }, { receiverId: 'c', sample: sample(c) }], wide)
+    const first = epoch(0, 8, 0.2)
+    expect([first.action, first.fuse.map(e => e.receiverId), first.isolated, first.reasons]).toEqual(['fuse', ['a', 'c'], [], ['gnss-receiver-outvoted']])
+    epoch(0, 8, 0.2)
+    expect(epoch(0, 8, 0.2).isolated).toEqual(['b'])
+    // A chain has no majority that agrees with itself and is contradicted as a whole.
+    const chain = createGnssFaultIsolator(['a', 'b', 'c']).decide([{ receiverId: 'a', sample: sample(0) }, { receiverId: 'b', sample: sample(3) }, { receiverId: 'c', sample: sample(6) }], wide)
+    expect([chain.action, chain.reasons]).toEqual(['withhold', ['gnss-receivers-disagree']])
+  })
+
   test('the campaign recovers from an IMU fault that locks out the plain filter', () => {
     const naive = runGnssIsolationCampaign('imu-step', 'naive'), isolated = runGnssIsolationCampaign('imu-step', 'isolated')
     expect(naive.maxErrorAfterFaultM).toBeGreaterThan(100)

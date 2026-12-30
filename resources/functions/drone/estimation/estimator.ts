@@ -126,7 +126,8 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
       if (aiding) {
         forceHistory.push({ atUs: o.capturedUs, forceNed: rotateBodyToNed(q, f) })
         const maxSpanUs = BigInt(Math.round((gnssAccelerationAiding.maximumBaselineS + 0.1) * 1e6))
-        while (forceHistory.length > 256 || (forceHistory.length > gnssAccelerationAiding.historySamples && o.capturedUs - forceHistory[0]!.atUs > maxSpanUs)) forceHistory.shift()
+        // The age limit rules. The count only bounds memory and leaves room for a 4 kHz IMU.
+        while (forceHistory.length > 4096 || (forceHistory.length > gnssAccelerationAiding.historySamples && o.capturedUs - forceHistory[0]!.atUs > maxSpanUs)) forceHistory.shift()
       }
     }
     if (inertial && q) {

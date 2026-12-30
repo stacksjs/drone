@@ -15,6 +15,9 @@ import type { InertialGnssSample, InertialUpdateResult } from './inertial-ekf'
  * - Receivers that disagree with each other while no receiver can be attributed (two receivers, both
  *   passing or both failing the filter) are all withheld for the epoch: two votes cannot outvote
  *   each other. A third receiver or another reference is needed to attribute a slow drift.
+ * - With three or more passing receivers, a strict majority that agrees with itself outvotes every
+ *   receiver that disagrees with all of it. The majority is fused, so the filter cannot starve
+ *   while a wide covariance still lets the faulty receiver through its gate.
  * - When every receiver fails the filter gate but they all agree with each other, the filter itself
  *   is suspect, for example an IMU fault. After `reinitializeAfter` such epochs the isolator asks
  *   the caller to reinitialize position and velocity from the receivers' consensus.
@@ -50,6 +53,19 @@ export interface GnssIsolationDecision {
 }
 
 interface ReceiverState { votes: number, clean: number, isolated: boolean }
+
+/**
+ * Receivers that disagree with every member of a strict majority whose members all agree. Empty when no
+ * such majority exists or when someone outside it agrees with part of it, because blame is then unclear.
+ */
+function outvotedByMajority<T>(voters: readonly T[], agree: (a: T, b: T) => boolean): T[] {
+  for (const first of voters) {
+    const majority = voters.filter(other => other === first || agree(first, other)), outside = voters.filter(other => !majority.includes(other))
+    if (majority.length < 2 || majority.length * 2 <= voters.length) continue
+    if (majority.every((a, i) => majority.slice(i + 1).every(b => agree(a, b))) && outside.every(a => majority.every(b => !agree(a, b)))) return outside
+  }
+  return []
+}
 
 export function createGnssFaultIsolator(receiverIds: readonly string[], policy: GnssIsolationPolicy = gnssIsolationPolicy) {
   if (receiverIds.length < 2 || new Set(receiverIds).size !== receiverIds.length) throw new RangeError('Fault isolation needs at least two distinct receivers')
@@ -167,9 +183,10 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
       // receivers would allow an isolated spoofing receiver to outvote healthy receivers.
       const voters = results.filter(r => r.passes && !states.get(r.receiverId)!.isolated)
       const votersConsistent = voters.length > 0 && voters.every(v => consistentWith(v, voters))
+      const minority = votersConsistent ? [] : outvotedByMajority(voters, (a, b) => agree(a.sample, b.sample, q, omega))
       for (const r of results) {
         const state = states.get(r.receiverId)!
-        const outvoted = votersConsistent && !r.passes && voters.some(p => !agree(r.sample, p.sample, q, omega))
+        const outvoted = minority.includes(r) || votersConsistent && !r.passes && voters.some(p => !agree(r.sample, p.sample, q, omega))
         const clean = r.passes && (!state.isolated || votersConsistent) && consistentWith(r, voters)
         state.votes = outvoted ? state.votes + 1 : 0
         state.clean = clean ? state.clean + 1 : 0
@@ -198,10 +215,11 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
         return { action: 'withhold', fuse: [], isolated, reasons: [...reasons, 'filter-inconsistent-with-receivers'], consensus }
       }
       commonMode = 0
-      const fusing = active.filter(r => r.passes)
+      const fusing = active.filter(r => r.passes && !minority.includes(r))
       // Active receivers that pass the filter but disagree with each other cannot be attributed.
       if (fusing.some(r => !consistentWith(r, fusing))) return { action: 'withhold', fuse: [], isolated, reasons: [...reasons, 'gnss-receivers-disagree'], consensus: null }
-      if (fusing.length < active.length) reasons.push('gnss-innovation-gate')
+      if (active.some(r => minority.includes(r))) reasons.push('gnss-receiver-outvoted')
+      if (active.some(r => !r.passes)) reasons.push('gnss-innovation-gate')
       return { action: fusing.length ? 'fuse' : 'withhold', fuse: fusing.map(({ receiverId, sample }) => ({ receiverId, sample })), isolated, reasons, consensus: null }
     },
     isolated: () => ids.filter(id => states.get(id)!.isolated),

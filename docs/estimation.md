@@ -480,8 +480,11 @@ chi-square of their position difference, against every other receiver.
 
 - **Outvoted receiver:** a receiver fails the filter gate and disagrees with one that passes. After
   3 such epochs in a row it is isolated. It rejoins after 25 clean epochs (5 s at 5 Hz).
-- **Unattributable disagreement:** receivers pass the filter but disagree with each other. All are
-  withheld for that epoch.
+- **Outvoted by a majority:** with three or more passing receivers, one that disagrees with every
+  member of an agreeing strict majority is left out and collects the same votes. The majority is
+  fused.
+- **Unattributable disagreement:** receivers pass the filter but disagree with each other, and no
+  such majority exists. All are withheld for that epoch.
 - **Common mode:** every receiver fails the filter but they agree with each other. The filter is
   suspect, for example from an IMU fault. After 5 such epochs the isolator returns `reinitialize`
   with the receivers' consensus position and velocity.
