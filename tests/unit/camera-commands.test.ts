@@ -61,3 +61,18 @@ describe('camera commands, clock mapping and timecode', () => {
     for (const capture of run.captures) if (capture.errorMs !== null) expect(Math.abs(capture.errorMs)).toBeLessThanOrEqual(capture.uncertaintyMs!)
   })
 })
+
+test('a mapped time stays inside its uncertainty long after the round trips it rests on', () => {
+  const link = createCameraCommandLink(), camera = (ms: number) => Math.round((ms * (1 + 40e-6) + 123) * 1000)
+  const sync = (atMs: number, halfMs: number) => { const { sequence } = link.send('time-sync', atMs); link.acknowledge({ sequence, cameraClockUs: camera(atMs + halfMs) }, atMs + 2 * halfMs) }
+  // Fast round trips early on, slow ones later: the best samples are the oldest ones.
+  for (let s = 0; s < 250; s++) {
+    sync(s * 1000, s < 50 ? 4 : 15)
+    if (!s) continue
+    for (const atMs of [s * 1000 + 100, s * 1000 + 60_000]) {
+      const mapped = link.vehicleTimeOf(camera(atMs))!
+      expect(Math.abs(mapped.vehicleMs - atMs)).toBeLessThanOrEqual(mapped.uncertaintyMs)
+      expect(mapped.uncertaintyMs).toBeLessThan(60)
+    }
+  }
+})

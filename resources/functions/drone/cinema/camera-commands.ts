@@ -8,7 +8,7 @@
  * acknowledgement carries the camera's own clock. Each round trip bounds the camera clock offset to
  * within half its duration, so the clock map is fitted on the fastest round trips (offset, plus
  * drift by least squares once they span `minimumDriftSpanMs`) and reports a mapped time with the
- * half round trip of its best sample as uncertainty. Vehicle times are the owned monotonic clock in milliseconds.
+ * bound its round trips support as uncertainty, wider the further a reading lies from them. Vehicle times are the owned monotonic clock in milliseconds.
  */
 export const cameraCommandPolicy = Object.freeze({
   ackDeadlineMs: 150,
@@ -22,6 +22,8 @@ export const cameraCommandPolicy = Object.freeze({
    * swamps the drift, and an offset alone maps better.
    */
   minimumDriftSpanMs: 60000,
+  /** Fastest rate error assumed between the two clocks while drift is not fitted. Crystal clocks stay well inside it. */
+  maximumDriftPpm: 100,
 })
 export interface CameraCommandPolicy {
   readonly ackDeadlineMs: number
@@ -29,6 +31,8 @@ export interface CameraCommandPolicy {
   readonly clockSamples: number
   readonly clockFastFraction: number
   readonly minimumDriftSpanMs: number
+  /** Defaults to 100. */
+  readonly maximumDriftPpm?: number
 }
 
 /** `time-sync` does nothing at the camera; its acknowledgement only feeds the clock map. */
@@ -58,7 +62,8 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     || !Number.isSafeInteger(policy.maxAttempts) || policy.maxAttempts < 1
     || !Number.isSafeInteger(policy.clockSamples) || policy.clockSamples < 2
     || !Number.isFinite(policy.clockFastFraction) || policy.clockFastFraction <= 0 || policy.clockFastFraction > 1
-    || !Number.isFinite(policy.minimumDriftSpanMs) || policy.minimumDriftSpanMs < 0) {
+    || !Number.isFinite(policy.minimumDriftSpanMs) || policy.minimumDriftSpanMs < 0
+    || policy.maximumDriftPpm !== undefined && (!Number.isFinite(policy.maximumDriftPpm) || policy.maximumDriftPpm < 0 || policy.maximumDriftPpm > 10000)) {
     throw new RangeError('Invalid camera command policy')
   }
   const cfg = Object.freeze({
@@ -67,6 +72,7 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     clockSamples: policy.clockSamples,
     clockFastFraction: policy.clockFastFraction,
     minimumDriftSpanMs: policy.minimumDriftSpanMs,
+    maximumDriftPpm: policy.maximumDriftPpm ?? cameraCommandPolicy.maximumDriftPpm,
   })
   const records = new Map<number, CameraCommandRecord>()
   const pending = new Set<number>()
@@ -99,6 +105,20 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     }
   }
 
+  /**
+   * Camera minus vehicle clock at `atMs`, from every kept round trip. Each one bounds the offset at
+   * its own time, and that bound widens by the assumed drift with distance from `atMs`.
+   */
+  function offsetAt(atMs: number): { offsetMs: number, uncertaintyMs: number } | null {
+    let low = -Infinity, high = Infinity
+    for (const s of clock) {
+      const cameraMs = s.cameraClockUs / 1000
+      const drift = Math.max(Math.abs(atMs - s.sentAtMs), Math.abs(atMs - s.receivedAtMs)) * cfg.maximumDriftPpm / 1e6
+      low = Math.max(low, cameraMs - s.receivedAtMs - drift)
+      high = Math.min(high, cameraMs - s.sentAtMs + drift)
+    }
+    return low <= high ? { offsetMs: (low + high) / 2, uncertaintyMs: (high - low) / 2 } : null
+  }
   /** Least-squares camera = a + b * vehicle over the fastest round trips, with their midpoints. */
   function clockMap() {
     if (clock.length < 2) return null
@@ -106,20 +126,16 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     const points = fast.map(s => ({ vehicleMs: (s.sentAtMs + s.receivedAtMs) / 2, cameraMs: s.cameraClockUs / 1000 }))
     const mx = points.reduce((t, p) => t + p.vehicleMs, 0) / points.length, my = points.reduce((t, p) => t + p.cameraMs, 0) / points.length
     const sxx = points.reduce((t, p) => t + (p.vehicleMs - mx) ** 2, 0)
-    const spanMs = Math.max(...points.map(p => p.vehicleMs)) - Math.min(...points.map(p => p.vehicleMs))
-    const fitted = spanMs >= cfg.minimumDriftSpanMs && sxx > 0 ? points.reduce((t, p) => t + (p.vehicleMs - mx) * (p.cameraMs - my), 0) / sxx : 1
-    if (!Number.isFinite(fitted) || fitted <= 0) return null
+    const fromMs = Math.min(...points.map(p => p.vehicleMs)), toMs = Math.max(...points.map(p => p.vehicleMs)), spanMs = toMs - fromMs
+    const drifting = spanMs >= cfg.minimumDriftSpanMs && sxx > 0
+    const rate = drifting ? points.reduce((t, p) => t + (p.vehicleMs - mx) * (p.cameraMs - my), 0) / sxx : 1
+    if (!Number.isFinite(rate) || rate <= 0) return null
+    const bounded = drifting ? null : offsetAt(mx)
+    if (bounded) return { ...bounded, rate, samples: clock.length, fromMs, toMs, drifting }
     const minHalfRttMs = Math.min(...fast.map(s => (s.receivedAtMs - s.sentAtMs) / 2))
-    if (fitted === 1) {
-      const lo = Math.max(...fast.map(s => s.cameraClockUs / 1000 - s.receivedAtMs))
-      const hi = Math.min(...fast.map(s => s.cameraClockUs / 1000 - s.sentAtMs))
-      if (lo <= hi) {
-        return { offsetMs: (lo + hi) / 2, rate: 1, uncertaintyMs: Math.max((hi - lo) / 2, 0), samples: fast.length }
-      }
-    }
-    const offsetMs = my - fitted * mx
-    const maxResidualMs = Math.max(...points.map(p => Math.abs(p.cameraMs - (offsetMs + fitted * p.vehicleMs))))
-    return { offsetMs, rate: fitted, uncertaintyMs: Math.max(minHalfRttMs, maxResidualMs), samples: fast.length }
+    const offsetMs = my - rate * mx
+    const maxResidualMs = Math.max(...points.map(p => Math.abs(p.cameraMs - (offsetMs + rate * p.vehicleMs))))
+    return { offsetMs, rate, uncertaintyMs: Math.max(minHalfRttMs, maxResidualMs), samples: fast.length, fromMs, toMs, drifting }
   }
 
   return {
@@ -181,7 +197,14 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     vehicleTimeOf(cameraClockUs: number): { vehicleMs: number, uncertaintyMs: number } | null {
       if (!Number.isFinite(cameraClockUs) || cameraClockUs < 0) return null
       const map = clockMap()
-      return map ? { vehicleMs: (cameraClockUs / 1000 - map.offsetMs) / map.rate, uncertaintyMs: map.uncertaintyMs / map.rate } : null
+      if (!map) return null
+      const vehicleMs = (cameraClockUs / 1000 - map.offsetMs) / map.rate
+      const local = map.drifting ? null : offsetAt(vehicleMs)
+      if (local) return { vehicleMs: cameraClockUs / 1000 - local.offsetMs, uncertaintyMs: local.uncertaintyMs }
+      // Outside the fitted span an error in the rate keeps growing.
+      const outsideMs = Math.max(0, map.fromMs - vehicleMs, vehicleMs - map.toMs), spanMs = map.toMs - map.fromMs
+      const rateError = map.drifting && spanMs > 0 ? 2 * map.uncertaintyMs / spanMs : cfg.maximumDriftPpm / 1e6
+      return { vehicleMs, uncertaintyMs: (map.uncertaintyMs + outsideMs * rateError) / map.rate }
     },
     clockMap,
     records: () => [...records.values()].map(r => ({ ...r, attempts: [...r.attempts] })),

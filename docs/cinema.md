@@ -158,15 +158,16 @@ physical gimbal are not established.
 - **Clock map:** each round trip bounds the camera clock offset within half its duration. The link
   fits offset on the fastest quarter of up to 256 first-attempt round trips, and drift only once
   they span a minute. Over 20 s, 10 ms of jitter cannot resolve a 40 ppm drift, and a fitted rate
-  was off by up to 660 ppm. `vehicleTimeOf(cameraClockUs)` returns the mapped monotonic time with
-  the best half round trip as uncertainty.
+  was off by up to 660 ppm. `vehicleTimeOf(cameraClockUs)` returns the mapped monotonic time and its
+  uncertainty. Until drift is fitted, that is what all round trips allow at that moment if the
+  clocks differ by at most 100 ppm. It grows with distance from the nearest round trips.
 - **Timecode:** `frameToTimecode` and `timecodeToFrame` handle 24, 25, 30, 50 and 60 fps
   non-drop, and 29.97 drop-frame. Drop-frame skips frames 00 and 01 at each minute except every
   tenth.
 
 The simulated camera's clock runs 123 ms ahead and 40 ppm fast. The link delays each message by
 8 to 60 ms and loses 20% each way. Over 20 seeds of a 20 s shot, all 191 mapped captures fell
-within their stated uncertainty, with a worst error of 8.3 ms. Over 120 s shots, with drift
+within their stated uncertainty, with a worst error of 3.1 ms. Over 120 s shots, with drift
 fitted, all 1,155 did, with a worst error of 4.7 ms.
 
 No camera protocol is implemented on hardware. The link model is the declared one above, and real
