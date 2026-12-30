@@ -154,26 +154,32 @@ test('a response for an earlier connection, another owner or an authorizing serv
 })
 
 test('creating keeps an unknown outcome for retry and reports a refusal without a connection', async () => {
-  let mode: 'lost' | 'saved' | 'conflict' = 'lost'
+  let mode: 'lost' | 'busy' | 'saved' | 'conflict' = 'lost'
   const { model, writes } = harness((call) => {
     if (call.method === 'GET') return mode === 'saved' ? Response.json(record()) : new Response('{}', { status: 404 })
     if (mode === 'lost') throw new Error('connection reset')
-    return new Response('{}', { status: mode === 'saved' ? 201 : 409 })
+    return new Response('{}', { status: mode === 'saved' ? 201 : mode === 'busy' ? 429 : 409 })
   })
   try {
     expect(await model.create('morning', 'private-token', { ...draft, first: false, second: false })).toBe(false)
     expect(writes()).toHaveLength(0)
     expect(await model.create('morning', 'private-token', draft)).toBe(false)
     expect(model.get()).toMatchObject({ status: 'stale', record: null, unresolved: 'create this schedule' })
+    // A busy server refused the repeat, not the first attempt.
+    mode = 'busy'
+    expect(await model.retry()).toBe(false)
+    expect(model.get().unresolved).toBe('create this schedule')
+    expect(model.get().error).not.toContain('Nothing was saved')
     mode = 'saved'
     expect(await model.retry()).toBe(true)
     expect(writes()[1]!.body).toBe(writes()[0]!.body)
+    expect(writes()[2]!.body).toBe(writes()[0]!.body)
     expect(model.get()).toMatchObject({ status: 'current', record: { scheduleKey: 'morning' } })
     mode = 'conflict'
     expect(await model.create('morning', 'private-token', draft)).toBe(false)
     expect(model.get()).toMatchObject({ status: 'refused', unresolved: null })
     for (const key of ['Morning', '../x', '']) expect(await model.create(key, 'private-token', draft)).toBe(false)
-    expect(writes()).toHaveLength(3)
+    expect(writes()).toHaveLength(4)
   }
   finally { model.close() }
 })

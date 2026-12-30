@@ -130,6 +130,7 @@ export function createNavigator(input: { fenceRadiusM: number, minDownM: number,
         const groundDown = terrainGridHighestDownValidated(terrain.grid, [goal[0], goal[1]], terrain.footprintM)
         if (groundDown === null) return blocked('navigation-terrain-unmapped')
         goal = [goal[0], goal[1], Math.min(0, groundDown - intent.clearanceM)]
+        if (goal[2] < options.minDownM) return blocked('navigation-terrain-ceiling')
       }
       const speed = Math.max(navigationPolicy.speedMps, Math.hypot(...o.velocityMps))
       if (speed > 1.5) return blocked('navigation-speed-envelope')
@@ -142,7 +143,11 @@ export function createNavigator(input: { fenceRadiusM: number, minDownM: number,
       if (!allowedPosition || !navigationSegmentClear(o.positionM, o.positionM, map, envelope.clearanceM)) return blocked('navigation-braking-envelope')
       if (o.nowMs - plannedAt >= navigationPolicy.planPeriodMs || !previousGoal || Math.hypot(...goal.map((n, i) => n - previousGoal![i]!)) > 0.15 || !route.length || !observed(route[0]!) || !navigationSegmentClear(o.positionM, route[0]!, map, envelope.clearanceM)) {
         const planned = planNavigationPath({ map, startM: o.positionM, goalM: goal, marginM: planMarginM, startMarginM: envelope.clearanceM, ...options })
-        if (!planned) return blocked('navigation-no-observed-route')
+        if (!planned) {
+          // Name the terrain when it is what closes the direct way, instead of the map.
+          const direct = terrain && intent.mode !== 'land' ? followTerrain([o.positionM, goal], intent.clearanceM) : null
+          return blocked(direct === 'ceiling' ? 'navigation-terrain-ceiling' : direct === 'unmapped' ? 'navigation-terrain-unmapped' : 'navigation-no-observed-route')
+        }
         route = planned.slice(1); plannedAt = o.nowMs; previousGoal = [...goal]; replans++
         if (command && (!observed(command) || !navigationSegmentClear(o.positionM, command, map, envelope.clearanceM))) {
           command = [...o.positionM]

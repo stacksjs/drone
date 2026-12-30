@@ -154,7 +154,7 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
     return true
   }
   async function submit(request: PendingWrite): Promise<boolean> {
-    const current = generation
+    const current = generation, repeated = write === request
     writeEpoch++
     write = request
     publish({ busy: true, error: '', notice: '', unresolved: null })
@@ -169,7 +169,12 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
         await afterWrite()
         return current === generation && write === null
       }
-      error = refusals[status] ?? 'The request was refused. Nothing was saved.'
+      // A refused repeat says nothing about the first attempt, whose answer was lost.
+      if (repeated && status === 429) {
+        publish({ busy: false, unresolved: request.label, error: 'Too many requests. The first attempt may have been saved. Wait before trying again.' })
+        return false
+      }
+      error = repeated ? 'The repeat was refused. The first attempt may have been saved. Read the current state before trying again.' : refusals[status] ?? 'The request was refused. Nothing was saved.'
     }
     if (current !== generation) return false
     write = null
