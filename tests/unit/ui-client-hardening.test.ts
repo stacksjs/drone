@@ -95,8 +95,10 @@ describe('Chunk 9 UI client hardening regressions', () => {
 
     const spoofed = {
       size: 4,
-      async arrayBuffer() {
-        return new Uint8Array(16).buffer
+      slice(start: number, end: number) {
+        // The read itself stays bounded, whatever size the file claims.
+        expect([start, end]).toEqual([0, 9])
+        return { arrayBuffer: async () => new Uint8Array(end - start).buffer }
       },
     } as unknown as File
     await expect(readBoundedBytes(spoofed, 8, 'Test file')).rejects.toThrow('Test file exceeds 8 byte limit.')

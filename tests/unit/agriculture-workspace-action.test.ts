@@ -66,6 +66,7 @@ function workspace() {
   const dependencies = {
     state, derived: <T>(read: () => T) => read,
     effect: () => {}, onDestroy: () => {},
+    useRef: () => ({ current: null }), nextTick: async () => {},
     useTimeout: (callback: () => void) => ({ start: callback, stop() {} }),
     agricultureScenarios, simulateAgriculture, processAgriculture, calibrateAgricultureImage,
     createLivestockObservation: controlledObservation, agricultureImagePreview, agricultureLayerPreview,

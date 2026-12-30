@@ -19,7 +19,10 @@ for (const stream of ['stdout', 'stderr'] as const) {
       const pid = Number(await readFile(pidFile, 'utf8'))
       expect(Number.isSafeInteger(pid)).toBe(true)
       expect(() => process.kill(pid, 0)).toThrow()
-      expect(await Bun.file(join(root, 'output/receipt.json')).exists()).toBe(false)
+      // A failed qualification keeps a receipt for diagnosis, and it must say so.
+      const receipt = await Bun.file(join(root, 'output/receipt.json')).json()
+      expect(receipt).toMatchObject({ passed: false, rows: [] })
+      expect(receipt.failure).toContain(`${stream} exceeds byte limit`)
       expect(await Bun.file(join(root, 'output/nominal.stdout')).exists()).toBe(false)
     }
     finally { await rm(root, { recursive: true, force: true }) }
