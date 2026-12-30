@@ -79,6 +79,21 @@ test('signed LAS elevations retain independent cut and fill while declared outer
   expect(bounded.processing.excluded.outsideGrid).toBe(1)
 })
 
+test('a point on a decimetre cell edge counts for the cell that starts there', async () => {
+  // One selected point at the south-west corner of each cell along the bottom row, in 1 cm coordinates.
+  for (let first = 0; first < 24; first += 8) {
+    const bytes = primaryLasBytes(), v = new DataView(bytes.buffer)
+    for (let i = 0; i < 8; i++) {
+      const at = 313 + 20 * i
+      v.setInt32(at, (first + i) * 10, true); v.setInt32(at + 4, 0, true); v.setInt32(at + 8, 100, true); v.setUint8(at + 15, 1)
+    }
+    v.setFloat64(179, 500000 + (first + 7) / 10, true); v.setFloat64(187, 500000 + first / 10, true)
+    v.setFloat64(195, 4100000, true); v.setFloat64(203, 4100000, true); v.setFloat64(211, 1, true); v.setFloat64(219, 1, true)
+    const imported = await importLasSurface(bytes, sidecar(bytes, d => { d.grid.cellSizeM = 0.1; d.grid.width = 24; d.grid.height = 2 }))
+    expect(imported.processing.cells.filter(cell => cell.count).map(cell => [cell.row, cell.column, cell.count])).toEqual(Array.from({ length: 8 }, (_, i) => [1, first + i, 1]))
+  }
+})
+
 // Independent record-layout extensions to the literal worksheet, not production encoders.
 test('LAS1.2 formats1,2,3 preserve coordinate means and explicitly reported GPS time conventions', async () => {
   const original = primaryLasBytes()

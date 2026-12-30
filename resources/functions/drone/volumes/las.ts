@@ -23,6 +23,11 @@ class Rejection extends Error {
 function reject(kind: Rejection['kind'] = 'input'): never { throw new Rejection(kind) }
 const finite = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 const integer = (value: unknown, min: number, max: number): value is number => Number.isSafeInteger(value) && finite(value, min, max)
+/** The cell a coordinate falls in. A point on a cell edge belongs to the cell that starts there, whatever 0.1 rounds to. */
+function cellIndex(at: number, originM: number, cellM: number): number {
+  const cells = (at - originM) / cellM, edge = Math.round(cells)
+  return Math.abs(cells - edge) < 1e-7 ? edge : Math.floor(cells)
+}
 function closed(input: unknown, keys: readonly string[]): Record<string, unknown> {
   return expectPlainRecord(input, keys, () => reject())
 }
@@ -115,7 +120,7 @@ export async function importLasSurface(input: Uint8Array, declarationJson: strin
       if (classification & 32 && d.selection.synthetic === 'exclude') { excluded.synthetic++; continue }
       if ((classMask & (1 << classId)) === 0) { excluded.classification++; continue }
       if (d.selection.returns === 'first' && returned !== 1 || d.selection.returns === 'last' && returned !== totalReturns) { excluded.returns++; continue }
-      const column = Math.floor((x - grid.westM) / grid.cellSizeM), southRow = Math.floor((y - grid.southM) / grid.cellSizeM)
+      const column = cellIndex(x, grid.westM, grid.cellSizeM), southRow = cellIndex(y, grid.southM, grid.cellSizeM)
       if (column < 0 || southRow < 0 || column >= grid.width || southRow >= grid.height) { excluded.outsideGrid++; continue }
       const cell = (grid.height - 1 - southRow) * grid.width + column, adjusted = z - corrections[cell]!, next = sums[cell]! + adjusted
       corrections[cell] = (next - sums[cell]!) - adjusted; sums[cell] = next; counts[cell] = counts[cell]! + 1; mins[cell] = Math.min(mins[cell]!, z); maxs[cell] = Math.max(maxs[cell]!, z); selected++

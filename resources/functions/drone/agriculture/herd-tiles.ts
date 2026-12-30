@@ -48,7 +48,7 @@ function decode(data: Float32Array, x: number, y: number, tile: number, width: n
         const cx = (data[offset]! + col) * stride, cy = (data[offset + 1]! + row) * stride
         const w = Math.exp(data[offset + 2]!) * stride / 2, h = Math.exp(data[offset + 3]!) * stride / 2
         if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(w) || !Number.isFinite(h)
-          || !(w > 0) || !(h > 0) || w > side * 2 || h > side * 2 || cx < 0 || cy < 0 || cx > side || cy > side) {
+          || !(w > 0) || !(h > 0) || w > side * 2 || h > side * 2 || cx < -stride || cy < -stride || cx > side + stride || cy > side + stride) {
           throw new Error('Invalid detector box')
         }
         const rawX1 = (x + cx - w) * 1000, rawY1 = (y + cy - h) * 1000

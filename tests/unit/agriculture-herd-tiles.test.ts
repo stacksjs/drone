@@ -49,6 +49,14 @@ test('BGR crops overlap, duplicate cattle merge across tiles and strongest sourc
   expect(result.unknownPixels).toBe(0)
 })
 
+test('an animal cut by the tile edge may be centred just outside it', async () => {
+  const result = await scanHerdPixels(640, 640, photo(640, 640), async () => cow(-3, 300))
+  expect(result.unknownPixels).toBe(0)
+  expect(result.proposals).toHaveLength(1)
+  expect(result.proposals![0]!.box[0]).toBe(0)
+  await expect(scanHerdPixels(640, 640, photo(640, 640), async () => cow(-40, 300))).rejects.toThrow('Invalid detector box')
+})
+
 test('interrupted tiles withhold all suggestions and preserve unknown area even after inference', async () => {
   for (const abort of [true, false]) {
     const controller = new AbortController()
