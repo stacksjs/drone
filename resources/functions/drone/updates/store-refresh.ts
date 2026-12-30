@@ -1,11 +1,11 @@
 import type { Database } from 'bun:sqlite'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { parseJsonText } from '@stacksjs/router/json'
-import { DownloadHTTPError, Updater } from 'tuf-js'
+import { DownloadHTTPError, MetadataVerificationError, Updater } from 'tuf-js'
 import { finishRuntimeCandidate, runtimeCandidateOutput } from './candidate-files'
 import { directory, imageLimit, metadataLimit, repositoryFile, safePath, sha256, writeExclusive } from './files'
 import { admitSignedRuntime, RuntimeManifestRejected } from './manifest'
@@ -62,9 +62,10 @@ function workingCache(db: Database, generation: number) {
   catch (error) { rmSync(path, { recursive: true, force: true }); throw error }
 }
 function invalidateActiveCache(cache: string) {
-  // Per TUF 5.3.10, timestamp/snapshot key rotations clear only timestamp and snapshot
-  // metadata while preserving targets and delegated role anti-rollback version floors.
-  for (const name of ['timestamp.json', 'snapshot.json']) {
+  // A rotated timestamp or snapshot authority starts a new epoch, so every role below the root starts again.
+  // The global release floor still refuses an older release. See docs/runtime-updates.md.
+  for (const name of readdirSync(cache)) {
+    if (name === 'root.json' || !name.endsWith('.json')) continue
     try { unlinkSync(join(cache, name)) }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
   }
@@ -134,8 +135,12 @@ export async function refreshAndComplete<T>(options: RefreshOptions, complete: (
           if (address.origin !== 'https://offline.invalid' || !address.pathname.startsWith('/metadata/') || address.search || address.hash || !/^(?:[0-9]+\.)?[a-z0-9][a-z0-9._-]{0,179}\.json$/.test(relPath) || requests >= 64) throw new Error('Unsupported or excessive metadata request')
           safePath(relPath)
           let bytes: Buffer | null = null
-          try { bytes = repositoryFile(source, `metadata/${relPath}`, Math.min(limit, metadataLimit)); validateMetadata(bytes) }
+          try { bytes = repositoryFile(source, `metadata/${relPath}`, Math.min(limit, metadataLimit)) }
           catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+          if (bytes) {
+            try { validateMetadata(bytes) }
+            catch (cause) { throw new MetadataVerificationError(relPath.replace(/^[0-9]+\./, '').replace(/\.json$/, ''), cause instanceof Error ? cause.message : 'Invalid metadata', { cause }) }
+          }
           received += bytes?.length ?? 0
           if (received > 32 * 1024 * 1024) throw new Error('Metadata input budget exceeded')
           const index = requests++

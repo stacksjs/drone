@@ -199,7 +199,7 @@ test('duplicate role key IDs are rejected before a root can reset metadata floor
   const failure = await refreshRuntimeTrustStore({ ...reference, repository: source, clock }).then(() => undefined, error => error)
   expect(failure).toBeInstanceOf(MetadataVerificationError)
   expect(failure.role).toBe('root')
-  expect(failure.cause.message).toBe('duplicate key IDs found')
+  expect(failure.cause.message).toBe('TUF role declares duplicate keyid')
   const result = await inspectRuntimeTrustStore(reference)
   expect(result.epoch).toBe(0)
   expect(result.generation).toBe(3)

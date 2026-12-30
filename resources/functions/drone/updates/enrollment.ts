@@ -42,8 +42,10 @@ function summary(enrollment: Enrollment, enrollmentSha256: string): Readonly<Run
 /** Persist an independently authenticated initial anchor and policy, without metadata refresh or deployment. */
 export function enrollRuntimeTrust(options: RuntimeFirmwarePolicy & { trustedRoot: string, output: string }): Readonly<RuntimeTrustSummary> {
   const policy = admitPolicy(options), requestedOutput = resolve(options.output)
+  // Check the paths as given. Resolving them first would hide a symlink from these checks.
+  directory(dirname(requestedOutput))
+  const root = regularFile(options.trustedRoot, metadataLimit)
   const outputParent = realpathSync(dirname(requestedOutput))
-  directory(outputParent)
   const output = join(outputParent, basename(requestedOutput))
   const rootPath = realpathSync(options.trustedRoot)
   const relFromOutput = relative(output, rootPath), relToOutput = relative(rootPath, output)
@@ -52,7 +54,6 @@ export function enrollRuntimeTrust(options: RuntimeFirmwarePolicy & { trustedRoo
     || (relToOutput !== '' && relToOutput !== '..' && !relToOutput.startsWith(`..${sep}`) && relToOutput !== output)) {
     throw new Error('Enrollment output directory must not overlap trusted root path')
   }
-  const root = regularFile(rootPath, metadataLimit)
   if (sha256(root) !== policy.trustedRootSha256) throw new Error('Trusted root SHA-256 does not match the independent pin')
   validateMetadata(root)
   mkdirSync(output, { mode: 0o700 })
