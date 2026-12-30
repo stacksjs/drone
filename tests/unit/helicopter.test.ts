@@ -142,7 +142,7 @@ test('the modeled runtime flies, droops and lands, and stops every fault scenari
     'kill': { status: 'blocked', fault: 'authority-revoked' },
     'power-loss': { status: 'blocked', fault: 'helicopter-rotor-speed' },
     // Touchdown is covered in helicopter-autorotation.test.ts; the impact step ends the run here.
-    'autorotation': { status: 'blocked', fault: 'estimator-loss' },
+    'autorotation': { status: 'blocked', fault: 'helicopter-autorotation-landed' },
   }
   for (const scenario of helicopterScenarios) {
     const run = runVehicleSimulation(createHelicopterProfile(scenario), { scenario, seconds: 120 })

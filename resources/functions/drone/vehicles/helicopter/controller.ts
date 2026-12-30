@@ -137,6 +137,9 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
     const bodyVel = rotateNedToBody(s.q, [s.vn, s.ve, s.vd])
     const bodyClimb = -bodyVel[2], inPlane = Math.hypot(bodyVel[0], bodyVel[1])
     if (!flaring && s.vd > 1 && height <= s.vd * s.vd / (2 * auto.flareDecelerationMps2) + auto.flareMarginM) flaring = true
+    // The skids can touch and lift off between two contact samples, which the position estimate does not see.
+    // Once it reaches the surface the flare is over: holding pitch would climb away on a decaying rotor.
+    if (flaring && height <= 0) throw new Error('helicopter-autorotation-landed')
     let collective: number
     if (flaring) {
       // Follow a constant-deceleration descent profile down to the touchdown speed, so rotor energy is spent across the flare.

@@ -45,16 +45,19 @@ test('autorotation keeps the rotor turning, flares and touches down slowly after
   const airborneSpeeds = powered.filter(r => r.measurement?.values.onSurface === false && r.truthPositionM[2] < -0.05).map(r => Number(r.measurement!.values.rotorSpeedRadS))
   expect(Math.min(...airborneSpeeds)).toBeGreaterThan(helicopterAutorotation.minimumRotorFraction * omega)
   expect(Math.max(...airborneSpeeds.slice(-60))).toBeGreaterThan(0.9 * omega)
-  // Touchdown: the first ground sample, with its vertical and horizontal speed from the truth path.
-  const index = run.path.findIndex(r => r.atMs > entry.atMs && r.truthPositionM[2] >= 0)
+  // Touchdown: the first sample at the ground, with its vertical and horizontal speed from the truth path.
+  // The path keeps every 20 ms, so the contact itself can fall between two samples.
+  const index = run.path.findIndex(r => r.atMs > entry.atMs && r.truthPositionM[2] >= -0.005)
   expect(index).toBeGreaterThan(0)
   const a = run.path[index - 1]!, b = run.path[index]!, dt = (b.atMs - a.atMs) / 1000
   const descent = (b.truthPositionM[2] - a.truthPositionM[2]) / dt, peakDescent = Math.max(...powered.slice(1).map((r, i) => (r.truthPositionM[2] - powered[i]!.truthPositionM[2]) / dt))
   expect(peakDescent).toBeGreaterThan(6)
   expect(descent).toBeLessThan(1.5)
   expect(Math.hypot(b.truthPositionM[0] - a.truthPositionM[0], b.truthPositionM[1] - a.truthPositionM[1]) / dt).toBeLessThan(0.5)
+  // It never climbs away again on the energy left in the rotor.
+  expect(Math.min(...run.path.slice(index).map(r => r.truthPositionM[2]))).toBeGreaterThan(-0.015)
   const reasons = new Set(run.trace.rows.map(r => r.result.reason))
   expect(reasons.has('task-entered')).toBe(true)
-  expect({ status: run.status, fault: run.fault }).toEqual({ status: 'blocked', fault: 'estimator-loss' })
+  expect({ status: run.status, fault: run.fault }).toEqual({ status: 'blocked', fault: 'helicopter-autorotation-landed' })
   expect(run.path.at(-1)!.actuators).toEqual([0, 0, 0, 0, 0])
 }, 120000)

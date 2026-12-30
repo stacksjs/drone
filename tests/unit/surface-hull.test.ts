@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { surfaceCompletingScenarios, surfaceScenarios } from '../../resources/functions/drone/vehicles/surface'
 import { createSurfacePlant, createSurfaceProfile, surfaceHullDynamics } from '../../resources/functions/drone/vehicles/surface'
 import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
 import type { VehicleProfile } from '../../resources/functions/drone/vehicles/types'
@@ -30,6 +31,11 @@ describe('surface hull dynamics', () => {
     const sway = createSurfacePlant({ hull: { thrusterTimeConstantS: 0, addedMassSurgeKg: 3, addedMassSwayKg: 24, addedYawInertiaKgM2: 0 } }).step([0, 1, 0], 0.01, calm).accelerationMps2[1]
     expect(surge).toBeCloseTo(50 / 33, 9)
     expect(sway).toBeCloseTo(50 / 54, 9)
+  })
+
+  test('the declared completing scenarios are exactly the ones that complete', () => {
+    const completed = surfaceScenarios.filter(scenario => runVehicleSimulation(createSurfaceProfile(scenario), { scenario }).status === 'completed')
+    expect(completed.toSorted()).toEqual([...surfaceCompletingScenarios].toSorted())
   })
 
   test('the hull-dynamics scenario completes and long thruster lag degrades the mission', () => {

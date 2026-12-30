@@ -7,7 +7,7 @@ import { parseMissionPlan } from '../../resources/functions/drone/missions/plan'
 import { readMissionFile, writeMissionTrace } from '../../resources/functions/drone/missions/files'
 import { createAirProfile } from '../../resources/functions/drone/vehicles/air'
 import { createGroundProfile } from '../../resources/functions/drone/vehicles/ground'
-import { createSurfaceProfile } from '../../resources/functions/drone/vehicles/surface'
+import { createSurfaceProfile, surfaceCompletingScenarios } from '../../resources/functions/drone/vehicles/surface'
 import type { SurfaceScenario } from '../../resources/functions/drone/vehicles/surface'
 import { createSubseaProfile } from '../../resources/functions/drone/vehicles/subsea'
 import { airshipCompletingScenarios, createAirshipProfile } from '../../resources/functions/drone/vehicles/airship'
@@ -43,7 +43,7 @@ export default defineCommand({
         const { trace, path, ...result } = runVehicleSimulation(profile, { scenario, seconds })
         const tracePath = output ? await writeMissionTrace(output, trace, { command: 'missions:simulate', options: { profile: profileName, scenario, seconds } }) : null
         await printAsync(JSON.stringify({ ...result, recordedMissionRows: trace.rows.length, evaluatedPathRows: path.length, tracePath }, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
-        const completing = profileName === 'airship' ? airshipCompletingScenarios : profileName === 'helicopter' ? helicopterCompletingScenarios : profileName === 'spacecraft' ? spacecraftCompletingScenarios : profileName === 'surface' ? ['nominal', 'harbour-return', 'current', 'waves'] : ['nominal', 'crosswind', 'logistics', 'current', 'harbour-return']
+        const completing = profileName === 'airship' ? airshipCompletingScenarios : profileName === 'helicopter' ? helicopterCompletingScenarios : profileName === 'spacecraft' ? spacecraftCompletingScenarios : profileName === 'surface' ? surfaceCompletingScenarios : ['nominal', 'crosswind', 'logistics', 'current']
         const expected = (completing as readonly string[]).includes(scenario) ? 'completed' : scenario === 'host-loss' ? 'host-lost' : 'blocked'
         if (result.status !== expected) process.exitCode = 1
         return

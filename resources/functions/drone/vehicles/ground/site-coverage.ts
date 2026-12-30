@@ -137,7 +137,8 @@ function signedArea(polygon: SitePoint[]) { return edges(polygon).reduce((sum, [
 
 /**
  * Candidate transit corners: convex keep-out vertices pushed outward and reflex boundary vertices
- * pushed inward, each along the corner bisector far enough to keep the clearance from both edges.
+ * pushed inward, each along the corner bisector far enough to keep the clearance from both edges. A
+ * tip too sharp for one such point gets a fan of points around it instead.
  */
 function cornerNodes(polygon: SitePoint[], distance: number, outward: boolean): SitePoint[] {
   const ccw = signedArea(polygon) > 0, nodes: SitePoint[] = []
@@ -150,7 +151,14 @@ function cornerNodes(polygon: SitePoint[], distance: number, outward: boolean): 
     const normal = (a: SitePoint, b: SitePoint): SitePoint => { const d = sub(b, a), n = length(d); return ccw ? [d[1] / n, -d[0] / n] : [-d[1] / n, d[0] / n] }
     const n1 = normal(previous, vertex), n2 = normal(vertex, next), bisector: SitePoint = [n1[0] + n2[0], n1[1] + n2[1]], size = length(bisector)
     if (size < 1e-9) continue
-    const cosHalf = size / 2, sign = outward ? 1 : -1, reach = Math.min(distance / cosHalf, distance * 4)
+    const cosHalf = size / 2, sign = outward ? 1 : -1, reach = distance / cosHalf
+    if (reach > distance * 4) {
+      const from = Math.atan2(n1[1], n1[0]), turn = Math.atan2(cross(n1, n2), dot(n1, n2)), steps = Math.ceil(Math.abs(turn) / 0.6)
+      // Straight lines between points this far out still pass outside the clearance.
+      const radius = distance / Math.cos(turn / steps / 2) * 1.001
+      for (let k = 0; k <= steps; k++) nodes.push([vertex[0] + sign * Math.cos(from + turn * k / steps) * radius, vertex[1] + sign * Math.sin(from + turn * k / steps) * radius])
+      continue
+    }
     nodes.push([vertex[0] + sign * bisector[0] / size * reach, vertex[1] + sign * bisector[1] / size * reach])
   }
   return nodes

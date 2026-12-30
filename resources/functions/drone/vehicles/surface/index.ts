@@ -5,6 +5,8 @@ import { renderSurfaceMeasurement } from './sensors'
 import { createSurfaceSampler } from './payload'
 export const surfaceScenarios = ['nominal', 'harbour-return', 'current', 'collision', 'sensor-loss', 'position-loss', 'sample-uncertain', 'sample-loss', 'host-loss', 'rc-override', 'kill', 'waves', 'beam-sea', 'shoal', 'hull-dynamics'] as const
 export type SurfaceScenario = typeof surfaceScenarios[number]
+/** Scenarios that finish their mission. Every other one ends on its declared fault. */
+export const surfaceCompletingScenarios: readonly SurfaceScenario[] = ['nominal', 'harbour-return', 'current', 'waves', 'hull-dynamics']
 export function createSurfaceProfile(scenario: SurfaceScenario = 'nominal'): VehicleProfile {
   if (!surfaceScenarios.includes(scenario)) throw new RangeError('Unknown surface scenario')
   const move = { acceptanceM: 0.35, maxArrivalSpeedMps: 0.25, settleMs: 400, timeoutMs: 25000 }

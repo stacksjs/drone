@@ -109,7 +109,7 @@ pitch with the rotor still governed.
 | `host-loss` | Host stops at 18 s | Independent board expiry, `output-lease-expired` |
 | `rc-override`, `kill` | Operator action at 18 s | `authority-revoked` |
 | `power-loss` | Motor power 0 W from 18 s of plant time | Rotor falls below 85 percent, `helicopter-rotor-speed` in the air |
-| `autorotation` | As `power-loss`, from a 20 m cruise, with `autorotation-v1` | Unpowered descent and flare, touchdown at 1.3 m/s, then `estimator-loss` at the impact |
+| `autorotation` | As `power-loss`, from a 20 m cruise, with `autorotation-v1` | Unpowered descent and flare, touchdown at 1.3 m/s, then `helicopter-autorotation-landed` |
 
 A latched fault gives neutral outputs, which cut the throttle. Outside the
 `autorotation` scenario a blocked helicopter is not a claim of a safe landing.
@@ -140,14 +140,16 @@ flies the unpowered descent instead. Its declared values are
   0.5 m/s touchdown, spending rotor energy for thrust.
 
 From a 20 m cruise the rotor dips to 133 rad/s at entry, recovers to 146 rad/s
-in a 7.5 m/s descent, and is still at 105 rad/s at touchdown at 1.3 m/s, with
+in a 7.5 m/s descent, and is still at 99 rad/s at touchdown at 1.3 m/s, with
 collective at its 0.22 rad limit. From the retained 8 m cruise the rotor has
 not recovered before the flare and falls below 60 percent at about 1 m, so the
 scenario cruises at 20 m.
 
-The touchdown step is not yet a landing state. The estimator rejects the impact
-one sample before skid contact reaches the controller, so the run ends on
-`estimator-loss` with neutral outputs on the ground. The scenario also needs
+The skids can touch and lift off again between two contact samples, and the
+position estimate does not see the impact. The flare therefore ends when skid
+contact or an estimated height of zero is reported, whichever comes first. The
+run stops on `helicopter-autorotation-landed` with neutral outputs, which keeps
+the remaining rotor energy from lifting the aircraft again. The scenario also needs
 `positionPrediction: 'fixture-imu'`: the GNSS-only prediction rejects fixes
 during the hard vertical acceleration of entry. None of this is a measured
 autorotation; rotor inertia, blade stall in the flare and skid loads are all

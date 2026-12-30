@@ -44,6 +44,12 @@ test('a transit blocked by a keep-out bends around its corners', () => {
   for (const leg of bent) for (let i = 1; i < leg.pointsM.length; i++) expect(distanceToPolygon(leg.pointsM[i - 1]!, leg.pointsM[i]!, wall)).toBeGreaterThanOrEqual(0.3 - 1e-6)
 })
 
+test('a keep-out with a sharp tip is passed around the tip', () => {
+  const boundary: SitePoint[] = [[0, 0], [60, 0], [60, 40], [0, 40]], wedge: SitePoint[] = [[26, 0], [34, 0], [30, 30]]
+  const plan = planSiteCoverage({ boundaryM: boundary, swathM: 1, headlandM: 2, clearanceM: 0.8, keepOutM: [wedge], laneHeadingRad: Math.PI / 2 })
+  for (const leg of plan.legs) for (let i = 1; i < leg.pointsM.length; i++) expect(distanceToPolygon(leg.pointsM[i - 1]!, leg.pointsM[i]!, wedge)).toBeGreaterThanOrEqual(0.8 - 1e-6)
+})
+
 test('a concave site keeps lanes inside and routes transits around the reflex corner', () => {
   const boundary: SitePoint[] = [[0, 0], [12, 0], [12, 4], [4, 4], [4, 12], [0, 12]]
   const plan = planSiteCoverage({ boundaryM: boundary, swathM: 1, headlandM: 0.8, clearanceM: 0.3, laneHeadingRad: 0 })
