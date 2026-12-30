@@ -1,5 +1,6 @@
 import { retainedSurveyTiming } from '../../resources/functions/drone/drivers/survey-campaign'
 import { defineCommand } from '@stacksjs/cli'
+import { parseJsonText } from '@stacksjs/router/json'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { compareBenchSeries } from '../../resources/functions/drone/mapping/bench-series'
 import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from '../../resources/functions/drone/mapping/field'
@@ -38,7 +39,7 @@ export default defineCommand({
         throw new TypeError('Provide --bench and --bench-sha256 with --series and --sorties')
       let input: unknown = exampleSurveyConfig()
       if (configPath) {
-        try { input = JSON.parse(await readMissionFile(configPath)) }
+        try { input = parseJsonText(await readMissionFile(configPath), { rejectDuplicateKeys: true }) }
         catch { throw new TypeError('Invalid survey configuration JSON or file') }
       }
       let fieldSha256: string | undefined
@@ -60,8 +61,8 @@ export default defineCommand({
         if (!options.sorties) throw new TypeError('Storage and pack comparisons require --sorties')
         const timing = sitlTimingPath === undefined ? undefined
           : retainedSurveyTiming(await readMissionFile(sitlTimingPath, { preserveBom: true, maxBytes: 1024 * 1024 }))
-        const series = seriesPath === undefined ? undefined : JSON.parse(await readMissionFile(seriesPath, { maxBytes: 4096 }))
-        const packs = packsPath === undefined ? undefined : JSON.parse(await readMissionFile(packsPath, { maxBytes: 4096 }))
+        const series = seriesPath === undefined ? undefined : parseJsonText(await readMissionFile(seriesPath, { maxBytes: 4096 }), { rejectDuplicateKeys: true })
+        const packs = packsPath === undefined ? undefined : parseJsonText(await readMissionFile(packsPath, { maxBytes: 4096 }), { rejectDuplicateKeys: true })
         const directions = options.compareHeadings ? prepareDirections(input, series, packs) : undefined
         if (directions && !directions.original) {
           const headings = await directions.compare()

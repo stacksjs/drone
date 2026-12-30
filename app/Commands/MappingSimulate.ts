@@ -1,4 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
+import { parseJsonText } from '@stacksjs/router/json'
 import { importSurveyField } from '../../resources/functions/drone/mapping/field'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseIntOption } from '@stacksjs/cli/parse'
@@ -38,7 +39,7 @@ export default defineCommand({
       const seconds = parseIntOption(options.seconds, { name: 'seconds', min: 8, max: 120 })
       let config: unknown
       if (configPath) {
-        try { config = JSON.parse(await readMissionFile(configPath)) }
+        try { config = parseJsonText(await readMissionFile(configPath), { rejectDuplicateKeys: true }) }
         catch { throw new TypeError('Invalid survey configuration JSON or file') }
       }
       if (fieldPath !== undefined) {
@@ -54,7 +55,7 @@ export default defineCommand({
       if (options.sorties) {
         if (!configPath || sortieOption !== undefined || scenario !== 'nominal')
           throw new RangeError('Campaign requires --config, nominal scenario and no individual sortie')
-        const packs = packsPath === undefined ? undefined : JSON.parse(await readMissionFile(packsPath, { maxBytes: 4096 }))
+        const packs = packsPath === undefined ? undefined : parseJsonText(await readMissionFile(packsPath, { maxBytes: 4096 }), { rejectDuplicateKeys: true })
         if (options.compareHeadings) {
           const comparison = await compareSimulatedHeadings(config, packs, seconds, readoutUs, output)
           await printAsync(JSON.stringify(comparison, null, 2))

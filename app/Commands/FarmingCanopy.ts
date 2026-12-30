@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { rm } from 'node:fs/promises'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { writePrivateFile } from '@stacksjs/storage/private-file'
@@ -39,7 +40,15 @@ export default defineCommand({
         await writePrivateFile(mapPath, svg, { exclusive: true, syncDir: true })
         mapSha256 = createHash('sha256').update(svg).digest('hex')
       }
-      const walk = walkPath === undefined ? undefined : await writeCanopyWalk(walkPath, report, soil)
+      let walk: Awaited<ReturnType<typeof writeCanopyWalk>> | undefined
+      if (walkPath !== undefined) {
+        try { walk = await writeCanopyWalk(walkPath, report, soil) }
+        catch (error) {
+          // Remove only the map this run just created, so the corrected command can run again.
+          if (mapPath !== undefined && mapSha256 !== null) await rm(mapPath, { force: true }).catch(() => {})
+          throw error
+        }
+      }
       await printAsync(JSON.stringify({ ...report, soil, mapSha256, walk }))
       process.exitCode = report.status === 'computed' && soil?.status !== 'partial' ? 0 : 2
     }
