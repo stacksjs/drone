@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { exampleInspectionConfig } from '../../resources/functions/drone/inspection/fixtures'
-import { createInspectionPlan } from '../../resources/functions/drone/inspection/planner'
+import { assertInspectionFlyable, createInspectionPlan } from '../../resources/functions/drone/inspection/planner'
 import { inspectionAssetPoint, inspectionSegmentSeparation, projectInspectionPixel } from '../../resources/functions/drone/inspection/geometry'
 import { renderInspectionImage, renderInspectionRange, inspectCaptureQuality } from '../../resources/functions/drone/inspection/camera'
 
@@ -90,4 +90,11 @@ test('capture quality derives calibrated GSD and blur and rejects missing, uncer
   expect(inspectCaptureQuality(p, blank, { velocityMps: 0, angularRateRadS: 0 }).qualified).toBe(false)
   expect(() => inspectCaptureQuality(p, { ...capture, image: { ...capture.image, rgba: new Uint8Array(1) } }, { velocityMps: 0, angularRateRadS: 0 })).toThrow()
   expect(() => inspectCaptureQuality(p, capture, { velocityMps: Number.NaN, angularRateRadS: 0 })).toThrow()
+})
+
+test('a route that its own time limits cannot fit is refused before flight but still opens from a recording', () => {
+  const example = createInspectionPlan(exampleInspectionConfig())
+  expect(() => assertInspectionFlyable(example)).not.toThrow()
+  const slow = createInspectionPlan({ ...exampleInspectionConfig(), speedMps: 0.1 })
+  expect(() => assertInspectionFlyable(slow)).toThrow('takeoff needs 18.0 s at 0.1 m/s and is allowed 15 s')
 })

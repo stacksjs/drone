@@ -2,6 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseIntOption } from '@stacksjs/cli/parse'
 import type { InspectionScenario } from '../../resources/functions/drone/inspection/types'
+import { assertInspectionFlyable, createInspectionPlan } from '../../resources/functions/drone/inspection/planner'
 import { inspectionScenarios, simulateInspection } from '../../resources/functions/drone/inspection/runtime'
 import { writeInspectionDataset } from '../../resources/functions/drone/inspection/export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
@@ -28,6 +29,7 @@ export default defineCommand({
       if (configPath) {
         try { config = JSON.parse(await readMissionFile(configPath)) }
         catch { throw new TypeError('Invalid inspection configuration JSON or file') }
+        assertInspectionFlyable(createInspectionPlan(config))
       }
       const run = simulateInspection({ config, scenario: scenario as InspectionScenario, seconds, visitId: visit })
       const dataset = output ? await writeInspectionDataset(output, run) : null

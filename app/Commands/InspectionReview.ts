@@ -2,7 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseIntOption } from '@stacksjs/cli/parse'
 import type { InspectionReview, InspectionReviewInput } from '../../resources/functions/drone/inspection/types'
-import { createInspectionReview, parseInspectionRecording, validateInspectionReview } from '../../resources/functions/drone/inspection/evidence'
+import { createInspectionReview, parseInspectionRecording, validateInspectionReviews } from '../../resources/functions/drone/inspection/evidence'
 import { writeInspectionDataset } from '../../resources/functions/drone/inspection/export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 import { optionalStringOption } from '../../resources/functions/drone/shared/cli-options'
@@ -34,7 +34,7 @@ export default defineCommand({
         try { retained = JSON.parse(await readMissionFile(reviewsPath)) }
         catch { throw new TypeError('Invalid retained inspection reviews JSON or file') }
         if (!Array.isArray(retained) || retained.length >= 64) throw new RangeError('Retained reviews must be an array of at most 63 records')
-        for (const review of retained) reviews.push(await validateInspectionReview(run, review))
+        reviews.push(...await validateInspectionReviews(run, retained))
       }
       const review = await createInspectionReview(run, { id: options.id!, captureId: options.capture!, reviewerId: options.reviewer!, reviewedAt: options.reviewedAt!, decision: options.decision as InspectionReviewInput['decision'], modality: options.modality as InspectionReviewInput['modality'], pixel: [parseIntOption(options.x, { name: 'x', min: 0, max: 16384 }), parseIntOption(options.y, { name: 'y', min: 0, max: 16384 })], note: options.note! })
       const dataset = await writeInspectionDataset(options.output!, run, [...reviews, review])

@@ -84,3 +84,17 @@ export function createInspectionPlan(input: unknown): InspectionPlan {
   }
   return { version: 1, config, stations, inflatedClearanceM, minimumPlannedSeparationM, mission: validated.plan, assumptions: ['Synthetic or operator-declared registration, never authenticated physical asset geometry.', 'Fixed south-facing rectangular bridge face, east/up face axes and fixed WGS84 LOCAL_NED origin.', 'Clearance applies to every straight planned segment with body radius, declared position/motion envelopes, reaction and braking.', 'Camera uses held-out calibration; physical camera, thermal radiometry and field inspection accuracy remain unverified.', 'Power reserve uses bounded mission timeout budget; abort inhibits modeled outputs without a controlled emergency landing.'] }
 }
+
+/**
+ * Refuse a route whose fixed task timeouts end before the vehicle could fly the leg. Kept apart from
+ * `createInspectionPlan`, so that a retained recording of such a run can still be opened.
+ */
+export function assertInspectionFlyable(plan: ReturnType<typeof createInspectionPlan>): void {
+  let previous: SensorVector = [0, 0, 0]
+  for (const task of plan.mission.tasks) {
+    const next = task.kind === 'return' ? plan.mission.rallyM : 'positionM' in task ? task.positionM : previous
+    const seconds = Math.hypot(next[0] - previous[0], next[1] - previous[1], next[2] - previous[2]) / plan.config.speedMps
+    if ('timeoutMs' in task && seconds >= task.timeoutMs / 1000) fail(`${task.id} needs ${seconds.toFixed(1)} s at ${plan.config.speedMps} m/s and is allowed ${task.timeoutMs / 1000} s; raise the speed or add a station between`)
+    previous = next
+  }
+}

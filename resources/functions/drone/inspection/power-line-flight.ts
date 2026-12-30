@@ -95,7 +95,7 @@ export function validatePowerLineFlightConfig(input: unknown): { config: PowerLi
   if (!plan.feasible) failPowerLineFlight(`route is not clear (${plan.reasons.join(', ')})`)
   if (line.launchM.some(n => n !== 0)) failPowerLineFlight('launch must be the local origin')
   if (plan.stations.length > 8) failPowerLineFlight('more than 8 stations')
-  if (plan.routeM[1]![2] > -2) failPowerLineFlight('route is below 2 m')
+  if (plan.stations.some(station => station.positionM[2] > -2) || plan.routeM[1]![2] > -2) failPowerLineFlight('route is below 2 m')
   if (line.speedMps > 3) failPowerLineFlight('speed above 3 m/s')
   const exposureTimeUs = raw.exposureTimeUs
   if (!(typeof exposureTimeUs === 'number' && Number.isInteger(exposureTimeUs) && exposureTimeUs >= 10 && exposureTimeUs <= 10000)) failPowerLineFlight('exposure')
@@ -281,7 +281,7 @@ export function simulatePowerLineFlight(input: unknown, options: { scenario?: Po
     const p = s.positionM.map((n, axis) => n + (divertM[axis]! - n) * i / steps) as SensorVector
     if (Math.min(...geometry.conductors.map(k => geometry.conductorDistance(p, k))) < plan.requiredConductorClearanceM
       || Math.min(...line.towers.map(t => geometry.towerDistance(p, t))) < plan.requiredTowerClearanceM
-      || p[2] + groundMargin > groundDown(p)) failPowerLineFlight('diversion is not clear')
+      || p[2] + groundMargin > groundDown(p) + 1e-9) failPowerLineFlight('diversion is not clear')
   }
   const touchdownM: SensorVector = [divertM[0], divertM[1], 0]
   for (let i = 0, steps = Math.max(1, Math.ceil(lineDistance(divertM, touchdownM) / .25)); i <= steps; i++) {

@@ -38,7 +38,8 @@ At most three stations fit its retained graph/endurance limits. Every straight s
 launch, return and landing, is checked against the finite face and outward half-space. Clearance
 inflation includes minimum separation, body radius, declared position/motion envelopes, reaction
 distance and braking distance. These declared assumptions do not establish an aircraft's measured
-stopping performance. The physics fixture requires origin 0,0,100; other explicitly valid plan
+stopping performance. `inspection:plan` and `inspection:simulate` also refuse a route when a leg takes
+as long as its fixed time limit at the declared speed. The physics fixture requires origin 0,0,100; other explicitly valid plan
 origins remain planning/replay inputs until a matching world is supplied.
 
 Runtime range packets contain three modeled face corners in BODY_FRD. Only the qualified estimated
