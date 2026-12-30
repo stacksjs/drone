@@ -5,7 +5,7 @@ import { createBqbRbacStore } from '@stacksjs/auth/rbac-store-bqb'
 import { flushRbacCache } from '@stacksjs/auth/rbac'
 import { createToken } from '@stacksjs/auth/tokens'
 import { writeTransaction } from '@stacksjs/database/runtime'
-import { isDatabaseBusy } from './http'
+import { isDatabaseBusy } from './errors'
 
 export interface IncidentAccessProvision {
   userId: number

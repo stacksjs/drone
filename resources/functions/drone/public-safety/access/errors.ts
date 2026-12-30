@@ -5,3 +5,10 @@ export class PublicSafetyAccessError extends Error {
     this.name = 'PublicSafetyAccessError'
   }
 }
+
+export function isDatabaseBusy(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const code = 'code' in error ? String((error as { code?: unknown }).code ?? '') : ''
+  const message = error instanceof Error ? error.message : ''
+  return /SQLITE_BUSY|SQLITE_LOCKED|database is locked/i.test(`${code} ${message}`)
+}

@@ -1,6 +1,6 @@
 import { env } from '@stacksjs/env'
 import { createMiddlewareErrorResponse, normalizeRequestPath, readJsonBody, RequestBodyError } from '@stacksjs/router'
-import { PublicSafetyAccessError } from './errors'
+import { isDatabaseBusy, PublicSafetyAccessError } from './errors'
 import { strictCanonicalInteger, strictIncidentQuery } from './query'
 import { associateManagedDownload, managedDownloadDeadline } from '../managed/download-deadline'
 import { assertIncidentDeadline, associateIncidentDeadline, incidentDeadline } from './deadline'
@@ -29,13 +29,6 @@ function privateResponse(request: Request, response: Response): Response {
   }
   return deadline === undefined ? result : associateManagedDownload(result, deadline)
 }
-export function isDatabaseBusy(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false
-  const code = 'code' in error ? String((error as { code?: unknown }).code ?? '') : ''
-  const message = error instanceof Error ? error.message : ''
-  return /SQLITE_BUSY|SQLITE_LOCKED|database is locked/i.test(`${code} ${message}`)
-}
-
 export function failure(error: unknown): Response {
   if (error instanceof PublicSafetyAccessError || error instanceof RequestBodyError) {
     const responseHeaders = error.status === 401 ? { ...privateHeaders, 'WWW-Authenticate': 'Bearer' } : privateHeaders

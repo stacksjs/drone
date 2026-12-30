@@ -12,6 +12,7 @@ try {
   await cp(join(source, 'app/Commands/PublicSafetyAccess.ts'), join(root, 'app/Commands/PublicSafetyAccess.ts'))
   await cp(join(source, 'resources/functions/drone/shared/cli-options.ts'), join(root, 'resources/functions/drone/shared/cli-options.ts'))
   await cp(join(source, 'resources/functions/drone/public-safety/access/provision.ts'), join(root, 'resources/functions/drone/public-safety/access/provision.ts'))
+  await cp(join(source, 'resources/functions/drone/public-safety/access/errors.ts'), join(root, 'resources/functions/drone/public-safety/access/errors.ts'))
   const run = async (args: string[], userId = account.id) => {
     const result = await runBoundedProcess(join(source, 'buddy'), ['public-safety:access', String(userId), ...args], { cwd: root, env: process.env, timeoutMs: 60_000 })
     assert.equal(result.timedOut, false, `${result.stdout}\n${result.stderr}`)
