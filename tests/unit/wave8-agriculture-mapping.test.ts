@@ -12,7 +12,7 @@ import { analyzePests, pestHash } from '../../resources/functions/drone/agricult
 import { dispatchNormalizedImageClick } from '../../resources/functions/drone/agriculture/photo-pixel'
 
 describe('Wave 8 Chunk 9: agriculture domain logic and performance', () => {
-  it('W8-9.1: pests uses distinct -2 code for belowRelativeThreshold without falsely triggering supportChanged or occlusion', () => {
+  it('W8-9.1: pests lists cells below the relative threshold without falsely triggering supportChanged or occlusion', () => {
     const planText = readFileSync('examples/pests/route.json', 'utf8')
     const routeSha256 = pestHash(planText)
     const now = 1796518500000
@@ -41,7 +41,8 @@ describe('Wave 8 Chunk 9: agriculture domain logic and performance', () => {
     ]
     const { report } = analyzePests(planText, JSON.stringify({ routeSha256, visits }), now + 5000)
     const last = report.timeline.at(-1)!
-    expect(last.grid[4]).toBe(-2)
+    // Retained reports use -1 for every withheld cell. The separate list says why this one was withheld.
+    expect(last.grid[4]).toBe(-1)
     expect(last.belowRelativeThreshold).toContain(4)
     expect(last.patches[0]!.association).toBe('continued')
   })

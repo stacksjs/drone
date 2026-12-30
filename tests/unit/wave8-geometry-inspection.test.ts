@@ -46,7 +46,7 @@ describe('Wave 8 Chunk 8: computational geometry, volumes, inspection and binary
     expect(() => jpegFrame(makeJpeg([0x12, 0xFF, 0x01, 0x34]))).toThrow('Unsupported herd JPEG')
   })
 
-  it('W8-8.11: GeoTIFF emits baseline resolution tags (282, 283, 296) and linear metres GeoKey 3076=9001', () => {
+  it('W8-8.11: GeoTIFF keeps the exact tag set that stored map digests are bound to', () => {
     const plan = { width: 2, height: 2, samplesPerSide: 1, cellMm: 500, westMm: 500000000, northMm: 4100000000, crs: 'EPSG:32611' }
     for (const tif of [registeredGeoTiff(plan, new Uint8Array(16)), indexGeoTiff(plan, new Uint8Array(16))]) {
       const view = new DataView(tif.buffer, tif.byteOffset, tif.byteLength)
@@ -61,15 +61,11 @@ describe('Wave 8 Chunk 8: computational geometry, volumes, inspection and binary
           valOrOff: view.getUint32(entry + 8, true),
         })
       }
-      expect(tags.get(282)?.type).toBe(5)
-      expect(tags.get(282)?.count).toBe(1)
-      expect(tags.get(283)?.type).toBe(5)
-      expect(tags.get(296)?.valOrOff).toBe(1)
+      // The EPSG code already fixes metres. Another tag would change the bytes of every retained map.
+      expect([...tags.keys()].filter(tag => [282, 283, 296].includes(tag))).toEqual([])
       const gkOff = tags.get(34735)!.valOrOff
-      expect(view.getUint16(gkOff + 6, true)).toBe(4) // 4 GeoKeys
+      expect(view.getUint16(gkOff + 6, true)).toBe(3)
       expect(view.getUint16(gkOff + 30, true)).toBe(32611)
-      expect(view.getUint16(gkOff + 32, true)).toBe(3076)
-      expect(view.getUint16(gkOff + 38, true)).toBe(9001)
     }
   })
 

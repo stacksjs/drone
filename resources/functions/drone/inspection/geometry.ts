@@ -2,7 +2,7 @@ import type { Quaternion } from '../estimation/frames'
 import type { SensorVector } from '../sensors/types'
 import type { InspectionAsset, InspectionPlan } from './types'
 import { createCalibratedCamera } from '../camera/calibrated'
-import { rotateBodyToNed } from '../controls/physics'
+import { rotateBodyToNed, rotateBodyToNedInto } from '../controls/physics'
 
 export function inspectionRotate(q: Quaternion, v: SensorVector): SensorVector { return rotateBodyToNed(q, v) }
 export function inspectionAssetPoint(asset: InspectionAsset, uM: number, vM: number): SensorVector {
@@ -66,9 +66,8 @@ export function inspectionProjector(plan: InspectionPlan, pose: { positionM: Sen
   const { camera, width, height, bodyRays } = cached
   const lever = inspectionRotate(pose.quaternionWxyz, camera.originBodyM)
   const origin: SensorVector = [pose.positionM[0] + lever[0], pose.positionM[1] + lever[1], pose.positionM[2] + lever[2]]
-  const c0 = inspectionRotate(pose.quaternionWxyz, [1, 0, 0])
-  const c1 = inspectionRotate(pose.quaternionWxyz, [0, 1, 0])
-  const c2 = inspectionRotate(pose.quaternionWxyz, [0, 0, 1])
+  // Captures are re-rendered and compared with stored evidence, so keep this exact operation order.
+  const rotated: SensorVector = [0, 0, 0]
   const minDepth = camera.report.minDepthM, maxDepth = camera.report.maxDepthM
   const halfW = plan.config.asset.widthM / 2 + 1e-10, halfH = plan.config.asset.heightM / 2 + 1e-10
   return {
@@ -84,9 +83,7 @@ export function inspectionProjector(plan: InspectionPlan, pose: { positionM: Sen
         const body = camera.bodyRay(pixel)
         dx = body[0]; dy = body[1]; dz = body[2]
       }
-      const rx = c0[0] * dx + c1[0] * dy + c2[0] * dz
-      const ry = c0[1] * dx + c1[1] * dy + c2[1] * dz
-      const rz = c0[2] * dx + c1[2] * dy + c2[2] * dz
+      const [rx, ry, rz] = rotateBodyToNedInto(pose.quaternionWxyz, dx, dy, dz, rotated)
       const norm = Math.hypot(rx, ry, rz)
       // Visible south side only. Reject parallel/grazing and rear-face projections.
       if (rx / norm < .1 || centerM[0] <= origin[0]) return null

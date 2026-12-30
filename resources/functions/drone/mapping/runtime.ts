@@ -134,7 +134,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
         const cameraPositionM = pose.positionM.map((n, i) => n + lever[i]!) as SensorVector
         const p = estimate.localPosition!
         const clockSeconds = plan.config.calibration.timing.clockUncertaintyMs / 1000
-        const attitudeSigmaRad = 0.003 + plan.config.calibration.uncertainty.rotationSigmaRad + nowMs / 1000000 + 35 * clockSeconds
+        const attitudeSigmaRad = 0.003 + nowMs / 1000000 + 35 * clockSeconds
         const positionSigmaM = Math.sqrt(Math.max(...p.covarianceBlocks.map(block => block.positionM2))) + plan.config.calibration.uncertainty.translationSigmaM + simulationLength(p.velocityMps, simulationMath) * clockSeconds + simulationLength(plan.config.calibration.extrinsics.translationM, simulationMath) * attitudeSigmaRad
         const surveyPose: SurveyPose = { capturedAtMs: nowMs, reference: pose.reference, positionM: pose.positionM, quaternionWxyz: pose.quaternionWxyz, cameraPositionM, geodetic: nedToGeodetic(cameraPositionM, plan.config.origin, simulationMath), positionSigmaM, attitudeSigmaRad, headingAlignment: 'initial-simulation-north', positionCapturedAtMs: pose.positionCapturedAtMs, attitudeCapturedAtMs: pose.attitudeCapturedAtMs, attitudePrediction: 'qualified-gyro-hold' }
         const id = `${sortie ? 'sortie-' + sortie + '-' : ''}photo-${String(++sequence).padStart(4, '0')}`

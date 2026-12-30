@@ -56,7 +56,7 @@ function map(report: Report, samplingChecked: boolean) {
     // One compact path per state. Every cell keeps its own border, so distances can be counted on the map.
     const cells: Record<string, string[]> = { '#dae9d9': [], '#bf4825': [], '#b6bfc2': [] }
     for (const [i, v] of view.grid.entries()) {
-      const fill = v < 0 ? '#b6bfc2' : v ? '#bf4825' : '#dae9d9'
+      const fill = v === -1 ? '#b6bfc2' : v ? '#bf4825' : '#dae9d9'
       cells[fill]!.push(`M${i % width} ${Math.floor(i / width)}h1v1h-1z`)
     }
     const strokeWidth = Math.min(0.04, 1 / scale)

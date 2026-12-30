@@ -218,7 +218,7 @@ export async function prepareAgricultureExport(input: AgricultureRun, declaratio
   const run = validateAgricultureRun(input)
   const observations = await checkedObservations(run, declarations)
   const recording = encodeValidatedAgricultureRun(run)
-  if (Buffer.byteLength(recording, 'utf8') > agricultureEvidenceLimits.recordingBytes) throw new RangeError('Agriculture recording resource bound')
+  if (new TextEncoder().encode(recording).byteLength > agricultureEvidenceLimits.recordingBytes) throw new RangeError('Agriculture recording resource bound')
   return { run, observations, recording }
 }
 

@@ -85,10 +85,9 @@ function renderMidpoint(plan: SurveyPlan, body: RigidBodyState, camera: Camera, 
   const [minDepth, maxDepth] = heldOutDepthRange(plan.config.heldOut)
   const lever = rotateBodyToNed(body.quaternionWxyz, camera.originBodyM)
   const ox = body.positionM[0] + lever[0], oy = body.positionM[1] + lever[1], oz = body.positionM[2] + lever[2]
-  const c0 = rotateBodyToNed(body.quaternionWxyz, [1, 0, 0])
-  const c1 = rotateBodyToNed(body.quaternionWxyz, [0, 1, 0])
-  const c2 = rotateBodyToNed(body.quaternionWxyz, [0, 0, 1])
   const rgba = new Uint8Array(width * height * 4)
+  // Stored evidence is re-rendered and compared by digest, so keep this exact operation order.
+  const rotated: SensorVector = [0, 0, 0]
   const hit: SensorVector = [0, 0, 0]
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     let dx: number, dy: number, dz: number
@@ -100,10 +99,8 @@ function renderMidpoint(plan: SurveyPlan, body: RigidBodyState, camera: Camera, 
       const direction = camera.bodyRay([x + 0.5, y + 0.5])
       dx = direction[0]; dy = direction[1]; dz = direction[2]
     }
-    const rx = c0[0] * dx + c1[0] * dy + c2[0] * dz
-    const ry = c0[1] * dx + c1[1] * dy + c2[1] * dz
-    const rz = c0[2] * dx + c1[2] * dy + c2[2] * dz
-    intersectSurveyRayInto(plan.config, ox, oy, oz, rx, ry, rz, hit, minDepth, maxDepth)
+    rotateBodyToNedInto(body.quaternionWxyz, dx, dy, dz, rotated)
+    intersectSurveyRayInto(plan.config, ox, oy, oz, rotated[0], rotated[1], rotated[2], hit, minDepth, maxDepth)
     const offset = (y * width + x) * 4
     writeSurveyWorldColour(hit[0], hit[1], rgba, offset)
     rgba[offset + 3] = 255

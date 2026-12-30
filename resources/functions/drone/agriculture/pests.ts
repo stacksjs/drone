@@ -117,13 +117,13 @@ function segment(plan: Plan, baseline: Frame, frame: Frame, alignment: ReturnTyp
     if (delta > 0 && BigInt(delta) ** 2n * 10000n >= BigInt(variance) * BigInt(plan.minZ100) ** 2n) return 1
     // As a loss spreads, the field average can catch up without any recovery.
     belowRelativeThreshold.push(cell)
-    return -2
+    return -1
   })
   return { grid, reason, comparable: count, losses, samplesPerCell: samples, unknown: grid.filter(n => n < 0).length,
     ...(belowRelativeThreshold.length ? { belowRelativeThreshold } : {}) }
 }
 
-function patches(plan: Plan, grid: number[]) {
+function patches(plan: Plan, grid: number[], reason: string | null, losses: (number | null)[]) {
   const { width, height, cellMm } = plan
   const labels = new Int32Array(grid.length)
   const patches = []
@@ -145,7 +145,8 @@ function patches(plan: Plan, grid: number[]) {
     }
     const eastMm = plan.westMm + (sx / cells.length + 0.5) * cellMm
     const northMm = plan.northMm - (sy / cells.length + 0.5) * cellMm
-    const incomplete = [...neighbours].some(n => grid[n] === -1)
+    // A cell below the relative threshold was measured, so it hides nothing about this patch.
+    const incomplete = [...neighbours].some(n => reason !== null || losses[n] === null)
     // The centroid can lie in a hole. Pick a real cell for the field walk.
     cells.sort((a, b) => a - b)
     const distance = (k: number) => (k % width * cells.length - sx) ** 2 + (Math.floor(k / width) * cells.length - sy) ** 2
@@ -196,7 +197,7 @@ function associate(plan: Plan, last: Layer | null, next: Layer, gap: boolean, ch
     const [k, intersection] = [...counts][0]!
     const before = last.patches[k - 1]!
     if (children[k]! > 1) { patch.association = 'split'; continue }
-    if (before.incomplete || patch.cells.some(c => last.grid[c] === -1) || before.cells.some(c => next.grid[c] === -1)) {
+    if (before.incomplete || patch.cells.some(c => last.reason !== null || last.losses[c] === null) || before.cells.some(c => next.reason !== null || next.losses[c] === null)) {
       patch.association = 'occluded'
       continue
     }
@@ -244,7 +245,7 @@ export function analyzePests(routeText: string, historyText: string, asOfMs: num
     const gap = frame.sequence !== previous.sequence + 1 || frame.capturedAtMs - previous.capturedAtMs > plan.maxGapMs
     const alignment = repeatAlignment(plan, visits.size - 1, replay)
     const fields = segment(plan, baseline, frame, alignment)
-    const layer: Layer = { ...fields, ...patches(plan, fields.grid), frame }
+    const layer: Layer = { ...fields, ...patches(plan, fields.grid, fields.reason, fields.losses), frame }
     crossings.push(...associate(plan, last, layer, gap, chain))
     timeline.push({ ...metadata(frame), gap, ...fields, alignment, patches: layer.patches })
     last = layer
