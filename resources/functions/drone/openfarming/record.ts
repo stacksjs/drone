@@ -4,7 +4,7 @@ import type { Telemetry } from '../types'
 import type { FlightRecorder } from './recorder'
 import { Buffer } from 'node:buffer'
 import { setTimeout as delay } from 'node:timers/promises'
-import { startFlightRecording } from './recorder'
+import { assertRecordingAvailable, startFlightRecording } from './recorder'
 
 const sampleEveryMs = 250
 /** Heartbeat, position and battery arrive about once a second, and a sample is as old as the oldest of them. */
@@ -34,6 +34,8 @@ export async function recordFlight(options: {
   let source: CameraSource | undefined
   let camera: 'none' | 'recorded' | 'failed' = options.camera ? 'recorded' : 'none'
   let heardMs = nowMs()
+  // Refuse at launch, while someone is still there to read it.
+  assertRecordingAvailable(options.root, options.missionId)
   try {
     while (!options.signal.aborted) {
       const sample = options.read()

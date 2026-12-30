@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { closeSync, constants, fstatSync, fsyncSync, openSync, readSync, writeSync } from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, fsyncSync, linkSync, openSync, readSync, unlinkSync, writeSync } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { FlightRecording } from './recorder'
 import { withTimeoutSignal } from '../shared/browser-files'
 import { recordingLimits } from './recorder'
@@ -13,6 +13,16 @@ export class LocalPictureError extends Error {
     this.name = 'LocalPictureError'
   }
 }
+
+/** A local fault that can pass, such as too many open files. The picture itself may be fine, so it is kept. */
+export class LocalReadError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'LocalReadError'
+  }
+}
+/** The file is missing or is not a picture this drone wrote. Trying again changes nothing. */
+const unusablePictureCodes = new Set(['ENOENT', 'ELOOP', 'ENOTDIR', 'EISDIR', 'EACCES'])
 
 /** What the vehicle carries, in the words Open Farming uses. */
 export const payloads = ['rgb', 'multispectral', 'thermal', 'lidar', 'hopper', 'speaker'] as const
@@ -68,6 +78,7 @@ export function createOpenFarmingClient(options: { url: string, key: string, fet
   const local = base.hostname === 'localhost' || base.hostname === '127.0.0.1' || base.hostname === '[::1]'
   if (base.protocol !== 'https:' && !(local && base.protocol === 'http:')) throw new Error('Open Farming needs an https address')
   if (base.username || base.password || base.search || base.hash) throw new Error('Open Farming URL must not include credentials, query, or fragment')
+  if (base.pathname !== '/') throw new Error('Open Farming URL must not include a path')
   if (!/^[\w-]{32,256}$/.test(options.key)) throw new Error('Invalid drone key')
   const send = options.fetch ?? fetch
 
@@ -144,6 +155,8 @@ export function createOpenFarmingClient(options: { url: string, key: string, fet
       }
       catch (error) {
         if (error instanceof LocalPictureError) throw error
+        const code = (error as NodeJS.ErrnoException | null)?.code
+        if (typeof code === 'string' && !unusablePictureCodes.has(code)) throw new LocalReadError(`Cannot read a recorded picture (${code})`)
         throw new LocalPictureError(error instanceof Error ? error.message : 'Unable to read local picture')
       }
       return post(`/api/drones/flights/${missionId}/frames`, {
@@ -158,26 +171,40 @@ export function createOpenFarmingClient(options: { url: string, key: string, fet
   }
 }
 
-/** The secret this drone made on its first start. Whoever has it can speak as this drone. */
-export function droneKey(path: string): string {
-  const generated = Buffer.from(`${randomBytes(36).toString('base64url')}\n`, 'utf8')
+/**
+ * The secret this drone made on its first start. Whoever has it can speak as this drone.
+ * With `create: false` a missing file is an error, because a new key would belong to no holding.
+ */
+export function droneKey(path: string, options: { create?: boolean } = {}): string {
   let created = false
-  try {
-    const wfd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
+  if (!existsSync(path)) {
+    if (options.create === false) throw new Error('No drone key at this path. Run openfarming:connect first')
+    // Written in full beside its final name, so an interruption cannot leave a broken key there.
+    const generated = Buffer.from(`${randomBytes(36).toString('base64url')}\n`, 'utf8')
+    const draft = join(dirname(path), `.${basename(path)}.${randomBytes(8).toString('hex')}.tmp`)
     try {
-      let written = 0
-      while (written < generated.length) {
-        const n = writeSync(wfd, generated, written, generated.length - written)
-        if (n <= 0) throw new Error('Short write creating drone key')
-        written += n
+      const wfd = openSync(draft, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
+      try {
+        let written = 0
+        while (written < generated.length) {
+          const n = writeSync(wfd, generated, written, generated.length - written)
+          if (n <= 0) throw new Error('Short write creating drone key')
+          written += n
+        }
+        fsyncSync(wfd)
       }
-      fsyncSync(wfd)
+      finally { closeSync(wfd) }
+      linkSync(draft, path)
       created = true
     }
-    finally { closeSync(wfd) }
-  }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    catch (error) {
+      // Another first start won. Its key is the drone's key.
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    finally {
+      try { unlinkSync(draft) }
+      catch {}
+    }
   }
   if (created && process.platform !== 'win32') {
     try {

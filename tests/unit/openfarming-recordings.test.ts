@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import { collectStream, reapPidGroup, waitForClose } from '../helpers/spawn-isolated'
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { encodeFrame } from '../../resources/functions/drone/mavlink'
-import { createOpenFarmingClient, createSetupCode, droneKey } from '../../resources/functions/drone/openfarming/client'
+import { LocalReadError, createOpenFarmingClient, createSetupCode, droneKey } from '../../resources/functions/drone/openfarming/client'
 import { recordFlight } from '../../resources/functions/drone/openfarming/record'
 import { readRecording, recordedFlights, recordingLimits, startFlightRecording } from '../../resources/functions/drone/openfarming/recorder'
 import { sendRecordings } from '../../resources/functions/drone/openfarming/send'
@@ -119,6 +119,13 @@ describe('recording a flight', () => {
     expect(result).toMatchObject({ points: 5, pictures: 0, camera: 'failed' })
     expect(atMs).toBeLessThan(70_000)
   })
+
+  test('refuses a flight number that is taken before anyone takes off', async () => {
+    fly(5, 2).finish()
+    let reads = 0
+    await expect(recordFlight({ root, missionId: 5, origin, signal: new AbortController().signal, read: () => { reads++; return undefined } })).rejects.toThrow('already has a recording')
+    expect(reads).toBe(0)
+  })
 })
 
 describe('sending recordings', () => {
@@ -203,6 +210,27 @@ describe('sending recordings', () => {
     expect(existsSync(directory)).toBe(false)
   })
 
+  test('keeps a track whose metadata was lost, and a picture it cannot read just now', async () => {
+    const { directory } = fly(7, 10)
+    writeFileSync(join(directory, 'flight.json'), '')
+    mkdirSync(join(root, 'flight-8'))
+    writeFileSync(join(root, 'flight-8', 'flight.json'), '')
+    const { got, client, stop } = server()
+    try {
+      expect(await sendRecordings(root, client, { now: () => Date.now() + 8 * 86_400_000 })).toMatchObject({ sent: [], waiting: [7], dropped: [] })
+      expect(readFileSync(join(directory, 'track.jsonl'), 'utf8').split('\n')).toHaveLength(12)
+      expect(existsSync(join(root, 'flight-8'))).toBe(false)
+      expect(got).toEqual([])
+      fly(9, 5).finish()
+      const busy = { ...client, sendPicture: async () => { throw new LocalReadError('Cannot read a recorded picture (EMFILE)') } }
+      const kept = await sendRecordings(root, busy)
+      expect(kept).toMatchObject({ sent: [], dropped: [], stopped: 'Cannot read a recorded picture (EMFILE)' })
+      expect(kept.waiting.toSorted()).toEqual([7, 9])
+      expect(await sendRecordings(root, client)).toMatchObject({ sent: [9], pictures: 2 })
+    }
+    finally { stop() }
+  })
+
   test('announces itself with everything the first check-in needs, and never asks for a flight', async () => {
     const { got, client, stop } = server()
     try { expect((await client.checkIn({ setupCode: 'K7M29QXD', serial: 'SN-1', model: 'Pi bench', payload: 'rgb', state: 'maintenance', batteryPercent: 80 })).body?.status).toBe('connected') }
@@ -215,6 +243,11 @@ describe('sending recordings', () => {
     const made = droneKey(path)
     expect(made).toMatch(/^[\w-]{48}$/)
     expect(droneKey(path)).toBe(made)
+    expect(droneKey(path, { create: false })).toBe(made)
+    // A mistyped path must not become a second drone, and no draft of a key stays behind.
+    expect(() => droneKey(join(root, 'kye'), { create: false })).toThrow('No drone key')
+    expect(readdirSync(root)).toEqual(['key'])
+    expect(() => createOpenFarmingClient({ url: 'https://openfarm.ing/farm', key: made })).toThrow('path')
     expect(statSync(path).mode & 0o777).toBe(0o600)
     expect(() => createOpenFarmingClient({ url: 'http://openfarm.ing', key: made })).toThrow('https')
     expect(() => createOpenFarmingClient({ url: 'https://openfarm.ing', key: 'short' })).toThrow('Invalid drone key')

@@ -13,7 +13,7 @@ export default defineCommand({
       const keyPath = requirePathArg(keyFile, 'Supply a valid key file path')
       const recordingsPath = requirePathArg(recordings, 'Supply a valid recordings directory path')
       const url = optionalStringOption(options.url, 'Invalid --url option') ?? 'https://openfarm.ing'
-      const client = createOpenFarmingClient({ url, key: droneKey(keyPath) })
+      const client = createOpenFarmingClient({ url, key: droneKey(keyPath, { create: false }) })
       const report = await sendRecordings(recordingsPath, client)
       await printAsync(JSON.stringify(report))
       process.exitCode = report.stopped || report.waiting.length ? 2 : 0

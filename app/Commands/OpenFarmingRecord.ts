@@ -13,7 +13,7 @@ export default defineCommand({
     '--driver <driver>': 'px4 or ardupilot, defaults to px4',
     '--serial <device>': 'Verified Linux device under /dev',
     '--port <port>': 'Loopback UDP port instead of a serial device, defaults to 14551',
-    '--origin <latitude,longitude>': 'Where the controller\'s local position is zero, in degrees',
+    '--origin <latitude,longitude>': 'Where the controller\'s local position is zero, in degrees. Join a negative latitude with =, as in --origin=-33.8,151.2',
     '--no-camera': 'Record the track alone',
   },
   async handle(options, missionId, recordings) {

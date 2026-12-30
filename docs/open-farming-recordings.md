@@ -39,8 +39,8 @@ is silent for a minute, or on Ctrl+C. It keeps:
   about 20 minutes it keeps every second picture and doubles the interval, so that at most
   240 pictures cover the whole flight
 
-Everything is written as it happens, readable by your account only. After a power cut the
-recording holds everything up to the last second. A camera that fails costs the pictures
+Everything is written as it happens, readable by your account only. Each position is pushed to
+the disk itself, so after a power cut the recording holds the track up to about the last second. A camera that fails costs the pictures
 and not the track, and the command then exits 2.
 
 Positions are the ones the controller reported. The receive-only link does not qualify

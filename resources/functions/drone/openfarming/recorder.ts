@@ -1,6 +1,6 @@
 import type { Telemetry } from '../types'
 import type { GeodeticOrigin } from '../estimation/frames'
-import { appendFileSync, closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, appendFileSync, closeSync, constants, existsSync, fdatasyncSync, fstatSync, fsyncSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, open, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { nedToGeodetic } from '../estimation/frames'
@@ -52,6 +52,20 @@ const flightDirectory = /^flight-([1-9]\d{0,15})$/
 const round = (value: number, digits: number) => Number(value.toFixed(digits))
 const isJpeg = (bytes: Uint8Array) => bytes.length > 4 && bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF
 
+/** Push what was written to the disk itself, so that it survives a power cut. */
+function settle(path: string, sync: (fd: number) => void) {
+  const fd = openSync(path, constants.O_RDONLY)
+  try { sync(fd) }
+  finally { closeSync(fd) }
+}
+/** Check before takeoff what `startFlightRecording` needs once the vehicle is armed. */
+export function assertRecordingAvailable(root: string, missionId: number): void {
+  if (!Number.isSafeInteger(missionId) || missionId < 1) throw new RangeError('Invalid flight number')
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  accessSync(root, constants.R_OK | constants.W_OK | constants.X_OK)
+  if (existsSync(join(root, `flight-${missionId}`))) throw new Error(`Flight ${missionId} already has a recording`)
+}
+
 export function startFlightRecording(options: {
   root: string
   missionId: number
@@ -73,6 +87,8 @@ export function startFlightRecording(options: {
     makeRoom(root, directory)
     startMs = (options.nowMs ?? (() => performance.now()))()
     writeFileSync(join(directory, 'flight.json'), JSON.stringify({ version: 1, missionId, startedAt: (options.wallClock ?? (() => new Date()))().toISOString() }), { mode: 0o600 })
+    settle(join(directory, 'flight.json'), fsyncSync)
+    if (process.platform !== 'win32') { settle(directory, fsyncSync); settle(root, fsyncSync) }
   }
   catch (error) {
     rmSync(directory, { recursive: true, force: true })
@@ -83,6 +99,7 @@ export function startFlightRecording(options: {
   let latest: { atMs: number, point: TrackPoint } | undefined
   let trackedSeconds = -Infinity
   let points = 0
+  let settledMs = -Infinity
   let closed = false
   let everyMs = 5000
   let lastPictureMs = -Infinity
@@ -106,6 +123,12 @@ export function startFlightRecording(options: {
       appendFileSync(join(directory, 'track.jsonl'), `${JSON.stringify(point)}\n`, { mode: 0o600 })
       trackedSeconds = seconds
       points++
+      // One position a second reaches the disk itself, whatever clock the samples carry.
+      if (performance.now() - settledMs >= 900) {
+        settle(join(directory, 'track.jsonl'), fdatasyncSync)
+        if (points === 1 && process.platform !== 'win32') settle(directory, fsyncSync)
+        settledMs = performance.now()
+      }
     },
     picture(jpeg, capturedAtMs) {
       if (closed || !latest || capturedAtMs < startMs || capturedAtMs - lastPictureMs < everyMs) return false

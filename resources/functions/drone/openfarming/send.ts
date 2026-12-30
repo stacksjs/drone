@@ -1,5 +1,5 @@
 import type { Answer, OpenFarmingClient } from './client'
-import { LocalPictureError } from './client'
+import { LocalPictureError, LocalReadError } from './client'
 import { constants } from 'node:fs'
 import { access, open, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
@@ -57,7 +57,7 @@ export async function sendRecordings(root: string, client: OpenFarmingClient, op
       try { answer = await request() }
       catch (error) {
         if (treatLocalErrorsAsRefused && isLocalPictureError(error)) return 'refused'
-        return { stop: 'No connection to Open Farming' }
+        return { stop: error instanceof LocalReadError ? error.message : 'No connection to Open Farming' }
       }
       if (answer.status !== 429 || waits >= maximumWaits) return outcome(answer)
       const waitSeconds = typeof answer.retryAfterSeconds === 'number' && Number.isFinite(answer.retryAfterSeconds) && answer.retryAfterSeconds > 0
@@ -76,17 +76,16 @@ export async function sendRecordings(root: string, client: OpenFarmingClient, op
     let flight: Awaited<ReturnType<typeof readRecordingAsync>>
     try { flight = await readRecordingAsync(directory) }
     catch (error) {
-      if (error instanceof IncompleteFlightMetadataError) {
-        // Cut off before flight.json finished writing. There is nothing valid in it to send.
+      const match = /^flight-([1-9]\d{0,15})$/.exec(basename(directory))
+      const parsedId = match ? Number(match[1]) : Number.NaN
+      const trackBytes = await stat(join(directory, 'track.jsonl')).then(info => info.size, (failure: NodeJS.ErrnoException) => failure.code === 'ENOENT' ? 0 : null)
+      if (error instanceof IncompleteFlightMetadataError && trackBytes === 0) {
+        // Cut off before the first position. There is nothing in it to send.
         const info = await stat(directory).catch(() => null)
         if (info && now() - info.mtimeMs > cutOffAfterMs) await rm(directory, { recursive: true, force: true })
       }
-      else {
-        // Keep oversized (>8 MiB) recordings or transient I/O errors intact on disk.
-        const match = /^flight-([1-9]\d{0,15})$/.exec(basename(directory))
-        const parsedId = match ? Number(match[1]) : Number.NaN
-        if (Number.isSafeInteger(parsedId)) report.waiting.push(parsedId)
-      }
+      // Anything else still holds a flight: a track without its metadata, an oversized file or a passing I/O error.
+      else if (Number.isSafeInteger(parsedId)) { report.waiting.push(parsedId) }
       continue
     }
     const id = flight.missionId
