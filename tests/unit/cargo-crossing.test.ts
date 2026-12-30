@@ -92,6 +92,14 @@ test('the rule gives up its hold at the limit and never resumes a pause it did n
   expect(t.decide(own({ nowMs: 2980, missionState: 'paused' }))).toBeUndefined()
   expect(t.decide(own({ nowMs: 3000, missionState: 'paused' }))).toBe('abort')
   expect(t.decide(own({ nowMs: 3020 }))).toBeUndefined()
+  // A path that turned clear just before the limit is flown, not given up.
+  const late = createCarrierTraffic({ ownId: 'b', otherId: 'a', protectedM: 1.5, holdLimitMs: 2000 }), actions: (string | undefined)[] = []
+  expect(late.decide(own())).toBe('pause')
+  for (let nowMs = 2500; nowMs <= 3600; nowMs += 100) {
+    late.ingest(report({ sequence: nowMs / 100, capturedAtMs: nowMs, positionM: [5, 0, -1], velocityMps: [0, 0, 0], targetM: [5, 0, -1] }), nowMs)
+    actions.push(late.decide(own({ nowMs, missionState: 'paused' })))
+  }
+  expect(actions.filter(Boolean)).toEqual(['resume'])
   const operator = rule()
   for (let nowMs = 1000; nowMs <= 4000; nowMs += 100) {
     operator.ingest(report({ sequence: nowMs / 100, capturedAtMs: nowMs, positionM: [5, 0, -1] }), nowMs)

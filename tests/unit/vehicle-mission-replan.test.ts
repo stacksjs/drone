@@ -124,3 +124,24 @@ test('a carrier that was sent around replays from its own recording', () => {
   expect(trace.version).toBe(4)
   expect(replayVehicleMission(trace).snapshot()).toEqual(mission)
 }, 60000)
+
+test('an abort right after a change in the air still lands at the declared alternate', () => {
+  const near = { acceptanceM: .2, maxArrivalSpeedMps: .18, settleMs: 100, timeoutMs: 20000 }
+  const alternate: VehicleMissionTask[] = [{ id: 'alternate', kind: 'waypoint', positionM: [-2, 0, -1], ...near, next: 'alternate-land' }, { id: 'alternate-land', kind: 'land', positionM: [-2, 0, 0], ...near }]
+  const land: VehicleMissionTask = { id: 'land', kind: 'land', positionM: [4, 0, 0], ...near }
+  const air = (start: string, ...tasks: VehicleMissionTask[]): VehicleMissionPlan => ({ ...plan(start, ...tasks), vehicle: 'quadcopter', fence: { radiusM: 20, minDownM: -5, maxDownM: 0 }, rallyM: [0, 0, -1], power: { availableWh: 40, maxW: 600, reservePercent: 30 } })
+  const go = (id: string, x: number, onFailure?: string): VehicleMissionTask => ({ id, kind: 'waypoint', positionM: [x, 0, -1], ...near, next: 'land', ...(onFailure ? { onFailure } : {}) })
+  for (const onFailure of ['alternate', undefined]) {
+    const engine = createVehicleMissionEngine(air('begin', { id: 'up', kind: 'takeoff', positionM: [0, 0, -1], ...near, next: 'cross' }, go('cross', 4, 'alternate'), land, ...alternate))
+    let now = 1000
+    const step = (z: number, action?: VehicleMissionAction, change?: unknown) => engine.step({ kind: 'simulation', nowMs: now += 20, reference: '55:0,0,0,0,0', origin: accepted().origin, healthy: true, positionM: [0, 0, z], velocityMps: [0, 0, 0], authority: 'autonomous', batteryPercent: 100, onGround: z === 0, payloadAck: null }, action, change)
+    step(0, 'start')
+    while (engine.snapshot().taskId !== 'cross') step(-1)
+    step(-1, 'pause')
+    expect(step(-1, 'replan', air('detour', go('around', 3, onFailure), land, ...(onFailure ? alternate : [])))).toMatchObject({ state: 'paused', taskId: 'detour', reason: 'replan-accepted-awaiting-resume' })
+    const aborted = step(-1, 'abort')
+    if (onFailure) expect(aborted).toMatchObject({ state: 'running', taskId: 'alternate', reason: 'waypoint-diversion', diversion: { failedTaskId: 'around', cause: 'abort', landingTaskId: 'alternate-land' } })
+    else expect(aborted).toMatchObject({ state: 'aborted', reason: 'operator-abort' })
+    expect(replayVehicleMission(engine.trace())).toBeDefined()
+  }
+})

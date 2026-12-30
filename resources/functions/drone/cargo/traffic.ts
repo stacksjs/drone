@@ -125,7 +125,8 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     else clearSinceMs ??= own.nowMs
     if (own.missionState === 'running' && (found.state === 'conflict' || found.state === 'unknown')) { action = 'pause'; holdSinceMs ??= own.nowMs; pauseRequestedAtMs = own.nowMs }
     else if (held && found.state === 'leaving' && found.targetClear) { action = 'resume'; holdSinceMs = null }
-    else if (held && own.nowMs - holdSinceMs! >= o.holdLimitMs) { action = 'abort'; diverted = true }
+    // A path that is already clear is about to be flown, so the limit does not end the hold in that last moment.
+    else if (held && clearSinceMs === null && own.nowMs - holdSinceMs! >= o.holdLimitMs) { action = 'abort'; diverted = true }
     // Only a hold this rule started. It never resumes an operator's pause.
     else if (held && clearSinceMs !== null && own.nowMs - clearSinceMs >= o.clearForMs) { action = 'resume'; holdSinceMs = null }
     if (found.state !== state || action) {

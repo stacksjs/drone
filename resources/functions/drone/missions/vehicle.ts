@@ -27,6 +27,15 @@ function followsCruise(plan: VehicleMissionPlan, task: VehicleMissionTask, seen 
   const sources = plan.tasks.filter(source => 'next' in source && source.next === task.id || source.kind === 'branch' && [source.then, source.otherwise].includes(task.id))
   return sources.length > 0 && sources.every(source => source.kind === 'vtol-mode' ? source.mode === 'cruise' : ['waypoint', 'branch', 'payload'].includes(source.kind) && followsCruise(plan, source, seen))
 }
+/** Wing-borne legs hold one altitude. The controller cuts its outputs 2 m away from the requested one, and a transition uses part of that. */
+export const vtolCruiseStepM = 1
+/** Altitudes the vehicle can have when it enters a task, looking back past tasks that do not name one. */
+function altitudesBefore(plan: VehicleMissionPlan, task: VehicleMissionTask, seen = new Set<string>()): number[] {
+  if (seen.has(task.id)) return []
+  seen.add(task.id)
+  return plan.tasks.filter(source => 'next' in source && source.next === task.id || source.kind === 'branch' && [source.then, source.otherwise].includes(task.id))
+    .flatMap(source => vehicleTaskTarget(plan, source)?.[2] ?? altitudesBefore(plan, source, seen))
+}
 /** A declared approach above a landing at the same place, reached only when another task fails. */
 function alternateLanding(plan: VehicleMissionPlan, approach: VehicleMissionTask): boolean {
   if (approach.kind !== 'waypoint' || !approach.next || approach.onFailure !== undefined || approach.positionM[2] >= 0) return false
@@ -88,6 +97,10 @@ export function validateVehicleMission(input: unknown): { plan: VehicleMissionPl
     nodes.push({ id: t.id, durationMs, edges })
   }
   for (const task of p.tasks) {
+    if (p.vehicle === 'vtol' && (task.kind === 'waypoint' || task.kind === 'vtol-mode' && task.approach !== undefined) && followsCruise(p, task)) {
+      const down = vehicleTaskTarget(p, task)![2]!
+      if (altitudesBefore(p, task).some(before => Math.abs(before - down) > vtolCruiseStepM)) throw new RangeError(`VTOL cruise altitude may change by at most ${vtolCruiseStepM} m between tasks`)
+    }
     if (task.kind === 'payload' && task.onFailure !== undefined) {
       const approach = p.tasks.find(candidate => candidate.id === task.onFailure)
       if (!approach || !alternateLanding(p, approach)) invalid()
@@ -213,6 +226,10 @@ export function createVehicleMissionEngine(input: unknown) {
     targetM = [...transition.positionM]; reason = 'vtol-transition-recovery-requested'
     return true
   }
+  /** A changed plan begins with a start task in the air. Its first waypoint then says where an abort lands. */
+  function airborneStart(task: VehicleMissionTask, o: VehicleMissionObservation) {
+    return revision && task.kind === 'start' && !o.onGround ? tasks.get(task.next) : undefined
+  }
   /** A quadcopter leaves a failed waypoint for its declared alternate landing, once. */
   function divertWaypoint(task: VehicleMissionTask, o: VehicleMissionObservation, cause: NonNullable<VehicleMissionSnapshot['diversion']>['cause']) {
     if (plan.vehicle !== 'quadcopter' || task.kind !== 'waypoint' || !task.onFailure || diversion || payloadFailure || !o.healthy || !o.positionM || !o.velocityMps) return false
@@ -297,7 +314,7 @@ export function createVehicleMissionEngine(input: unknown) {
         // It is already on its way down. Stopping the motors would drop it.
         else if (diversion && active(state)) { diversion.abortRequestedAtMs ??= o.nowMs; state = 'running'; reason = 'diversion-abort-requested' }
         else if (payloadFailure && active(state)) { payloadFailure.abortRequestedAtMs ??= o.nowMs; state = 'running'; reason = 'payload-diversion-abort-requested' }
-        else if (active(state) && divertWaypoint(task, o, 'abort')) { /* Declared alternate. */ }
+        else if (active(state) && divertWaypoint(airborneStart(task, o) ?? task, o, 'abort')) { /* Declared alternate. */ }
         else if (active(state) && (task.kind === 'vtol-mode' || task.kind === 'waypoint') && task.onFailure) {
           if (transition) readTransitionObservation(o)
           if (active(state)) beginRecovery(task, o, 'operator-abort')

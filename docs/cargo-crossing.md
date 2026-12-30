@@ -40,7 +40,7 @@ above or below does not count as clear.
 | B is flying and already in A's path, or cannot stop before it | Flies on, because stopping there is worse |
 | B is still on the ground | Waits there with its motors off, however close A's path is |
 | Clear for 1 s | Continues, if this rule started the hold |
-| Held for 25 s | Leaves for its declared alternate landing |
+| Held for 25 s without a clear path | Leaves for its declared alternate landing, also after a new route was accepted |
 
 In this simulation the rule only acts between takeoff and landing. The
 [two-carrier handover](cargo-fleet.md#keeping-the-two-carriers-apart) also uses it before takeoff. It never resumes a pause an operator made.

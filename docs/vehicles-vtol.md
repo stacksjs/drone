@@ -244,7 +244,7 @@ The envelope guard names the first limit a flight exceeded, in this order:
 | `vtol-envelope-airspeed` | 22 m/s |
 | `vtol-envelope-roll`, `vtol-envelope-pitch` | 0.6 rad, 0.5 rad |
 | `vtol-envelope-angle-of-attack`, `vtol-envelope-sideslip` | 0.32 rad, 0.4 rad, above 8 m/s airspeed only |
-| `vtol-envelope-altitude` | 2 m from the requested altitude, outside hover |
+| `vtol-envelope-altitude` | 2 m from the requested altitude, outside hover. A plan may change cruise altitude by at most 1 m between tasks |
 
 Every limit makes the outputs neutral at once. None starts a declared recovery, because the
 controller can no longer vouch for the state a recovery would begin from. Crossing the mission's

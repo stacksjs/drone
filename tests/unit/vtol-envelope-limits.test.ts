@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
-import { replayVehicleMission } from '../../resources/functions/drone/missions/vehicle'
+import { replayVehicleMission, validateVehicleMission, vtolCruiseStepM } from '../../resources/functions/drone/missions/vehicle'
 import { vtolEnvelope, vtolEnvelopeLimit, vtolEnvelopeReasons } from '../../resources/functions/drone/vehicles/vtol/flight-controller'
 import { createVtolTransitionProfile } from '../../resources/functions/drone/vehicles/vtol/transition-profile'
 
@@ -64,3 +64,14 @@ test('crossing the reserve stops every flight phase and never starts a declared 
     expect(replayVehicleMission(run.trace).snapshot()).toEqual(run.mission)
   }
 }, 120_000)
+
+test('a plan whose cruise altitude leaves the envelope is refused before takeoff', () => {
+  const plan = (down: number) => {
+    const { mission } = createVtolTransitionProfile(), leg = mission.tasks.find(task => task.id === 'cruise-leg')!
+    if (leg.kind !== 'waypoint') throw new Error('fixture')
+    leg.positionM = [180, 0, down]
+    return mission
+  }
+  for (const step of [0, vtolCruiseStepM, -vtolCruiseStepM]) expect(() => validateVehicleMission(plan(-15 + step))).not.toThrow()
+  for (const step of [1.1, -1.1, 3, -3]) expect(() => validateVehicleMission(plan(-15 + step))).toThrow('cruise altitude')
+})
