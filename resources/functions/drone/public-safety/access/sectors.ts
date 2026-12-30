@@ -120,17 +120,18 @@ async function projectBoard(tx: HandoverReader, access: SectorAccess, loaded: Lo
   // A clock behind the last event must not make an expired offer or lost contact look current.
   const view = loaded.ledger.view(Math.max(nowMs, loaded.lastAtMs)), seesEveryone = coordinator || access.member.role === 'evidence-custodian'
   const holder = (team: string): SectorHolder => ({ mine: team === mine, userId: seesEveryone || team === mine ? parseGeneration(team).userId : null })
+  const full = view.sectors.filter(sector => sector.owner === mine).length >= loaded.open.maxSectorsPerMember
   const sectors = view.sectors.map((sector, index): SectorRow => {
     const offerActive = sector.offer && active.has(sector.offer.teamId) ? sector.offer : null, owns = sector.owner === mine
     const offerRevoked = Boolean(sector.offer && !offerActive)
-    const status = sector.status === 'find-reported' ? sector.status : sector.owner && !active.has(sector.owner) ? 'membership-ended' : offerRevoked ? 'membership-ended' : sector.status
+    const status = sector.status === 'find-reported' ? sector.status : sector.owner && !active.has(sector.owner) ? 'membership-ended' : offerRevoked && sector.status === 'offered' ? 'unassigned' : sector.status
     const actions: SectorRow['actions'] = []
     if (writing && coordinator) {
       if (sector.offer) actions.push('withdraw')
       else if (!view.findUnderReview) actions.push('offer')
       if (sector.owner) actions.push('revoke')
     }
-    if (writing && offerActive?.teamId === mine) actions.push(...(view.findUnderReview ? ['decline'] as const : ['accept', 'decline'] as const))
+    if (writing && offerActive?.teamId === mine) actions.push(...(view.findUnderReview || full ? ['decline'] as const : ['accept', 'decline'] as const))
     if (writing && owns) actions.push('report', 'find', 'release')
     const projectedOffer = offerActive ?? (offerRevoked && seesEveryone ? sector.offer : null)
     return { id: loaded.ids[index]!, basis: loaded.basis[index]!, status, owner: sector.owner ? holder(sector.owner) : null, offer: projectedOffer ? { ...holder(projectedOffer.teamId), expiresAt: new Date(projectedOffer.expiresAtMs).toISOString() } : null, chance: sector.initialPoa, coverage: sector.coverage, detected: sector.pod, remainingChance: sector.poa, actions }

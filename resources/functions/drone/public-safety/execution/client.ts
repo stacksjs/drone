@@ -142,7 +142,8 @@ export function openIncidentExecution(settings: ExecutionClientOptions) {
         }
         else {
           closeStream(); clearTimeout(expiry)
-          publish({ execution: null, connected: false, notice: intent ? 'No current reservation was found. Earlier execution history is unknown; the start request is not retried.' : 'No current owned execution. Process-local metadata does not establish earlier history.' })
+          // An intent without a reservation can only be acknowledged by a person. Offer that instead of locking the form.
+          publish({ execution: null, connected: false, unknownStart: view.unknownStart || intent !== null, notice: intent ? 'No current reservation was found. Earlier execution history is unknown; the start request is not retried.' : 'No current owned execution. Process-local metadata does not establish earlier history.' })
         }
       }
       catch {

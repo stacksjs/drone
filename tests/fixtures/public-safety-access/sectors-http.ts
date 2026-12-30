@@ -97,6 +97,7 @@ try {
   assert.deepEqual((await row(near, 'north')).owner, { mine: true, userId: people.north.id })
   assert.deepEqual((await row(near, 'watch')).owner, { mine: false, userId: null }, 'Other members see that a sector is held, not by whom')
   await offer(far, 'north')
+  assert.deepEqual((await row(far, 'north')).actions, ['decline'], 'Accept is not offered to a member who is full')
   assert.equal((await change('north', { kind: 'accept', ...await on(far) })).status, 409, 'One sector per member was declared')
   await act('north', { kind: 'decline', ...await on(far) })
   console.log('PASS offers assign nothing until the named member accepts')
@@ -156,6 +157,13 @@ try {
   assert.equal(view?.reason, 'authority-unavailable', JSON.stringify(view))
   assert.equal((await (await execution('south')).start()).status, 409)
   console.log('PASS only the responsible member can search, and revoking stops the run')
+
+  // An offer to someone who then left is over. Nobody was responsible, so nobody's membership ended.
+  await offer(far, 'north')
+  await member('north', null)
+  assert.deepEqual([(await row(far)).status, (await row(far)).owner], ['unassigned', null])
+  await act('lead', { kind: 'withdraw', ...await on(far) })
+  versions.north = await member('north', 'pilot')
 
   // A removed member keeps showing as the last holder; coming back restores nothing.
   await offer(far, 'north')

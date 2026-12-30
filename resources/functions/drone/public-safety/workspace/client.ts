@@ -54,7 +54,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   const pending = new Set<AbortController>()
   const mutations = new Set<AbortController>()
   let refreshAbort: AbortController | null = null
-  let mutationEpoch = 0
+  let mutationEpoch = 0, writing = false
   let sourceAbort: AbortController | null = null, reviewsAbort: AbortController | null = null
   let reviewSelection = 0, authority = '', fieldRefusal = false, preserveExecution = false
   const executionClient = openIncidentExecution({ endpoint: () => `${base()}/workspace/execution`, request: (path, init) => request(path, init, true), stream: settings.stream, refreshWorkspace: refresh,
@@ -93,8 +93,9 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     for (const request of pending) request.abort()
     pending.clear()
     clearTimeout(expiry)
-    retry = null
-    publish({ snapshot: null, source: null, reviewTarget: clearDrafts ? null : view.reviewTarget, reviewObservation: null, reviews: null, loadingSource: false, loadingReviews: false, busy: false, confirmationRequired: clearDrafts ? false : view.confirmationRequired, canRetryHandover: false, reset: view.reset + (clearDrafts ? 1 : 0) })
+    // A renewed stream does not settle a write that is still on its way, so it stays busy and can be retried exactly.
+    if (!writing) retry = null
+    publish({ snapshot: null, source: null, reviewTarget: clearDrafts ? null : view.reviewTarget, reviewObservation: null, reviews: null, loadingSource: false, loadingReviews: false, busy: writing, confirmationRequired: clearDrafts ? false : view.confirmationRequired, canRetryHandover: false, reset: view.reset + (clearDrafts ? 1 : 0) })
   }
   function disconnect(message = '', refused = false) {
     identity++; credential = null; connected = false; dirty = false; scope = null; accountId = null; authority = ''
@@ -102,7 +103,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     detachVisibility?.(); detachVisibility = null
     const previous = stream; stream = null; previous?.close()
     for (const controller of mutations) controller.abort()
-    mutations.clear()
+    mutations.clear(); writing = false
     reading = null; options = { limit: 30 }; discard()
     publish({ status: refused ? 'refused' : 'disconnected', error: message, notice: '' })
   }
@@ -165,7 +166,9 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
         refreshAbort = controller
         try {
           const snapshot = await json<WorkspaceSnapshot>(query(), undefined, offerRequested, controller)
-          if (generation !== identity || version !== activity || !connected || view.busy) break
+          if (generation !== identity || !connected || view.busy) break
+          // A selection made during this read asked for another one. The loop condition decides whether it is due.
+          if (version !== activity) continue
           if (writeVersion !== mutationEpoch) continue
           if (snapshot.profile !== 'incident-workspace-v1' || snapshot.incident.key !== incident || !Number.isSafeInteger(snapshot.viewer.accountId) || !snapshot.scope) throw new Error('Invalid workspace response')
           if (scope !== null && scope !== snapshot.scope || accountId !== null && accountId !== snapshot.viewer.accountId) {
@@ -186,7 +189,8 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
           publish({ snapshot, status: 'current', error: view.confirmationRequired || fieldRefusal ? view.error : '', notice: view.confirmationRequired || keepNotice ? view.notice : '' })
         }
         catch (failure) {
-          if (generation !== identity || version !== activity || view.busy) break
+          if (generation !== identity || view.busy) break
+          if (version !== activity) continue
           if (writeVersion !== mutationEpoch) continue
           if (failure instanceof WireFailure && failure.status === 404 && offerRequested) {
             options = { ...options, offerKey: undefined, handoverAfterSequence: undefined }
@@ -254,7 +258,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     fieldRefusal = false
     activity++; abortDetailReads()
     options = { ...options, sourceDigest: digest, contextCursor: undefined }
-    retry = null
+    if (!writing) retry = null
     preserveExecution = view.status === 'current' && !!view.snapshot?.actions.canRegisterSource
     publish({ snapshot: null, source: null, reviewTarget: null, reviewObservation: null, reviews: null, loadingSource: false, loadingReviews: false, confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, status: 'synchronizing' })
     void refresh()
@@ -277,7 +281,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     fieldRefusal = false
     activity++; abortDetailReads()
     options = { ...options, offerKey: normalized, handoverAfterSequence: undefined }
-    retry = null
+    if (!writing) retry = null
     preserveExecution = view.status === 'current' && !!view.snapshot?.actions.canRegisterSource
     publish({ snapshot: null, source: null, reviewTarget: null, reviewObservation: null, reviews: null, loadingSource: false, loadingReviews: false, confirmationRequired: false, canRetryHandover: false, reset: view.reset + 1, error: '', status: 'synchronizing' })
     void refresh()
@@ -318,29 +322,30 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   function ready() { return view.status === 'current' && !!view.snapshot && !view.busy && !view.confirmationRequired }
   async function command(path: string, body: object, retryable = false): Promise<boolean> {
     if (!ready()) return false
-    const generation = identity, version = activity, binding = scope
-    mutationEpoch++
+    const generation = identity, binding = scope
+    mutationEpoch++; writing = true
     refreshAbort?.abort(); refreshAbort = null
     fieldRefusal = false
     publish({ busy: true, error: '', notice: '' })
     if (retryable && binding) retry = { scope: binding, path, body: body as RetryableCommand }
     try {
       await json(path, { method: 'POST', body: JSON.stringify(body) }, false, undefined, true)
-      if (generation !== identity || version !== activity) return false
-      const accepted = generation === identity && version === activity
+      if (generation !== identity) return false
+      writing = false
       retry = null
       options.contextCursor = undefined
       savedNotice = true
       publish({ busy: false, canRetryHandover: false, notice: 'Saved. Reading current responsibility and records.' })
       await refresh()
-      return accepted && generation === identity
+      return generation === identity
     }
     catch (failure) {
-      if (generation !== identity || version !== activity) return false
+      if (generation !== identity) return false
+      writing = false
       const ambiguous = !(failure instanceof WireFailure) || failure.status >= 500
       fieldRefusal = failure instanceof WireFailure && failure.status === 422
       if (!ambiguous) retry = null
-      publish({ busy: false, confirmationRequired: ambiguous || failure instanceof WireFailure && failure.status === 409, canRetryHandover: ambiguous && retryable, error: failure instanceof WireFailure && failure.status === 422 ? 'The fields were refused. Check your declaration.' : failure instanceof WireFailure && failure.status === 409 ? 'The context changed. Review fresh records before explicitly submitting again.' : 'Outcome unknown. Inspect current records before making another declaration.', notice: '' })
+      publish({ busy: false, confirmationRequired: ambiguous || failure instanceof WireFailure && failure.status === 409, canRetryHandover: ambiguous && retryable && retry !== null, error: failure instanceof WireFailure && failure.status === 422 ? 'The fields were refused. Check your declaration.' : failure instanceof WireFailure && failure.status === 409 ? 'The context changed. Review fresh records before explicitly submitting again.' : 'Outcome unknown. Inspect current records before making another declaration.', notice: '' })
       await refresh()
       return false
     }

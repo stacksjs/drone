@@ -348,3 +348,56 @@ test('known field refusals remain visible after successful reads without unknown
   }
   finally { model.close() }
 })
+
+test('a stream renewal during a write keeps its unknown outcome and exact retry', async () => {
+  let events!: BroadcastStreamClientOptions, answer!: (response: Response | Error) => void
+  const writes: string[] = [], data = snapshot()
+  data.sectors = { opened: true, actions: { canOpen: false, canResumeSearch: false, canCheckIn: true }, findBasis: null, sectors: [] } as unknown as WorkspaceSnapshot['sectors']
+  const model = openIncidentWorkspace({ request: async (_path, init) => {
+    if (init?.method !== 'POST') return Response.json(data)
+    writes.push(String(init.body))
+    return new Promise<Response>((resolve, reject) => { answer = value => value instanceof Error ? reject(value) : resolve(value) })
+  }, stream: options => { events = options; return { close() {} } }, refreshMs: 60000 })
+  const renew = async () => { events.onStatus?.(false); events.onConnected?.(); await settle() }
+  try {
+    model.connect('incident-a', 'private'); events.onConnected?.(); await settle()
+    const lost = model.changeSector({ kind: 'contact' })
+    await settle(); await renew()
+    // Still on its way: nothing may be submitted beside it.
+    expect(model.get().busy).toBe(true)
+    expect(await model.changeSector({ kind: 'contact' })).toBe(false)
+    answer(new Error('response lost'))
+    expect(await lost).toBe(false)
+    expect(model.get()).toMatchObject({ busy: false, status: 'current', confirmationRequired: true, canRetryHandover: true })
+    expect(model.get().error).toContain('Outcome unknown')
+    const again = model.retryHandover()
+    await settle(); await renew()
+    answer(Response.json({ replayed: true }))
+    expect(await again).toBe(true)
+    expect(writes).toHaveLength(2)
+    expect(writes[1]).toBe(writes[0]!)
+    expect(model.get()).toMatchObject({ busy: false, status: 'current', canRetryHandover: false })
+  }
+  finally { model.close() }
+})
+
+test('a source selected during a read is read next', async () => {
+  let events!: BroadcastStreamClientOptions, hold = false
+  const digest = 'a'.repeat(64), paths: string[] = [], held: Array<() => void> = [], data = snapshot()
+  data.sources = { entries: [{ digest }], cursor: 0, hasMore: false } as unknown as WorkspaceSnapshot['sources']
+  const model = openIncidentWorkspace({ request: async (path) => {
+    paths.push(String(path))
+    if (hold) { hold = false; await new Promise<void>(resolve => held.push(resolve)) }
+    return Response.json(data)
+  }, stream: options => { events = options; return { close() {} } }, refreshMs: 60000 })
+  try {
+    model.connect('incident-a', 'private'); events.onConnected?.(); await settle()
+    hold = true
+    void model.refresh()
+    model.selectSource(digest)
+    held[0]!(); await settle()
+    expect(paths.at(-1)).toContain(`sourceDigest=${digest}`)
+    expect(model.get().status).toBe('current')
+  }
+  finally { model.close() }
+})

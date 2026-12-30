@@ -19,6 +19,9 @@ test('an uncertain start reconciles its original intent through GET without retr
   expect(model.get().error).toContain('Outcome unknown')
   expect(writes).toBe(1)
   expect(await model.start('nominal', 100)).toBe(false)
+  await model.refresh()
+  // Nothing was reserved. The person can acknowledge that instead of facing a locked form.
+  expect(model.get().unknownStart).toBe(true)
   found = completed(intent)
   await model.refresh()
   expect(model.get().execution?.intent).toBe(intent)
