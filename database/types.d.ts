@@ -1535,7 +1535,7 @@ declare module '@stacksjs/database' {
       sequence: number
       actor_id: number
       action: "created" | "member-granted" | "member-revoked" | "closed" | "source-registered" | "observation-created" | "review-appended" | "handover-offered" | "handover-accepted" | "handover-declined" | "handover-canceled" | "sector-board-opened" | "sector-board-changed"
-      target_user_id: number
+      target_user_id: number | null
       at_iso: string
       handover_key: string | null
       handover_step: "offer" | "terminal" | null
@@ -1555,7 +1555,7 @@ declare module '@stacksjs/database' {
       active: number
       version: number
       granted_by: number
-      revoked_by: number
+      revoked_by: number | null
     }
     public_safety_incidents: {
       // columns
@@ -1585,7 +1585,7 @@ declare module '@stacksjs/database' {
       request_id: string
       request_digest: string
       step: "intent" | "prepare" | "publish" | "claim" | "result"
-      outcome_code: string
+      outcome_code: string | null
     }
     public_safety_managed_artifact_files: {
       // columns
@@ -1595,14 +1595,14 @@ declare module '@stacksjs/database' {
       artifact_id: number
       ordinal: number
       role: "recording" | "visible" | "thermal" | "support" | "readme" | "manifest"
-      capture_id: string
+      capture_id: string | null
       relative_path: string
       mime_type: string
       planned_bytes: number
       sha256: string
-      identity_json: string
-      observed_bytes: number
-      observed_sha256: string
+      identity_json: string | null
+      observed_bytes: number | null
+      observed_sha256: string | null
     }
     public_safety_managed_artifacts: {
       // columns
@@ -1632,16 +1632,16 @@ declare module '@stacksjs/database' {
       requested_retention_version: number
       planned_root_json: string
       target_path: string
-      receipt_json: string
+      receipt_json: string | null
       plan_digest: string
       file_count: number
       total_planned_bytes: number
       manifest_sha256: string
-      prepared_at_iso: string
-      completed_at_iso: string
-      interrupted_at_iso: string
-      completed_by_user_id: number
-      outcome_code: string
+      prepared_at_iso: string | null
+      completed_at_iso: string | null
+      interrupted_at_iso: string | null
+      completed_by_user_id: number | null
+      outcome_code: string | null
     }
     public_safety_observations: {
       // columns
@@ -1759,10 +1759,10 @@ declare module '@stacksjs/database' {
       request_digest: string
       actor_user_id: number
       at_iso: string
-      decision: "retain" | "release"
-      case_reference: string
-      review_due_at: string
-      target_user_id: number
+      decision: "retain" | "release" | null
+      case_reference: string | null
+      review_due_at: string | null
+      target_user_id: number | null
     }
     public_safety_retention_scopes: {
       // columns
@@ -1776,10 +1776,10 @@ declare module '@stacksjs/database' {
       inventory_digest: string | null
       original_hold: "none" | "declared-review-required"
       hold_state: "none" | "pending-review" | "held" | "released"
-      case_reference: string
-      review_due_at: string
-      reviewer_user_id: number
-      reviewed_at_iso: string
+      case_reference: string | null
+      review_due_at: string | null
+      reviewer_user_id: number | null
+      reviewed_at_iso: string | null
       enrolled_by_user_id: number
       enrolled_at_iso: string
     }
@@ -1789,7 +1789,7 @@ declare module '@stacksjs/database' {
       created_at: string
       updated_at: string | null
       observation_id: number
-      previous_review_id: number
+      previous_review_id: number | null
       disposition: "unresolved" | "supported-by-source" | "not-supported-by-source"
       note: string
       actor_id: number
