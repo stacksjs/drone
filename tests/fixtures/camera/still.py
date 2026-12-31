@@ -91,7 +91,8 @@ def packet(data, **kwargs):
 
 
 json.dumps = packet
-assert sys.argv[1] == "-u" and sys.argv[3:-1] == ["--payload"] + (["--full-still"] if full else []) + ["--session"]
+# The worker ends with its owner, so the owner must be this process's parent.
+assert sys.argv[1] == "-u" and sys.argv[3:-1] == ["--payload", "--parent-pid", str(os.getppid())] + (["--full-still"] if full else []) + ["--session"]
 sys.modules["picamera2"] = SimpleNamespace(Picamera2=Camera)
 sys.modules["cv2"] = SimpleNamespace(imencode=encode, IMWRITE_JPEG_QUALITY=1)
 sys.argv = sys.argv[2:]
