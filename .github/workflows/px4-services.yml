@@ -49,6 +49,7 @@ concurrency:
   cancel-in-progress: false
 env:
   PX4: 935addf1d6bec6e955b155494a52e7eb4b750eb3
+  PX4_TAG: v1.18.0
   BUN_IMAGE: oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d
 jobs:
   services:
@@ -65,7 +66,7 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: simulator
-          key: px4-sih-${{ runner.os }}-${{ runner.arch }}-${{ env.PX4 }}-${{ hashFiles('.github/workflows/px4-constraints.txt') }}-1
+          key: px4-sih-${{ runner.os }}-${{ runner.arch }}-${{ env.PX4 }}-${{ hashFiles('.github/workflows/px4-constraints.txt') }}-2
       - name: Build the simulator from the pinned commit
         if: steps.simulator.outputs.cache-hit != 'true'
         shell: bash
@@ -74,9 +75,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/px4"
           cd "$RUNNER_TEMP/px4"
           git init --quiet
-          git fetch --quiet --depth 1 https://github.com/PX4/PX4-Autopilot.git "$PX4"
-          git checkout --quiet --detach FETCH_HEAD
+          # The firmware reads its version from the tag. Without it every build reports 0.0.0.
+          git fetch --quiet --depth 1 https://github.com/PX4/PX4-Autopilot.git "refs/tags/$PX4_TAG:refs/tags/$PX4_TAG"
+          git checkout --quiet --detach "$PX4_TAG"
           test "$(git rev-parse HEAD)" = "$PX4"
+          test "$(git describe --tags --exact-match)" = "$PX4_TAG"
           git submodule --quiet update --init --recursive --depth 1 src/modules/mavlink/mavlink
           git submodule --quiet update --init --depth 1 src/drivers/gps/devices src/lib/events/libevents \
             src/modules/uxrce_dds_client/Micro-XRCE-DDS-Client src/lib/cdrstream/cyclonedds \
