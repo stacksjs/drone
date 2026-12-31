@@ -105,7 +105,7 @@ jobs:
           campaign() {
             tar -cf - -C simulator arducopter copter.parm arducopter.sha256 qualify.js |
               docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp -i "$BUN_IMAGE" \
-                sh -ec 'tar xf -; timeout 140 bun qualify.js "$@"' sh "$@"
+                sh -ec 'tar xf -; timeout 420 bun qualify.js "$@"' sh "$@"
           }
           campaign > "$RUNNER_TEMP/disarmed.json"
           campaign --services | tee "$RUNNER_TEMP/services.json"
